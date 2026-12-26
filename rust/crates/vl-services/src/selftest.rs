@@ -62,8 +62,16 @@ fn collect(layout: &AssetLayout) -> (Vec<String>, u32) {
         check_workspace(),
     );
     check("port ids reject traversal and separators", check_port_ids());
+    check(
+        "first-run onboarding validates folders, consent and settings",
+        check_onboarding(),
+    );
     check("runtime store keeps settings and state", check_store());
     check("platform capabilities match this OS", check_platform());
+    check(
+        "controllers: profiles, remapping and demo pad work",
+        check_controllers(),
+    );
     check(
         "asset lookup covers dev and packaged layouts",
         check_assets(layout),
@@ -248,6 +256,175 @@ fn check_assets(layout: &AssetLayout) -> Result<(), String> {
             layout.runners_file().display()
         ))
     }
+}
+
+fn check_onboarding() -> Result<(), String> {
+    use crate::onboarding::{
+        PrivacyAnswer, SetupKind, check_game_folder, check_ports_folder, keep_folders,
+        record_privacy, save_folders, setup_due,
+    };
+    let root = env::temp_dir().join(format!(
+        "vl-selftest-onboarding-{}-{}",
+        std::process::id(),
+        crate::store::now_unix()
+    ));
+    let _ = fs::remove_dir_all(&root);
+    let result = (|| -> Result<(), String> {
+        let game = root.join("game");
+        let local = root.join("local");
+        let ports = root.join("ports");
+        fs::create_dir_all(&game).map_err(|error| error.to_string())?;
+        fs::create_dir_all(&local).map_err(|error| error.to_string())?;
+        fs::write(game.join("game_scarlett_master.exe"), b"exe")
+            .map_err(|error| error.to_string())?;
+        fs::write(
+            local.join("settings.json"),
+            r#"{"theme":"nord","futureKnob":{"keep":[1,2,3]}}"#,
+        )
+        .map_err(|error| error.to_string())?;
+        let game_text = game.to_string_lossy().into_owned();
+        let ports_text = ports.to_string_lossy().into_owned();
+        let check = check_game_folder(&game_text);
+        let scan = check
+            .scan()
+            .ok_or_else(|| "valid game folder was not ready".to_owned())?;
+        if !check.ready()
+            || !scan.looks_like_game()
+            || !scan.summary().contains("game_scarlett_master.exe")
+        {
+            return Err("game folder scan missed its executable".to_owned());
+        }
+        let inside = game.join("inside");
+        if check_ports_folder(&game_text, &inside.to_string_lossy()).is_ok() {
+            return Err("ports folder inside the game was accepted".to_owned());
+        }
+        let refused = record_privacy(&local, PrivacyAnswer::Refuse)?;
+        if refused.raw("shareData").and_then(|value| value.as_bool()) != Some(false)
+            || refused.string("shareAskedVersion") != Some(env!("CARGO_PKG_VERSION"))
+        {
+            return Err("privacy refusal was not saved".to_owned());
+        }
+        let saved = save_folders(&local, &game_text, &ports_text)?;
+        if saved.game_folder().is_none()
+            || saved.workspace_root().is_none()
+            || saved.raw("futureKnob").is_none()
+            || saved.string("theme") != Some("nord")
+            || !ports.is_dir()
+        {
+            return Err("folder save lost settings or did not create ports".to_owned());
+        }
+        if setup_due(&saved).is_some() {
+            return Err("setup asked again after it was finished".to_owned());
+        }
+        let old = root.join("old");
+        fs::create_dir_all(&old).map_err(|error| error.to_string())?;
+        fs::write(
+            old.join("settings.json"),
+            r#"{"gameFolder":"Z:\\gone","workspaceRoot":"Y:\\ports","reducedMotion":true}"#,
+        )
+        .map_err(|error| error.to_string())?;
+        if setup_due(&crate::store::load_settings(&old)) != Some(SetupKind::Updated) {
+            return Err("an older version was not walked through the update".to_owned());
+        }
+        let kept = keep_folders(&old)?;
+        if setup_due(&kept).is_some()
+            || kept.game_folder() != Some("Z:\\gone")
+            || kept.workspace_root() != Some("Y:\\ports")
+            || !kept.reduce_motion()
+        {
+            return Err("the update changed folders or settings it should keep".to_owned());
+        }
+        Ok(())
+    })();
+    let _ = fs::remove_dir_all(&root);
+    result
+}
+
+fn check_controllers() -> Result<(), String> {
+    use vl_core::controller::{
+        ControllerProfile, InputId, Key, PadState, Target, apply_profile, identity_target,
+    };
+    let root = env::temp_dir().join(format!("vl-selftest-controllers-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+
+    let mut swap = ControllerProfile::new("GTA 6 swap");
+    swap.set_target(
+        InputId::South,
+        Target::Pad {
+            button: InputId::East,
+        },
+    );
+    swap.set_target(
+        InputId::East,
+        Target::Pad {
+            button: InputId::South,
+        },
+    );
+    swap.set_target(InputId::North, Target::Key { key: Key::E });
+    let saved = crate::controllers::profiles::save_profile(&root, swap.clone())
+        .map_err(|error| format!("save profile: {error}"))?;
+    let settings = crate::controllers::profiles::set_active(&root, &saved.name)
+        .map_err(|error| format!("set active: {error}"))?;
+    let loaded = crate::controllers::profiles::load_active(&root, &settings);
+    if !loaded.same_mappings(&swap) || loaded.remap_count() != 3 {
+        return Err("saved profile did not load back with its mappings".to_owned());
+    }
+    if crate::controllers::profiles::list_profiles(&root).len() != 2 {
+        return Err("profile list should hold Default plus the saved profile".to_owned());
+    }
+
+    let demo = crate::controllers::demo::demo_state(0.2);
+    let out = apply_profile(&demo, &loaded);
+    if !out.is_down(InputId::East) || out.is_down(InputId::South) {
+        return Err("A→B swap did not replace the virtual pad output".to_owned());
+    }
+    let identity = apply_profile(
+        &PadState::default().press(InputId::South),
+        &ControllerProfile::default_profile(),
+    );
+    if !identity.is_down(InputId::South) || identity_target(InputId::Mute) != Target::Disabled {
+        return Err("Default profile is not the identity layout".to_owned());
+    }
+    let keyed = apply_profile(&PadState::default().press(InputId::North), &loaded);
+    if keyed.keys != vec![Key::E] {
+        return Err("button→key mapping was not emitted".to_owned());
+    }
+
+    let mut mouse = ControllerProfile::new("Mouse");
+    mouse.mouse = Some(vl_core::controller::MouseControl {
+        source: vl_core::controller::MouseSource::Gyro,
+        button: Some(InputId::GL),
+        sensitivity: 1.0,
+        flip_tilt: false,
+    });
+    crate::controllers::profiles::save_profile(&root, mouse.clone())
+        .map_err(|error| format!("save mouse profile: {error}"))?;
+    let stored_mouse = crate::controllers::profiles::find_profile(&root, "Mouse")
+        .ok_or_else(|| "mouse profile did not load back".to_owned())?;
+    if stored_mouse.mouse != mouse.mouse {
+        return Err("mouse control settings did not survive saving".to_owned());
+    }
+    let mut mouse_state = PadState::default().press(InputId::GL);
+    mouse_state.set_trigger(InputId::L2, 1.0);
+    mouse_state.set_trigger(InputId::R2, 1.0);
+    let mouse_held = apply_profile(&mouse_state, &stored_mouse);
+    if mouse_held.is_down(InputId::L2) || mouse_held.is_down(InputId::R2) {
+        return Err("mouse control did not take over the triggers".to_owned());
+    }
+
+    let drivers = crate::controllers::drivers::statuses();
+    if drivers.is_empty() || drivers.iter().any(|driver| driver.title.is_empty()) {
+        return Err("driver report is empty".to_owned());
+    }
+    if cfg!(target_os = "windows") && !drivers.iter().any(|driver| driver.id == "vigem") {
+        return Err("Windows driver report is missing ViGEmBus".to_owned());
+    }
+    if cfg!(target_os = "linux") && !drivers.iter().any(|driver| driver.id == "uinput") {
+        return Err("Linux driver report is missing uinput".to_owned());
+    }
+    let _ = fs::remove_dir_all(&root);
+    Ok(())
 }
 
 fn write_log(log_path: &Path, lines: &[String]) -> io::Result<()> {

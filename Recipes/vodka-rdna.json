@@ -17,10 +17,16 @@
     "args": ""
   },
   "run": {
-    "exe": "app\\target\\release\\vodka-launcher.exe",
+    "exe": "app\\run-vicelauncher.cmd",
     "args": "run \"{gameExe}\" --execute",
     "workingDir": "app"
   },
+  "files": [
+    {
+      "path": "run-vicelauncher.cmd",
+      "text": "@echo off\r\nsetlocal\r\nset \"LARP_SHADER_REPLACE=%~dp0target\\shader-replace\"\r\n\"%~dp0target\\release\\vodka.exe\" %*\r\nexit /b %ERRORLEVEL%\r\n"
+    }
+  ],
   "flags": [
     {
       "key": "LARP_AIM_VIGNETTE",

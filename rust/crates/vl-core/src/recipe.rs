@@ -55,6 +55,25 @@ impl Default for Recipe {
     }
 }
 
+impl Recipe {
+    /// Uses the recipe's Linux package, launch command and save path when it declares them.
+    pub fn apply_linux_variant(&mut self) {
+        if let Some(value) = self.extra.get("sourceLinux").cloned()
+            && let Ok(source) = serde_json::from_value::<SourceSpec>(value)
+        {
+            self.source = source;
+        }
+        if let Some(value) = self.extra.get("runLinux").cloned()
+            && let Ok(run) = serde_json::from_value::<RunSpec>(value)
+        {
+            self.run = run;
+        }
+        if !self.saves_linux.trim().is_empty() {
+            self.saves = self.saves_linux.trim().to_owned();
+        }
+    }
+}
+
 fn is_false(value: &bool) -> bool {
     !*value
 }
@@ -220,4 +239,35 @@ pub fn load_recipe_files(dir: &Path) -> Result<Vec<Recipe>, CoreError> {
         recipes.push(recipe);
     }
     Ok(recipes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linux_variant_swaps_package_command_and_saves() {
+        let raw = r##"{
+            "id": "cnf",
+            "repo": "larpcity/larp",
+            "source": {"type": "release", "asset": "larp-*-windows-FULL.zip", "dest": "app"},
+            "sourceLinux": {"type": "release", "tag": "*", "asset": "larp-*-linux-FULL.zip", "dest": "app"},
+            "run": {"exe": "app\\run.cmd", "args": "", "workingDir": "app"},
+            "runLinux": {"exe": "app/linux/run.sh", "args": "--setup \"{gameExe}\"", "workingDir": "app"},
+            "saves": "app/data/saves",
+            "savesLinux": "~/.local/share/larp/saves",
+            "linuxBadge": true,
+            "linuxFit": 97
+        }"##;
+        let mut recipe = parse_recipe(raw).expect("recipe parses");
+        recipe.apply_linux_variant();
+        assert_eq!(recipe.source.asset, "larp-*-linux-FULL.zip");
+        assert_eq!(
+            recipe.source.extra.get("tag").and_then(Value::as_str),
+            Some("*")
+        );
+        assert_eq!(recipe.run.exe, "app/linux/run.sh");
+        assert_eq!(recipe.run.working_dir, "app");
+        assert_eq!(recipe.saves, "~/.local/share/larp/saves");
+    }
 }

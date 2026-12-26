@@ -491,8 +491,9 @@ fn started_from_epoch(epoch: f64) -> (f64, String, String) {
         return fallback_started();
     }
     let seconds = whole as i64;
-    let days = seconds.div_euclid(86_400);
-    let time_of_day = seconds.rem_euclid(86_400);
+    let local = seconds.saturating_add(vl_platform::clock::local_offset_seconds(seconds));
+    let days = local.div_euclid(86_400);
+    let time_of_day = local.rem_euclid(86_400);
     let (year, month, day) = civil_from_days(days);
     if !(1..=9999).contains(&year) {
         let text = format!("{epoch:.0}");
@@ -514,7 +515,14 @@ fn started_from_string(raw: &str) -> (f64, String, String) {
     }
     if let Some((year, month, day, hour, minute)) = parse_iso_prefix(text) {
         let days = days_from_civil(year, month, day);
-        let epoch = days as f64 * 86_400.0 + (hour * 3600 + minute * 60) as f64;
+        let written = days * 86_400 + i64::from(hour * 3600 + minute * 60);
+        let epoch = match crate::store::iso_offset_seconds(text) {
+            // Rust writes UTC: show it on this PC's clock.
+            Some(0) => return started_from_epoch(written as f64),
+            // C# wrote the wall clock with its offset: show it as written.
+            Some(offset) => written - offset,
+            None => written - vl_platform::clock::local_offset_seconds(written),
+        } as f64;
         return (
             epoch,
             format_started(year, month, day, hour, minute),
@@ -703,17 +711,14 @@ pub struct PortGroup {
 
 /// Runs per port, ordered by weighted average from best to worst.
 pub fn port_groups(rows: &[SessionReport]) -> Vec<PortGroup> {
-    let mut grouped: BTreeMap<(String, String), Vec<&SessionReport>> = BTreeMap::new();
+    let mut grouped: BTreeMap<String, Vec<&SessionReport>> = BTreeMap::new();
     for row in rows {
-        grouped
-            .entry((row.port_id.clone(), row.port_name.clone()))
-            .or_default()
-            .push(row);
+        grouped.entry(row.port_id.clone()).or_default().push(row);
     }
 
     let mut groups: Vec<PortGroup> = grouped
         .into_iter()
-        .map(|((port_id, name), runs)| {
+        .map(|(port_id, runs)| {
             let framed: Vec<&SessionReport> = runs
                 .iter()
                 .copied()
@@ -726,7 +731,8 @@ pub fn port_groups(rows: &[SessionReport]) -> Vec<PortGroup> {
                 .expect("group is non-empty");
             PortGroup {
                 port_id,
-                name,
+                // A port that was renamed is still one port.
+                name: last.port_name.clone(),
                 runs: runs.len(),
                 avg_fps: weighted_fps(framed.iter().copied(), |row| row.avg_fps),
                 low1_fps: weighted_fps(framed.iter().copied(), |row| row.low1_fps),
@@ -779,6 +785,107 @@ pub fn compare_band(all: &[SessionReport], report: &SessionReport) -> Option<Com
         avg_delta: report.avg_fps - avg_fps,
         low1_delta: report.low1_fps - low1_fps,
         median_delta: report.median_fps - median_fps,
+    })
+}
+
+/// The calendar day of a moment on this PC's clock, counted from 1970.
+pub fn local_day(epoch: f64) -> i64 {
+    let seconds = epoch.floor() as i64;
+    (seconds + vl_platform::clock::local_offset_seconds(seconds)).div_euclid(86_400)
+}
+
+fn day_text(day: i64) -> String {
+    let (_, month, day) = civil_from_days(day);
+    format_short(month, day)
+}
+
+/// Play time in one bar of the activity chart.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PlayBucket {
+    pub label: String,
+    pub seconds: f64,
+    pub runs: usize,
+}
+
+/// Play time over the last `days` days up to today, `step` days to a bar, oldest first.
+pub fn play_buckets(rows: &[SessionReport], now: i64, days: i64, step: i64) -> Vec<PlayBucket> {
+    let step = step.max(1);
+    let count = (days.max(1) + step - 1) / step;
+    let today = local_day(now as f64);
+    let mut buckets: Vec<PlayBucket> = (0..count)
+        .map(|index| {
+            let last = today - (count - 1 - index) * step;
+            PlayBucket {
+                label: if step == 1 {
+                    day_text(last)
+                } else {
+                    format!("{} to {}", day_text(last - step + 1), day_text(last))
+                },
+                ..PlayBucket::default()
+            }
+        })
+        .collect();
+    for row in rows.iter().filter(|row| row.started > 0.0) {
+        // A clock that was ahead counts as today.
+        let age = (today - local_day(row.started)).max(0);
+        if let Some(bucket) = usize::try_from(count - 1 - age / step)
+            .ok()
+            .and_then(|index| buckets.get_mut(index))
+        {
+            bucket.seconds += row.seconds.max(0.0);
+            bucket.runs += 1;
+        }
+    }
+    buckets
+}
+
+/// Days in a row with a session, ending today or yesterday.
+pub fn streak_days(rows: &[SessionReport], now: i64) -> usize {
+    let days: BTreeSet<i64> = rows
+        .iter()
+        .filter(|row| row.started > 0.0)
+        .map(|row| local_day(row.started))
+        .collect();
+    let today = local_day(now as f64);
+    let mut day = if days.contains(&today) {
+        today
+    } else {
+        today - 1
+    };
+    let mut count = 0;
+    while days.contains(&day) {
+        count += 1;
+        day -= 1;
+    }
+    count
+}
+
+/// How even a run felt, from how far its slowest moments fall below its average.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Steadiness {
+    Smooth,
+    Dips,
+    Stutters,
+}
+
+impl Steadiness {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Smooth => "Smooth",
+            Self::Dips => "Some dips",
+            Self::Stutters => "Stutters",
+        }
+    }
+}
+
+pub fn steadiness(report: &SessionReport) -> Option<Steadiness> {
+    if !report.has_frames() || report.avg_fps <= 0.0 || report.low1_fps <= 0.0 {
+        return None;
+    }
+    Some(match report.low1_fps / report.avg_fps {
+        ratio if ratio >= 0.65 => Steadiness::Smooth,
+        ratio if ratio >= 0.4 => Steadiness::Dips,
+        _ => Steadiness::Stutters,
     })
 }
 
@@ -867,6 +974,48 @@ mod tests {
     }
 
     #[test]
+    fn play_time_lands_on_the_right_day_and_streaks_count_back() {
+        let now = 1_766_500_000_i64;
+        let run = |days_ago: i64, seconds: f64| SessionReport {
+            started: (now - days_ago * 86_400) as f64,
+            seconds,
+            ..SessionReport::default()
+        };
+        let rows = [
+            run(0, 60.0),
+            run(0, 30.0),
+            run(1, 10.0),
+            run(3, 5.0),
+            run(40, 9.0),
+        ];
+        let week = play_buckets(&rows, now, 7, 1);
+        assert_eq!(week.len(), 7);
+        assert_eq!((week[6].seconds, week[6].runs), (90.0, 2));
+        assert_eq!((week[5].seconds, week[4].runs, week[3].runs), (10.0, 0, 1));
+        assert_eq!(week.iter().map(|day| day.runs).sum::<usize>(), 4);
+        let quarter = play_buckets(&rows, now, 91, 7);
+        assert_eq!(quarter.len(), 13);
+        assert_eq!(quarter.iter().map(|week| week.runs).sum::<usize>(), 5);
+        assert_eq!(streak_days(&rows, now), 2);
+        assert_eq!(streak_days(&rows[2..], now), 1);
+        assert_eq!(streak_days(&rows[3..], now), 0);
+    }
+
+    #[test]
+    fn steadiness_compares_the_slowest_moments_with_the_average() {
+        let run = |avg_fps: f64, low1_fps: f64| SessionReport {
+            avg_fps,
+            low1_fps,
+            frames: 100,
+            ..SessionReport::default()
+        };
+        assert_eq!(steadiness(&run(60.0, 45.0)), Some(Steadiness::Smooth));
+        assert_eq!(steadiness(&run(60.0, 30.0)), Some(Steadiness::Dips));
+        assert_eq!(steadiness(&run(60.0, 10.0)), Some(Steadiness::Stutters));
+        assert_eq!(steadiness(&run(60.0, 0.0)), None);
+    }
+
+    #[test]
     fn loader_accepts_both_schemas_and_skips_corrupt_or_empty_json() {
         let root = temp_root("load");
         write_file(
@@ -952,8 +1101,7 @@ mod tests {
             .find(|r| r.key == "beta/snake")
             .expect("snake report");
         assert_eq!(snake.port_name, "Beta");
-        assert_eq!(snake.started_text, "1 Jan 1970, 00:00");
-        assert_eq!(snake.started_short, "1 Jan");
+        assert_eq!(snake.started_text, started_from_epoch(0.0).1);
         assert_eq!(snake.duration_text, "55 s");
         assert_eq!(snake.peak_memory_text, "1.5 MB");
         assert_eq!(snake.avg_fps, 59.3);
@@ -975,7 +1123,7 @@ mod tests {
         assert_eq!(bare.port_name, "bare");
         assert_eq!(bare.build, "unknown");
         assert_eq!(bare.skip_seconds, 120.0);
-        assert_eq!(bare.started_text, "18 Dec 2025, 19:00");
+        assert_eq!(bare.started_text, started_from_epoch(1_766_084_400.0).1);
         assert!(!bare.has_frames());
         assert_eq!(bare.duration_text, "0 s");
 
@@ -998,11 +1146,18 @@ mod tests {
         assert_eq!(civil_from_days(end), (2026, 12, 31));
 
         let (sort, text, short) = started_from_string("2026-12-05T09:07:59.123+00:00");
-        assert!(sort > 0.0);
-        assert_eq!(text, "5 Dec 2026, 09:07");
-        assert_eq!(short, "5 Dec");
-        assert_eq!(started_from_epoch(0.0).1, "1 Jan 1970, 00:00");
-        assert_eq!(started_from_epoch(0.0).2, "1 Jan");
+        // Reports carry UTC or an offset and are shown on this PC's own clock.
+        let local = crate::store::local_iso(sort as i64);
+        assert_eq!(sort as i64, 1_796_461_620);
+        assert_eq!(
+            text,
+            format!(
+                "{} Dec 2026, {}",
+                local[8..10].trim_start_matches('0'),
+                &local[11..16]
+            )
+        );
+        assert!(short.ends_with(" Dec"));
         assert_eq!(started_from_string("").1, "—");
         assert_eq!(
             started_from_string("2026-02-31T10:00").1,

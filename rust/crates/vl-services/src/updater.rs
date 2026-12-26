@@ -1,6 +1,7 @@
 //! Launcher self-update and per-port release/update checks (`UpdateChecker.cs`, `AppUpdater.cs`).
 
 use crate::catalog::Catalog;
+use crate::install::is_archive;
 use crate::net;
 use crate::progress::Reporter;
 use crate::store;
@@ -48,6 +49,8 @@ pub struct PortUpdateInfo {
     pub notes: String,
     pub url: String,
     pub releases: Vec<PortReleaseInfo>,
+    /// `UpdateStatus.VersionDetail`: one line like `installed v1 · latest v2 · update available`.
+    pub version_detail: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -91,8 +94,31 @@ pub fn unavailable_message(error: &str) -> String {
     }
 }
 
+/// The last version of the older client, the one before the rewrite in Rust.
+pub const LEGACY_VERSION: &str = "2.6.5";
+
 pub fn check_app_update(settings: &Settings) -> Result<AppUpdateInfo, String> {
-    let url = format!("https://api.github.com/repos/{APP_REPO}/releases/latest");
+    app_release(settings, "latest")
+}
+
+/// The older client, for a person who wants to go back to it.
+pub fn legacy_release(settings: &Settings) -> Result<AppUpdateInfo, String> {
+    let info = app_release(settings, &format!("tags/v{LEGACY_VERSION}"))?;
+    if info.asset_url.is_empty() {
+        return Err(format!(
+            "ViceLauncher {LEGACY_VERSION} has no download for this system."
+        ));
+    }
+    Ok(info)
+}
+
+/// Where a person downloads the older client by hand.
+pub fn legacy_page() -> String {
+    format!("https://github.com/{APP_REPO}/releases/tag/v{LEGACY_VERSION}")
+}
+
+fn app_release(settings: &Settings, which: &str) -> Result<AppUpdateInfo, String> {
+    let url = format!("https://api.github.com/repos/{APP_REPO}/releases/{which}");
     let root = match net::get_json(&url, Some(settings)) {
         Ok(value) => value,
         // GitHub answers 404 when a repository has no published release yet.
@@ -130,7 +156,10 @@ pub fn check_app_update(settings: &Settings) -> Result<AppUpdateInfo, String> {
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| format!("https://github.com/{APP_REPO}/releases"));
-    let available = version_newer(&tag, env!("CARGO_PKG_VERSION"));
+    // A development build is numbered below every published version, and those are still the older
+    // client: offering one would replace this program with it.
+    let available =
+        env!("CARGO_PKG_VERSION_PRE").is_empty() && version_newer(&tag, env!("CARGO_PKG_VERSION"));
     Ok(AppUpdateInfo {
         available,
         version: tag,
@@ -184,11 +213,10 @@ pub fn download_app_update(
                     let whole = value.round() as i64;
                     if whole != last_percent {
                         last_percent = whole;
-                        progress
-                            .progress(Some(value), format!("Downloading {label} — {value:.0}%"));
+                        progress.progress(Some(value), format!("Downloading {label}: {value:.0}%"));
                     }
                 }
-                None => progress.progress(None, format!("Downloading {label} — {done} bytes")),
+                None => progress.progress(None, format!("Downloading {label}: {done} bytes")),
             }
         },
     );
@@ -264,40 +292,31 @@ pub fn verify_sha256_file(path: &Path, expected_hex: &str) -> Result<(), String>
     }
 }
 
-/// True when a periodic check whose last run is stored in `key` (ISO time or unix seconds)
-/// is due. The interval comes from `minutes_key` in settings, or `default_minutes`.
-pub fn interval_due(
-    settings: &Settings,
-    now_unix: i64,
-    key: &str,
-    minutes_key: &str,
-    default_minutes: i64,
-) -> bool {
-    let minutes = settings
-        .raw(minutes_key)
-        .and_then(|value| match value {
-            Value::Number(number) => number.as_f64(),
-            Value::String(text) => text.trim().parse::<f64>().ok(),
-            _ => None,
-        })
-        .filter(|minutes| minutes.is_finite() && *minutes > 0.0)
-        .map(|minutes| minutes as i64)
-        .unwrap_or(default_minutes);
-    if minutes <= 0 {
-        return true;
-    }
-    let Some(last) = settings.string(key).and_then(|raw| {
-        let raw = raw.trim();
-        raw.parse::<i64>()
-            .ok()
-            .or_else(|| store::parse_iso_unix(raw))
-    }) else {
-        return true;
-    };
-    now_unix < last || now_unix.saturating_sub(last) >= minutes.saturating_mul(60)
+/// What happens after [`apply_and_restart`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Applied {
+    /// A helper waits for this process to end, and then starts the new version.
+    Restarting,
+    /// It is in place, and the person opens it again.
+    NextStart,
 }
 
-pub fn apply_and_restart(setup_path: &Path) -> Result<String, String> {
+/// A copy from a Linux package or archive is replaced by hand.
+pub fn can_update_itself() -> bool {
+    cfg!(target_os = "windows")
+        || std::env::var_os("APPIMAGE").is_some_and(|value| !value.is_empty())
+}
+
+/// 3.2 to 3.3 is a major update; 3.3.1 to 3.3.2 only fixes things.
+pub fn is_major_update(new: &str, current: &str) -> bool {
+    let step = |version: &str| {
+        let parts = version_parts(version);
+        (parts[0], parts.get(1).copied().unwrap_or(0))
+    };
+    step(new) > step(current)
+}
+
+pub fn apply_and_restart(setup_path: &Path) -> Result<Applied, String> {
     if !setup_path.is_file() {
         return Err(format!("installer not found: {}", setup_path.display()));
     }
@@ -305,53 +324,82 @@ pub fn apply_and_restart(setup_path: &Path) -> Result<String, String> {
     apply_platform(&setup)
 }
 
+/// Waits until the launcher is gone, installs, and starts it again whether that worked or not.
 #[cfg(target_os = "windows")]
-fn apply_platform(setup: &Path) -> Result<String, String> {
-    use std::os::windows::process::CommandExt;
+fn windows_update_script(pid: u32, setup: &Path, exe: &Path) -> String {
+    let quoted = |path: &Path| path.display().to_string().replace('%', "%%");
+    let (setup, exe) = (quoted(setup), quoted(exe));
+    [
+        "@echo off".to_owned(),
+        // This file is UTF-8, and a Windows user name in the paths may need it.
+        "chcp 65001 >nul".to_owned(),
+        "set sys=%SystemRoot%\\System32".to_owned(),
+        "set tries=0".to_owned(),
+        ":wait".to_owned(),
+        format!("\"%sys%\\tasklist.exe\" /fi \"PID eq {pid}\" /nh | \"%sys%\\find.exe\" \" {pid} \" >nul || goto gone"),
+        "set /a tries+=1".to_owned(),
+        "if %tries% geq 40 goto gone".to_owned(),
+        "\"%sys%\\ping.exe\" -n 2 127.0.0.1 >nul".to_owned(),
+        "goto wait".to_owned(),
+        ":gone".to_owned(),
+        format!("start /wait \"\" \"{setup}\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS"),
+        format!("start \"\" \"{exe}\""),
+        // The setup is ~50 MB; do not leave it in %TEMP% after a successful update.
+        "\"%sys%\\ping.exe\" -n 6 127.0.0.1 >nul".to_owned(),
+        format!("del /q \"{setup}\" 2>nul"),
+    ]
+    .join("\r\n")
+        + "\r\n"
+}
 
-    let local = std::env::var("LOCALAPPDATA")
-        .map_err(|_| "could not find the local app data folder".to_owned())?;
-    let exe = Path::new(&local)
+#[cfg(target_os = "windows")]
+fn apply_platform(setup: &Path) -> Result<Applied, String> {
+    // The setup installs over the copy it knows, which is this one when it has an uninstaller.
+    let running = std::env::current_exe().ok().filter(|exe| {
+        exe.parent()
+            .is_some_and(|folder| folder.join("unins000.exe").is_file())
+    });
+    let exe = match running {
+        Some(exe) => exe,
+        None => PathBuf::from(
+            std::env::var("LOCALAPPDATA")
+                .map_err(|_| "could not find the local app data folder".to_owned())?,
+        )
         .join("Programs")
         .join("ViceLauncher")
-        .join("ViceLauncher.exe");
+        .join("ViceLauncher.exe"),
+    };
     let folder = setup
         .parent()
         .ok_or_else(|| "the installer has no folder".to_owned())?;
     let script = folder.join("apply-update.cmd");
-    let body = [
-        "@echo off".to_owned(),
-        "timeout /t 2 /nobreak >nul".to_owned(),
-        format!(
-            "start /wait \"\" \"{}\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS",
-            setup.display()
-        ),
-        format!("start \"\" \"{}\"", exe.display()),
-        // The setup is ~50 MB; do not leave it in %TEMP% after a successful update.
-        "timeout /t 20 /nobreak >nul".to_owned(),
-        format!("del /q \"{}\" 2>nul", setup.display()),
-    ]
-    .join("\r\n")
-        + "\r\n";
-    fs::write(&script, body).map_err(|error| format!("{}: {error}", script.display()))?;
-    std::process::Command::new("cmd.exe")
+    fs::write(
+        &script,
+        windows_update_script(std::process::id(), setup, &exe),
+    )
+    .map_err(|error| format!("{}: {error}", script.display()))?;
+    vl_platform::command("cmd.exe")
         .arg("/c")
         .arg(&script)
-        .creation_flags(0x0800_0000)
+        .current_dir(folder)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .spawn()
         .map_err(|error| format!("could not start the updater: {error}"))?;
-    Ok("Updating ViceLauncher and restarting…".to_owned())
+    Ok(Applied::Restarting)
 }
 
 #[cfg(target_os = "linux")]
-fn apply_platform(setup: &Path) -> Result<String, String> {
+fn apply_platform(setup: &Path) -> Result<Applied, String> {
     use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::process::CommandExt;
 
     let target = std::env::var("APPIMAGE")
         .ok()
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| {
-            "this build cannot update itself; download the new release from the page".to_owned()
+            "this copy cannot update itself; download the new release from the page".to_owned()
         })?;
     let target = PathBuf::from(target);
     let name = setup
@@ -368,18 +416,47 @@ fn apply_platform(setup: &Path) -> Result<String, String> {
         ".vicelauncher-update-{}.AppImage",
         std::process::id()
     ));
-    fs::copy(setup, &temp).map_err(|error| format!("{}: {error}", temp.display()))?;
-    fs::set_permissions(&temp, fs::Permissions::from_mode(0o755))
-        .map_err(|error| format!("{}: {error}", temp.display()))?;
-    if let Err(error) = fs::rename(&temp, &target) {
+    let placed = fs::copy(setup, &temp)
+        .and_then(|_| fs::set_permissions(&temp, fs::Permissions::from_mode(0o755)))
+        .and_then(|()| fs::rename(&temp, &target));
+    if let Err(error) = placed {
         let _ = fs::remove_file(&temp);
         return Err(format!("{}: {error}", target.display()));
     }
-    Ok("Update installed; it takes effect the next time you open ViceLauncher".to_owned())
+    let _ = fs::remove_file(setup);
+    // Steam ends everything it started once the launcher closes, so it has to open the new one.
+    if crate::device::steam_mode() {
+        return Ok(Applied::NextStart);
+    }
+    let mut again = std::process::Command::new("sh");
+    again
+        .args([
+            "-c",
+            "n=0; while kill -0 \"$1\" 2>/dev/null && [ $n -lt 200 ]; do sleep 0.2; n=$((n+1)); done; exec \"$2\"",
+            "sh",
+        ])
+        .arg(std::process::id().to_string())
+        .arg(&target)
+        .current_dir("/")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .process_group(0);
+    if std::env::var_os("VICELAUNCHER_SETTLED").is_some() {
+        again.env_remove("GPUI_X11_SCALE_FACTOR");
+    }
+    // They describe the copy that is closing.
+    for name in ["VICELAUNCHER_SETTLED", "APPIMAGE", "APPDIR", "ARGV0", "OWD"] {
+        again.env_remove(name);
+    }
+    Ok(match again.spawn() {
+        Ok(_) => Applied::Restarting,
+        Err(_) => Applied::NextStart,
+    })
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-fn apply_platform(_setup: &Path) -> Result<String, String> {
+fn apply_platform(_setup: &Path) -> Result<Applied, String> {
     Err("updating is not supported on this system".to_owned())
 }
 
@@ -421,7 +498,13 @@ pub fn releases_for_port(
     if api.is_empty() {
         return Ok(Vec::new());
     }
-    let json = net::get_json(&api, Some(settings))?;
+    let json = match net::get_json(&api, Some(settings)) {
+        Ok(json) => json,
+        Err(error) => {
+            let copy = crate::mirrors::find(&repo, settings).ok_or(error)?;
+            net::get_json(&api_url(&copy), Some(settings))?
+        }
+    };
     Ok(parse_releases_value(&json)
         .into_iter()
         .map(|item| item.info)
@@ -429,41 +512,138 @@ pub fn releases_for_port(
 }
 
 pub fn check_port_update(
+    local_root: &Path,
     settings: &Settings,
     catalog: &Catalog,
     port_id: &str,
     installed_ref: &str,
 ) -> Result<PortUpdateInfo, String> {
-    let (recipe, repo) = resolve_port_repo(settings, catalog, port_id)?;
-    let source = effective_source(&recipe, cfg!(target_os = "linux"));
+    let (mut recipe, repo) = resolve_port_repo(settings, catalog, port_id)?;
+    let result = check_repo_update(local_root, settings, &recipe, &repo, port_id, installed_ref);
+    if result.is_err()
+        && let Some(copy) = crate::mirrors::find(&repo, settings)
+    {
+        recipe.extra.remove("clone");
+        return check_repo_update(local_root, settings, &recipe, &copy, port_id, installed_ref);
+    }
+    result
+}
+
+/// GitHub answers 60 questions an hour, and every port is one. So an answer is kept a few minutes,
+/// for a port that is not installed some hours, and longer while GitHub refuses to answer.
+fn port_json(
+    local_root: &Path,
+    settings: &Settings,
+    api: &str,
+    installed: &str,
+) -> Result<Value, String> {
+    let name: String = api
+        .trim_start_matches("https://")
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let cache = local_root.join("cache").join("port-versions");
+    fs::create_dir_all(&cache).map_err(|error| format!("{}: {error}", cache.display()))?;
+    let keep = if installed.is_empty() { 6 * 3600 } else { 300 };
+    let (text, info) = net::get_text_cached_with(
+        api,
+        Some(settings),
+        &cache.join(format!("{name}.json")),
+        keep,
+        false,
+        &|text| serde_json::from_str::<Value>(text).is_ok(),
+    )?;
+    // Any other failure can mean that the port has moved, which the caller looks into.
+    if let Some(error) = info
+        .stale_error
+        .filter(|error| !net::is_rate_limit_error(error))
+    {
+        return Err(error);
+    }
+    serde_json::from_str(&text).map_err(|error| format!("{api}: invalid JSON: {error}"))
+}
+
+fn check_repo_update(
+    local_root: &Path,
+    settings: &Settings,
+    recipe: &Recipe,
+    repo: &str,
+    port_id: &str,
+    installed_ref: &str,
+) -> Result<PortUpdateInfo, String> {
+    let source = effective_source(recipe, cfg!(target_os = "linux"));
     let kind = source.kind.to_ascii_lowercase();
     let installed = installed_ref.trim();
     let fallback = PortUpdateInfo {
-        url: web_url(&recipe, &repo),
+        url: web_url(recipe, repo),
         ..Default::default()
     };
-    if kind == "url" || repo.is_empty() {
+    if kind == "url" {
+        let address = recipe.source.url.trim();
+        if address.is_empty() || !address.contains("://") {
+            return Ok(fallback);
+        }
+        let clean = address
+            .split('#')
+            .next()
+            .unwrap_or(address)
+            .split('?')
+            .next()
+            .unwrap_or(address);
+        let mut name = clean.rsplit('/').next().unwrap_or("").trim().to_owned();
+        if name.is_empty() {
+            name = format!(
+                "{}.zip",
+                if recipe.id.trim().is_empty() {
+                    port_id
+                } else {
+                    recipe.id.trim()
+                }
+            );
+        }
+        let sha = recipe.source.sha256.trim().to_ascii_lowercase();
+        if sha.is_empty() {
+            return Ok(fallback);
+        }
+        let archive = crate::store::archive_dir(local_root, settings, port_id).join(&name);
+        // The download may have been cleaned up since: then its name has to do.
+        let up_to_date = if archive.is_file() {
+            verify_sha256_file(&archive, &sha).is_ok()
+        } else {
+            installed.trim_start_matches("board:") == name
+        };
+        let behind = !up_to_date;
+        return Ok(PortUpdateInfo {
+            latest: name,
+            update_available: behind,
+            url: web_url(recipe, repo),
+            version_detail: if behind {
+                "this build comes from a file the launcher downloads; the recipe now names a different one"
+                    .to_owned()
+            } else {
+                "matches the file the recipe downloads".to_owned()
+            },
+            ..Default::default()
+        });
+    }
+    if repo.is_empty() {
         return Ok(fallback);
     }
     if kind == "release" {
-        let api = api_url(&repo);
+        let api = api_url(repo);
         if api.is_empty() {
             return Ok(PortUpdateInfo {
-                url: release_page_url(&repo),
+                url: release_page_url(repo),
                 ..Default::default()
             });
         }
-        let json = net::get_json(&api, Some(settings))?;
+        let json = port_json(local_root, settings, &api, installed)?;
         let releases = parse_releases_value(&json);
-        let chosen = if source.tag.is_empty() {
-            pick_release(&releases, &source.asset, "")
-        } else {
-            channel_release(&releases, &source.tag, &source.asset)
-        };
+        let chosen = pick_release(&releases, &source.asset, &source.tag);
         let all: Vec<PortReleaseInfo> = releases.iter().map(|item| item.info.clone()).collect();
         let Some(hit) = chosen else {
             return Ok(PortUpdateInfo {
-                url: release_page_url(&repo),
+                url: release_page_url(repo),
                 releases: all,
                 ..Default::default()
             });
@@ -475,9 +655,24 @@ pub fn check_port_update(
             !same_release_tag(&latest, installed)
         };
         let url = if hit.info.url.trim().is_empty() {
-            release_page_url(&repo)
+            release_page_url(repo)
         } else {
             hit.info.url.clone()
+        };
+        let published_label = if hit.info.published.trim().is_empty() {
+            String::new()
+        } else {
+            relative_date(&hit.info.published)
+        };
+        let latest_label = if published_label.is_empty() {
+            latest.clone()
+        } else {
+            format!("{latest} · {published_label}")
+        };
+        let installed_label = if installed.is_empty() {
+            "an older release"
+        } else {
+            installed
         };
         return Ok(PortUpdateInfo {
             latest,
@@ -487,22 +682,35 @@ pub fn check_port_update(
             notes: hit.info.notes.clone(),
             url,
             releases: all,
+            version_detail: update_detail(installed_label, &latest_label, update_available),
         });
     }
     if kind == "git" || kind.is_empty() {
-        let Some((host, owner, name)) = try_parts(&repo) else {
-            return Ok(fallback);
-        };
-        if host != "github.com" && host != "www.github.com" {
-            return Ok(fallback);
-        }
         let branch = if recipe.branch.trim().is_empty() {
             "main"
         } else {
             recipe.branch.trim()
         };
+        let github =
+            try_parts(repo).filter(|(host, _, _)| host == "github.com" || host == "www.github.com");
+        let Some((_, owner, name)) = github else {
+            let mut chosen = recipe.clone();
+            chosen.repo = repo.to_owned();
+            let Some(sha) = remote_head(&crate::install::clone_url(&chosen), branch) else {
+                return Ok(fallback);
+            };
+            let update_available = !installed.is_empty() && !same_commit(&sha, installed);
+            let short = |sha: &str| sha.chars().take(7).collect::<String>();
+            let version_detail = update_detail(&short(installed), &short(&sha), update_available);
+            return Ok(PortUpdateInfo {
+                latest: sha,
+                update_available,
+                version_detail,
+                ..fallback
+            });
+        };
         let api = format!("https://api.github.com/repos/{owner}/{name}/commits/{branch}");
-        let json = net::get_json(&api, Some(settings))?;
+        let json = port_json(local_root, settings, &api, installed)?;
         let sha = json
             .get("sha")
             .and_then(Value::as_str)
@@ -525,6 +733,22 @@ pub fn check_port_update(
             .unwrap_or("");
         let latest_name = message.lines().next().unwrap_or("").trim().to_owned();
         let update_available = !installed.is_empty() && !same_commit(&sha, installed);
+        let latest_short = short(&sha);
+        let published_label = if published.trim().is_empty() {
+            String::new()
+        } else {
+            relative_date(&published)
+        };
+        let latest_label = if published_label.is_empty() {
+            latest_short
+        } else {
+            format!("{latest_short} · {published_label}")
+        };
+        let version_detail = if installed.is_empty() {
+            String::new()
+        } else {
+            update_detail(&short(installed), &latest_label, update_available)
+        };
         return Ok(PortUpdateInfo {
             latest: sha,
             latest_name,
@@ -533,9 +757,31 @@ pub fn check_port_update(
             notes: message.to_owned(),
             url: format!("https://github.com/{owner}/{name}/commits/{branch}"),
             releases: Vec::new(),
+            version_detail,
         });
     }
     Ok(fallback)
+}
+
+/// The newest commit of a branch on any git host, without a checkout.
+fn remote_head(url: &str, branch: &str) -> Option<String> {
+    if url.is_empty() {
+        return None;
+    }
+    let output = vl_platform::command("git")
+        .args(["ls-remote", "--heads", url, branch])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .envs(net::proxy_env())
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let wanted = format!("refs/heads/{branch}");
+    text.lines()
+        .filter_map(|line| line.split_once('\t'))
+        .find(|(_, name)| name.trim() == wanted)
+        .map(|(sha, _)| sha.trim().to_owned())
 }
 
 /// Stores or clears a per-port pinned release tag in settings.json.
@@ -566,32 +812,19 @@ fn update_port_map(
     if id.is_empty() {
         return Err("port id is empty".to_owned());
     }
-    let mut settings = store::load_settings(local_root);
-    let existing = settings.raw(map_key).and_then(Value::as_object).cloned();
-    let mut map: Map<String, Value> = existing.clone().unwrap_or_default();
-    let existing_key = map.keys().find(|key| key.eq_ignore_ascii_case(id)).cloned();
-    let cleaned = value.map(str::trim).filter(|text| !text.is_empty());
-    match cleaned {
-        Some(text) => {
-            if let Some(key) = existing_key
-                && key != id
-            {
-                map.remove(&key);
-            }
+    store::update_settings(local_root, |settings| {
+        let mut map: Map<String, Value> = settings
+            .raw(map_key)
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        map.retain(|key, _| !key.eq_ignore_ascii_case(id));
+        if let Some(text) = value.map(str::trim).filter(|text| !text.is_empty()) {
             map.insert(id.to_owned(), Value::String(text.to_owned()));
         }
-        None => {
-            if let Some(key) = existing_key {
-                map.remove(&key);
-            }
-        }
-    }
-    if existing.is_none() && cleaned.is_none() {
-        return Ok(settings);
-    }
-    settings.set(map_key, Value::Object(map));
-    store::save_settings(local_root, &settings).map_err(|error| error.to_string())?;
-    Ok(settings)
+        settings.set(map_key, Value::Object(map));
+    })
+    .map_err(|error| error.to_string())
 }
 
 fn parse_app_assets(root: &Value) -> Vec<AssetChoice> {
@@ -703,6 +936,48 @@ pub fn normalize_tag(raw: &str) -> String {
     raw.trim()
         .trim_start_matches(['v', 'V'])
         .to_ascii_lowercase()
+}
+
+/// Short tag or commit for the UI (`UpdateChecker.Short`): 7 chars, `unknown` when empty.
+pub fn short(value: &str) -> String {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return "unknown".to_owned();
+    }
+    let body = if trimmed
+        .get(..6)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("board:"))
+    {
+        &trimmed[6..]
+    } else {
+        trimmed
+    };
+    // Ports that come as a file are known by its name: show the version in it.
+    if is_archive(body)
+        && let Some(version) = body
+            .split(['-', '_'])
+            .find(|part| part.starts_with(['v', 'V']) && part.contains('.'))
+            .filter(|part| part[1..].starts_with(|c: char| c.is_ascii_digit()))
+    {
+        return version.to_owned();
+    }
+    // Only a commit hash is cut; a cut version number or file name reads as another one.
+    if body.chars().all(|c| c.is_ascii_hexdigit()) {
+        body.chars().take(7).collect()
+    } else {
+        body.to_owned()
+    }
+}
+
+fn update_detail(installed: &str, latest: &str, behind: bool) -> String {
+    format!(
+        "installed {installed} · latest {latest} · {}",
+        if behind {
+            "update available"
+        } else {
+            "up to date"
+        }
+    )
 }
 
 fn same_release_tag(left: &str, right: &str) -> bool {
@@ -854,60 +1129,226 @@ fn parse_releases_value(root: &Value) -> Vec<ReleaseItem> {
     out
 }
 
-fn is_zip(name: &str) -> bool {
+pub(crate) fn is_zip(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".zip")
 }
 
-fn single_zip(assets: &[String]) -> bool {
-    assets.iter().filter(|name| is_zip(name)).count() == 1
-}
-
-/// The newest release on a recipe's channel that carries a file it can install.
-fn channel_release<'a>(
-    releases: &'a [ReleaseItem],
-    tag_glob: &str,
-    asset_glob: &str,
-) -> Option<&'a ReleaseItem> {
-    releases
+/// A small package that only works on top of a full one, unless the recipe asks for such a file.
+fn is_patch(name: &str, glob: &str) -> bool {
+    let (name, glob) = (name.to_lowercase(), glob.to_lowercase());
+    ["dropin", "drop-in", "patch", "update", "upgrade"]
         .iter()
-        .find(|item| {
-            glob_match(&item.info.tag, tag_glob)
-                && item.assets.iter().any(|name| glob_match(name, asset_glob))
-        })
-        .or_else(|| {
-            releases
-                .iter()
-                .find(|item| glob_match(&item.info.tag, tag_glob) && single_zip(&item.assets))
-        })
+        .any(|word| name.contains(word) && !glob.contains(word))
 }
 
-/// The newest stable release that carries a file the recipe can install.
+/// The words of a file name that can tell one port from another.
+fn name_words(name: &str) -> Vec<String> {
+    const PLAIN: [&str; 26] = [
+        "zip",
+        "rar",
+        "tar",
+        "exe",
+        "win",
+        "win64",
+        "win32",
+        "windows",
+        "linux",
+        "x64",
+        "x86",
+        "x86_64",
+        "amd64",
+        "nvidia",
+        "amd",
+        "intel",
+        "arc",
+        "full",
+        "universal",
+        "portable",
+        "release",
+        "latest",
+        "stable",
+        "beta",
+        "dev",
+        "test",
+    ];
+    name.to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| {
+            word.len() >= 3
+                && !word
+                    .trim_start_matches('v')
+                    .starts_with(|c: char| c.is_ascii_digit())
+                && !PLAIN.contains(word)
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The one archive that must be the port when no name fits the recipe: projects rename their
+/// downloads. `related` also asks for a word the two names share. None when it is not clear.
+fn renamed_asset<'a>(names: &'a [String], glob: &str, related: bool) -> Option<&'a String> {
+    let squash = |text: &str| -> String {
+        text.to_lowercase()
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect()
+    };
+    let kind = crate::install::asset_kind(glob);
+    let (vendor, os) = kind.split_once('|').unwrap_or_default();
+    // A port that is one program, not a package.
+    let program = glob.to_lowercase().ends_with(".exe");
+    let whole = squash(glob);
+    let words = name_words(glob);
+    let mut found = names.iter().filter(|name| {
+        let lower = name.to_lowercase();
+        let kind = crate::install::asset_kind(name);
+        let (its_vendor, its_os) = kind.split_once('|').unwrap_or_default();
+        (is_archive(name) || (program && lower.ends_with(".exe")))
+            && !is_patch(name, glob)
+            && ![
+                "source",
+                "src",
+                "symbols",
+                "pdb",
+                "debug",
+                "macos",
+                "darwin",
+                "setup",
+                "installer",
+                "launcher",
+            ]
+            .iter()
+            .any(|word| lower.split(['-', '_', '.', ' ']).any(|part| part == *word))
+            && (its_vendor.is_empty() || its_vendor == vendor)
+            && (its_os == os || its_os.is_empty() || (os.is_empty() && its_os == "windows"))
+            && (!related
+                || words.iter().any(|word| squash(name).contains(word))
+                || name_words(name).iter().any(|word| whole.contains(word)))
+    });
+    let first = found.next()?;
+    found.next().is_none().then_some(first)
+}
+
+/// The file of a release the recipe installs, among names that fit it or one that was renamed.
+pub(crate) fn release_file<'a>(names: &'a [String], glob: &str) -> Option<&'a String> {
+    names
+        .iter()
+        .find(|name| glob_match(name, glob) && !is_patch(name, glob))
+        .or_else(|| renamed_asset(names, glob, true))
+}
+
+/// Whether two plain version numbers belong to one line of versions and `tag` is the higher. A
+/// project that starts numbering anew, such as from dates to 1.0, does not count.
+fn later_in_line(tag: &str, than: &str) -> bool {
+    let plain = |tag: &str| -> Option<Vec<u64>> {
+        normalize_tag(tag)
+            .split('.')
+            .map(|part| part.parse().ok())
+            .collect()
+    };
+    let (Some(a), Some(b)) = (plain(tag), plain(than)) else {
+        return false;
+    };
+    a.len() > 1 && b.len() > 1 && a[0].abs_diff(b[0]) <= 1 && a > b
+}
+
+/// The newest release that carries a file the recipe can install, on its channel when it names
+/// one, else a stable one before a test version. The update check and the installer both ask here.
 fn pick_release<'a>(
     releases: &'a [ReleaseItem],
     asset_glob: &str,
     channel: &str,
 ) -> Option<&'a ReleaseItem> {
-    let mut carrying: Vec<&ReleaseItem> = releases
-        .iter()
-        .filter(|item| item.assets.iter().any(|name| glob_match(name, asset_glob)))
-        .collect();
-    if carrying.is_empty() {
-        carrying = releases
-            .iter()
-            .filter(|item| single_zip(&item.assets))
-            .collect();
-    }
     let channel = channel.trim();
-    if !channel.is_empty() {
-        return carrying
-            .into_iter()
-            .find(|item| glob_match(&item.info.tag, channel));
+    let newest = |fits: &dyn Fn(&ReleaseItem) -> bool| {
+        let mut carrying = releases
+            .iter()
+            .filter(|item| channel.is_empty() || glob_match(&item.info.tag, channel))
+            .filter(|item| fits(item));
+        let first = carrying.next()?;
+        if !channel.is_empty() {
+            return Some(first);
+        }
+        let newest = if first.info.prerelease {
+            carrying.find(|item| !item.info.prerelease)
+        } else {
+            Some(first)
+        };
+        let Some(newest) = newest else {
+            return Some(first);
+        };
+        // A later fix for an older version (0.8.4 after 0.9.1) is not the newest version.
+        let stable = carrying.filter(|item| !item.info.prerelease);
+        Some(stable.fold(newest, |best, item| {
+            if later_in_line(&item.info.tag, &best.info.tag) {
+                item
+            } else {
+                best
+            }
+        }))
+    };
+    newest(&|item| release_file(&item.assets, asset_glob).is_some())
+        .or_else(|| newest(&|item| renamed_asset(&item.assets, asset_glob, false).is_some()))
+        // An exact version the player pinned, whatever it carries.
+        .or_else(|| {
+            releases
+                .iter()
+                .find(|item| !channel.is_empty() && item.info.tag == channel)
+        })
+}
+
+/// The release the installer takes from `repo`: the pinned `channel`, or the same newest one the
+/// update check names.
+pub(crate) fn release_to_install(
+    repo: &str,
+    asset_glob: &str,
+    channel: &str,
+    settings: &Settings,
+) -> Result<PortReleaseInfo, String> {
+    let api = api_url(repo);
+    if api.is_empty() {
+        return Err(format!("Could not work out the release host for {repo}."));
     }
-    carrying
+    let json = net::get_json(&api, Some(settings)).map_err(|error| {
+        if error.contains("HTTP 404") || error.contains("HTTP 451") {
+            "This project or its latest release is gone. Repositories like these get taken down. Nothing was installed."
+                .to_owned()
+        } else {
+            error
+        }
+    })?;
+    let releases = parse_releases_value(&json);
+    if let Some(hit) = pick_release(&releases, asset_glob, channel) {
+        return Ok(hit.info.clone());
+    }
+    // A pinned version can be older than the newest ones the host lists.
+    let channel = channel.trim();
+    if !channel.is_empty()
+        && !channel.contains(['*', '?', '|'])
+        && let Some((base, _)) = api.split_once('?')
+        && let Ok(json) = net::get_json(&format!("{base}/tags/{channel}"), Some(settings))
+        && let Some(item) = parse_releases_value(&Value::Array(vec![json])).pop()
+    {
+        return Ok(item.info);
+    }
+    let newest: Vec<&str> = releases
         .iter()
-        .copied()
-        .find(|item| !item.info.prerelease)
-        .or_else(|| carrying.first().copied())
+        .take(8)
+        .map(|item| item.info.tag.as_str())
+        .collect();
+    Err(if newest.is_empty() {
+        format!("{repo} has no releases yet, or its host returned none. Try again later.")
+    } else if channel.is_empty() {
+        format!(
+            "No release of {repo} has a file this launcher knows how to install. The newest are: {}.",
+            newest.join(", ")
+        )
+    } else {
+        format!(
+            "No release of {repo} matches \"{channel}\". The newest are: {}.",
+            newest.join(", ")
+        )
+    })
 }
 
 /// `owner/name` or `host/owner/name` split into host, owner and name.
@@ -936,9 +1377,8 @@ fn try_parts(repo: &str) -> Option<(String, String, String)> {
 
 fn is_gitea(repo: &str) -> bool {
     try_parts(repo).is_some_and(|(host, _, _)| {
-        host.eq_ignore_ascii_case("git.gtahub.st")
-            || host.eq_ignore_ascii_case("git.larpcity.xyz")
-            || host.eq_ignore_ascii_case("codeberg.org")
+        // Asking GitHub about a project of another host would find someone else's.
+        host != "github.com" && host != "www.github.com"
     })
 }
 
@@ -953,7 +1393,7 @@ fn api_url(repo: &str) -> String {
     }
 }
 
-fn strip_git_suffix(text: &str) -> &str {
+pub(crate) fn strip_git_suffix(text: &str) -> &str {
     if text.len() >= 4 && text.as_bytes()[text.len() - 4..].eq_ignore_ascii_case(b".git") {
         &text[..text.len() - 4]
     } else {
@@ -1015,13 +1455,25 @@ fn repo_override(settings: &Settings, port_id: &str) -> Option<String> {
 /// Case-insensitive glob with `*`, `**` and `?`, matching a full path or its file name.
 pub fn glob_match(rel_path: &str, pattern: &str) -> bool {
     let rel = rel_path.replace('\\', "/");
-    let pat = pattern.replace('\\', "/");
-    if let Some(prefix) = pat.strip_suffix("/**") {
-        let start = format!("{}/", prefix.to_ascii_lowercase());
-        return rel.to_ascii_lowercase().starts_with(&start);
+    // A pattern may hold several alternatives separated by '|' (e.g. a renamed release asset).
+    for alternative in pattern.split('|') {
+        let pat = alternative.replace('\\', "/");
+        if pat.is_empty() {
+            continue;
+        }
+        if let Some(prefix) = pat.strip_suffix("/**") {
+            let start = format!("{}/", prefix.to_ascii_lowercase());
+            if rel.to_ascii_lowercase().starts_with(&start) {
+                return true;
+            }
+            continue;
+        }
+        let name = rel.rsplit('/').next().unwrap_or(&rel);
+        if wildcard_match(&rel, &pat) || wildcard_match(name, &pat) {
+            return true;
+        }
     }
-    let name = rel.rsplit('/').next().unwrap_or(&rel);
-    wildcard_match(&rel, &pat) || wildcard_match(name, &pat)
+    false
 }
 
 enum GlobToken {
@@ -1091,8 +1543,7 @@ fn relative_from_unix(when: i64, now: i64) -> String {
     if span < 7 * 86_400 {
         return format!("{} d ago", span / 86_400);
     }
-    // shortcut: uses the UTC date, not the local timezone; add a date library when local dates matter
-    let iso = store::iso_seconds(when);
+    let iso = store::local_iso(when);
     let day = iso
         .get(8..10)
         .and_then(|value| value.parse::<u32>().ok())
@@ -1162,75 +1613,6 @@ mod tests {
             parsed[0].assets,
             vec!["a.zip".to_owned(), "b.zip".to_owned()]
         );
-    }
-
-    #[test]
-    fn interval_due_reads_the_last_check_and_interval() {
-        let settings =
-            Settings::parse(r#"{"lastAppCheckUtc":"2026-12-20T00:00:00Z","checkMinutes":60}"#)
-                .unwrap();
-        let base = store::parse_iso_unix("2026-12-20T00:00:00Z").unwrap();
-        assert!(!interval_due(
-            &settings,
-            base + 30 * 60,
-            "lastAppCheckUtc",
-            "checkMinutes",
-            30
-        ));
-        assert!(interval_due(
-            &settings,
-            base + 60 * 60,
-            "lastAppCheckUtc",
-            "checkMinutes",
-            30
-        ));
-        // Missing key is always due.
-        assert!(interval_due(
-            &settings,
-            base,
-            "missingKey",
-            "checkMinutes",
-            60
-        ));
-        // Default interval when minutes_key is absent or invalid.
-        assert!(!interval_due(
-            &settings,
-            base + 20 * 60,
-            "lastAppCheckUtc",
-            "absentKey",
-            30
-        ));
-        assert!(interval_due(
-            &settings,
-            base + 30 * 60,
-            "lastAppCheckUtc",
-            "absentKey",
-            30
-        ));
-        // Unix seconds in settings work too.
-        let numeric = Settings::parse(r#"{"lastAppCheckUtc":"1000"}"#).unwrap();
-        assert!(interval_due(
-            &numeric,
-            1000 + 120,
-            "lastAppCheckUtc",
-            "x",
-            2
-        ));
-        assert!(!interval_due(
-            &numeric,
-            1000 + 60,
-            "lastAppCheckUtc",
-            "x",
-            2
-        ));
-        // Clock moved backwards: do not stay blocked forever.
-        assert!(interval_due(
-            &settings,
-            base - 1,
-            "lastAppCheckUtc",
-            "checkMinutes",
-            60
-        ));
     }
 
     fn releases(raw: &str) -> Vec<ReleaseItem> {
@@ -1324,14 +1706,14 @@ mod tests {
     }
 
     #[test]
-    fn channel_release_takes_the_newest_release_carrying_the_package() {
+    fn a_channel_takes_the_newest_release_carrying_the_package() {
         let list = releases(
             r#"[{"tag_name":"v1.3.1-rc.3-test1","assets":[{"name":"larp-v1.3.1-rc.3-test1-windows-nvidia-UPDATE.zip"}]},
                 {"tag_name":"v1.3.1-linux-rc.2","assets":[{"name":"larp-v1.3.1-linux-rc.2-linux-FULL.zip"}]},
                 {"tag_name":"v1.3.1-rc.2","assets":[{"name":"larp-v1.3.1-rc.2-windows-FULL.zip"}]},
                 {"tag_name":"v1.3.0","assets":[{"name":"larp-v1.3.0-linux-linux-FULL.zip"}]}]"#,
         );
-        let hit = channel_release(&list, "*", "larp-*-linux-FULL.zip").unwrap();
+        let hit = pick_release(&list, "larp-*-linux-FULL.zip", "*").unwrap();
         assert_eq!(hit.info.tag, "v1.3.1-linux-rc.2");
     }
 
@@ -1359,6 +1741,54 @@ mod tests {
         let ambiguous =
             releases(r#"[{"tag_name":"v9","assets":[{"name":"one.zip"},{"name":"two.zip"}]}]"#);
         assert!(pick_release(&ambiguous, "Larp-dilih-*.zip", "").is_none());
+    }
+
+    #[test]
+    fn a_renamed_download_does_not_hide_the_newest_release() {
+        let glob = "larp-more-better-v*-universal.zip";
+        let list = releases(
+            r#"[{"tag_name":"v0.9.2","assets":[{"name":"LarpMoreBetter-0.9.2-dropin-from-0.9.1.zip"}]},
+                {"tag_name":"v0.9.1","assets":[{"name":"LarpMoreBetter-0.9.1.zip"},{"name":"LarpMoreBetter-0.9.1-source.zip"},{"name":"SHA256SUMS.txt"}]},
+                {"tag_name":"v0.6.3","assets":[{"name":"larp-more-better-v0.6.3-universal.zip"}]}]"#,
+        );
+        assert_eq!(pick_release(&list, glob, "").unwrap().info.tag, "v0.9.1");
+        assert_eq!(
+            release_file(&list[1].assets, glob).unwrap(),
+            "LarpMoreBetter-0.9.1.zip"
+        );
+        // A pinned version is taken as it is.
+        assert_eq!(
+            pick_release(&list, glob, "v0.9.2").unwrap().info.tag,
+            "v0.9.2"
+        );
+
+        // A fix for an older version came out last; numbering that started anew is followed.
+        let order = releases(
+            r#"[{"tag_name":"v0.8.4","assets":[{"name":"port-1.zip"}]},
+                {"tag_name":"v0.9.1","assets":[{"name":"port-2.zip"}]},
+                {"tag_name":"v2026.12.1","assets":[{"name":"port-3.zip"}]}]"#,
+        );
+        assert_eq!(
+            pick_release(&order, "port-*.zip", "").unwrap().info.tag,
+            "v0.9.1"
+        );
+        let program = ["SHA256SUMS.txt", "Darner-Setup.exe", "darner-2.exe"].map(str::to_owned);
+        assert_eq!(
+            release_file(&program, "darner.exe").unwrap(),
+            "darner-2.exe"
+        );
+
+        // Another graphics card, system or project is not a renamed port.
+        let other = releases(
+            r#"[{"tag_name":"v4","assets":[{"name":"port-nvidia-4.zip"}]},
+                {"tag_name":"v3","assets":[{"name":"port-linux-3.zip"}]},
+                {"tag_name":"v2","assets":[{"name":"wallpapers.zip"}]},
+                {"tag_name":"v1","assets":[{"name":"port-amd-1.zip"}]}]"#,
+        );
+        assert_eq!(
+            pick_release(&other, "port-amd-*.zip", "").unwrap().info.tag,
+            "v1"
+        );
     }
 
     #[test]
@@ -1392,6 +1822,8 @@ mod tests {
     fn repo_parts_and_release_api_urls_follow_the_clients() {
         assert!(is_gitea("git.gtahub.st/gimzzy/GimzzyLarp"));
         assert!(!is_gitea("owner/name"));
+        assert!(!is_gitea("https://github.com/owner/name"));
+        assert!(is_gitea("https://oceanport.site/owner/name"));
         assert_eq!(
             api_url("git.gtahub.st/gimzzy/GimzzyLarp"),
             "https://git.gtahub.st/api/v1/repos/gimzzy/GimzzyLarp/releases?limit=50"
@@ -1478,13 +1910,62 @@ mod tests {
     }
 
     #[test]
+    fn short_matches_the_windows_labels() {
+        assert_eq!(short(""), "unknown");
+        assert_eq!(short("   "), "unknown");
+        assert!(is_major_update("v3.3.0", "3.2.9"));
+        assert!(is_major_update("4.0", "3.9.1"));
+        assert!(!is_major_update("v3.3.2", "3.3.1"));
+        assert_eq!(short("board:abcdef0123"), "abcdef0");
+        assert_eq!(
+            short("board:victory-bogdy-v3.1.0-windows-x64-x86-64-v3.zip"),
+            "v3.1.0"
+        );
+        assert_eq!(short("BOARD:abcdef0123"), "abcdef0");
+        assert_eq!(short("v1.3.1"), "v1.3.1");
+        assert_eq!(short("V1.3.1-rc.2"), "V1.3.1-rc.2");
+        assert_eq!(short("abcdef"), "abcdef");
+        assert_eq!(
+            update_detail("v1.2.0", "v1.3.0", true),
+            "installed v1.2.0 · latest v1.3.0 · update available"
+        );
+        assert_eq!(
+            update_detail("abc1234", "def5678", false),
+            "installed abc1234 · latest def5678 · up to date"
+        );
+    }
+
+    #[test]
     fn relative_dates_match_the_windows_labels() {
-        let when = store::parse_iso_unix("2026-12-20T00:00:00Z").unwrap();
+        // Noon in this PC's own time, so the day is the same everywhere.
+        let noon = store::parse_iso_unix("2026-12-20T12:00:00Z").unwrap();
+        let when = noon - vl_platform::clock::local_offset_seconds(noon);
         assert_eq!(relative_from_unix(when, when + 30), "1 min ago");
         assert_eq!(relative_from_unix(when, when + 5 * 60), "5 min ago");
         assert_eq!(relative_from_unix(when, when + 2 * 3600), "2 h ago");
         assert_eq!(relative_from_unix(when, when + 3 * 86_400), "3 d ago");
         assert_eq!(relative_from_unix(when, when + 30 * 86_400), "20 Dec");
         assert_eq!(relative_date("not a date"), "");
+    }
+}
+/// Run by hand with `VL_UPDATE_SCRIPT` set to a file; an installer cannot run in a test.
+#[cfg(target_os = "windows")]
+#[test]
+fn the_update_script_waits_installs_and_starts_again() {
+    let text = windows_update_script(
+        4321,
+        Path::new("C:/T 100%/setup.exe"),
+        Path::new("C:/A/ViceLauncher.exe"),
+    );
+    let wait = text.find("PID eq 4321").expect("waits");
+    let install = text
+        .find("start /wait \"\" \"C:/T 100%%/setup.exe\" /VERYSILENT")
+        .expect("installs");
+    let again = text
+        .find("start \"\" \"C:/A/ViceLauncher.exe\"")
+        .expect("starts again");
+    assert!(wait < install && install < again);
+    if let Some(path) = std::env::var_os("VL_UPDATE_SCRIPT") {
+        fs::write(path, text).expect("written");
     }
 }

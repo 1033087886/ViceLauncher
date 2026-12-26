@@ -211,7 +211,7 @@
               <TextBlock Text="Motion" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,10"/>
               <CheckBox x:Name="ReduceMotionCheck" Style="{StaticResource Check}"
                         Content="Reduce motion" Checked="Motion_Changed" Unchecked="Motion_Changed"/>
-              <TextBlock Text="Turns off tab and page transition animations."
+              <TextBlock Text="Turns off transitions and decorative motion across the launcher."
                          Style="{StaticResource Meta}" FontSize="11" Margin="24,4,0,0" TextWrapping="Wrap"/>
             </StackPanel>
           </Border>

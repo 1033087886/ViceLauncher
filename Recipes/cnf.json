@@ -554,6 +554,30 @@
       "section": "Diagnostics"
     },
     {
+      "key": "VKD3D_CONFIG",
+      "label": "Radeon crash fix (Linux)",
+      "desc": "For AMD cards on Linux when the game freezes and the driver loses the card. Stops vkd3d-proton from clearing new graphics memory, which can hang the card. Leave it off if you have no such crash.",
+      "kind": "Env",
+      "default": "",
+      "value": "pipeline_library_app_cache,memory_allocator_skip_clear",
+      "section": "Diagnostics",
+      "choices": [
+        "pipeline_library_app_cache,memory_allocator_skip_clear|On"
+      ]
+    },
+    {
+      "key": "LARP_FAST_DEFAULTS",
+      "label": "New speed options",
+      "desc": "Version 1.4 rc.4 turned on 20 speed options for everyone. Turn them off here if the game crashes or the picture is wrong since that update.",
+      "kind": "Env",
+      "default": "",
+      "value": "0",
+      "section": "Diagnostics",
+      "choices": [
+        "0|Off"
+      ]
+    },
+    {
       "key": "LARP_D3D12_DEBUG",
       "label": "D3D12 debug layer",
       "desc": "1 enables the debug layer; needs the Windows Graphics Tools feature.",

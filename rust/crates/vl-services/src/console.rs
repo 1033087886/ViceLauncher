@@ -20,7 +20,10 @@ use vl_core::settings::Settings;
 const MAX_LINES: usize = 1000;
 const HISTORY: usize = 120;
 const MAX_TRACKED_FPS: f64 = 500.0;
-const SKIP_SECONDS: f64 = 120.0;
+/// Minutes at the start of a session that no figure counts: loading, menus and shaders.
+pub const SKIP_MINUTES: i64 = 10;
+/// The setting that changes it.
+pub const SKIP_SETTING: &str = "sessionSkipMinutes";
 const KEEP_REPORTS_PER_PORT: usize = 20;
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 const BAND_LABELS: [&str; 7] = ["<15", "15-20", "20-25", "25-30", "30-40", "40-60", "60+"];
@@ -189,13 +192,19 @@ struct ReportOut<'a> {
     shot_seconds: Vec<f64>,
 }
 
+/// Where a port that writes its figures to a file instead of its log puts them, in the port's
+/// log folder.
+pub(crate) const LIVE_FILE: &str = "live.json";
+
 struct Recorder {
     local_root: PathBuf,
     port_id: String,
     port_name: String,
     build: String,
     gpu: String,
+    report_gpu: String,
     cpu: String,
+    skip_seconds: f64,
     session_reports: bool,
     session_system: bool,
     started: Instant,
@@ -252,7 +261,15 @@ struct Recorder {
     report_peak_vram_gb: f64,
     report_cpu_total: f64,
     report_cpu_n: u32,
+    /// Seconds between screenshots; `None` when they are off.
+    shot_interval: Option<f64>,
+    last_shot_at: f64,
+    shots: Vec<String>,
+    shot_seconds: Vec<f64>,
     alive: Arc<AtomicBool>,
+    live_file: PathBuf,
+    /// When the figures last read were written.
+    live_at: u64,
 }
 
 fn global() -> &'static Mutex<Option<Recorder>> {
@@ -365,6 +382,7 @@ pub(crate) fn begin(
     port_name: &str,
     build: &str,
     gpu: &str,
+    report_gpu: &str,
     cpu: &str,
     ram_total_gb: f64,
     vram_total_gb: f64,
@@ -372,21 +390,26 @@ pub(crate) fn begin(
     let alive = Arc::new(AtomicBool::new(true));
     let started_iso = crate::store::now_iso();
     let digits: String = started_iso.chars().filter(char::is_ascii_digit).collect();
-    // shortcut: report ids use the UTC clock (store::now_iso); switch to local time if the
+    // Report ids use the UTC clock (store::now_iso); switch to local time if the
     // report list must match the Windows client's local-time ids exactly.
     let report_id = if digits.len() >= 14 {
         format!("{}-{}", &digits[0..8], &digits[8..14])
     } else {
         crate::store::now_unix().to_string()
     };
-    let started_clock = started_iso.get(11..19).unwrap_or("").to_owned();
+    let started_clock = crate::store::local_iso(crate::store::now_unix())
+        .get(11..19)
+        .unwrap_or("")
+        .to_owned();
     let recorder = Recorder {
         local_root: local_root.to_path_buf(),
         port_id: port_id.trim().to_owned(),
         port_name: port_name.to_owned(),
         build: build.trim().to_owned(),
         gpu: gpu.trim().to_owned(),
+        report_gpu: report_gpu.trim().to_owned(),
         cpu: cpu.trim().to_owned(),
+        skip_seconds: settings.integer(SKIP_SETTING, SKIP_MINUTES).max(0) as f64 * 60.0,
         session_reports: settings.boolean("sessionReports", true),
         session_system: settings.boolean("sessionSystem", true),
         started: Instant::now(),
@@ -443,7 +466,15 @@ pub(crate) fn begin(
         report_peak_vram_gb: 0.0,
         report_cpu_total: 0.0,
         report_cpu_n: 0,
+        shot_interval: (settings.boolean("sessionReports", true)
+            && settings.boolean("sessionScreenshots", true))
+        .then(|| crate::session_shots::interval_minutes(settings) * 60.0),
+        last_shot_at: 0.0,
+        shots: Vec::new(),
+        shot_seconds: Vec::new(),
         alive: alive.clone(),
+        live_file: crate::store::logs_dir(local_root, settings, port_id.trim()).join(LIVE_FILE),
+        live_at: 0,
     };
     if let Ok(mut guard) = global().lock() {
         if let Some(previous) = guard.as_mut() {
@@ -486,6 +517,11 @@ pub(crate) fn feed_line(raw: &str) {
         state.lines.pop_front();
     }
     state.lines.push_back(clean.clone());
+    if let Some(status) = hold_status(&clean)
+        && !state.stopping
+    {
+        state.status = status.to_owned();
+    }
     let at = state.started.elapsed().as_secs_f64();
     if let Some(sample) = parse_line(&clean, at) {
         state.push_sample(sample);
@@ -497,6 +533,18 @@ pub(crate) fn feed_line(raw: &str) {
             .any(|existing| existing.eq_ignore_ascii_case(&note))
     {
         state.build_notes.push(note);
+    }
+}
+
+/// Some ports ignore every button until their shaders are made, which looks like a broken
+/// controller. Says so while it lasts.
+fn hold_status(line: &str) -> Option<&'static str> {
+    if line.contains("the player is held until") && line.ends_with("on=true") {
+        Some("The port is building shaders. Its buttons do nothing until it is done.")
+    } else if line.contains("the player gets control") {
+        Some("Shaders are ready. The controller works now.")
+    } else {
+        None
     }
 }
 
@@ -639,8 +687,28 @@ impl Recorder {
         self.report_cpu_n += 1;
     }
 
+    /// The next screenshot's file when one is due.
+    fn due_shot(&mut self, at: f64) -> Option<PathBuf> {
+        let interval = self.shot_interval?;
+        if at - self.last_shot_at < interval
+            || self.shots.len() >= crate::session_shots::SESSION_MAX
+        {
+            return None;
+        }
+        // Counted as taken even if it fails, so a failing capture is not retried every second.
+        self.last_shot_at = at;
+        Some(
+            crate::session_shots::folder(&self.local_root, &self.port_id).join(format!(
+                "{}-{}.png",
+                self.report_id,
+                self.shots.len() + 1
+            )),
+        )
+    }
+
     fn write_report(&self, seconds: f64, exit_code: i32) {
-        let stats = compute_stats(&self.samples, seconds, SKIP_SECONDS);
+        let dir = crate::session_shots::folder(&self.local_root, &self.port_id);
+        let stats = compute_stats(&self.samples, seconds, self.skip_seconds);
         let step = (self.samples.len() / 600).max(1);
         let samples_out: Vec<SampleOut> = self
             .samples
@@ -668,6 +736,7 @@ impl Recorder {
             .collect();
         // A launch that failed in three seconds is not a session; keep the library meaningful.
         if !self.session_reports || (seconds < 20.0 && samples_out.is_empty()) {
+            remove_shots(&dir, &self.report_id);
             return;
         }
         let build = if self.build.trim().is_empty() {
@@ -687,12 +756,12 @@ impl Recorder {
             port_id: &self.port_id,
             port_name: &self.port_name,
             build: &build,
-            gpu: self.gpu.trim(),
+            gpu: self.report_gpu.trim(),
             machine,
             started: &self.started_iso,
             seconds,
             measured_seconds: round_to(stats.measured_seconds, 3),
-            skip_seconds: SKIP_SECONDS,
+            skip_seconds: self.skip_seconds,
             avg_fps: round_to(stats.avg_fps, 1),
             median_fps: round_to(stats.median_fps, 1),
             low5_fps: round_to(stats.low5_fps, 1),
@@ -719,15 +788,12 @@ impl Recorder {
             frame_source: if self.samples.is_empty() { "" } else { "build" },
             whole_session: stats.whole_session,
             build_notes: &self.build_notes,
-            // shortcut: screenshots are not captured yet (needs GDI PrintWindow + PNG encoding);
-            // add a capture step here when session shots are wanted.
-            shots: Vec::new(),
-            shot_seconds: Vec::new(),
+            shots: self.shots.clone(),
+            shot_seconds: self.shot_seconds.clone(),
         };
         let Ok(text) = serde_json::to_string(&report) else {
             return;
         };
-        let dir = self.local_root.join("sessions").join(&self.port_id);
         if fs::create_dir_all(&dir).is_err() {
             return;
         }
@@ -770,7 +836,17 @@ fn prune_reports(dir: &Path) {
     files.sort();
     let excess = files.len().saturating_sub(KEEP_REPORTS_PER_PORT);
     for path in files.into_iter().take(excess) {
+        if let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) {
+            remove_shots(dir, id);
+        }
         let _ = fs::remove_file(path);
+    }
+}
+
+/// Deletes the screenshots that belong to one report (`<report id>-<n>.png`).
+fn remove_shots(dir: &Path, report_id: &str) {
+    for number in 1..=crate::session_shots::SESSION_MAX {
+        let _ = fs::remove_file(dir.join(format!("{report_id}-{number}.png")));
     }
 }
 
@@ -883,12 +959,47 @@ fn spawn_sampler(alive: Arc<AtomicBool>) {
             {
                 state.push_sample(sample);
             }
+            if let Ok(text) = std::fs::read_to_string(&state.live_file)
+                && let Some((written, sample)) = parse_live(&text, at)
+                && written != state.live_at
+            {
+                state.live_at = written;
+                state.push_sample(sample);
+            }
             if state.session_reports && state.session_system && at >= next_system_at {
                 next_system_at += 5.0;
                 state.record_system_sample(at);
             }
+            let shot = state.due_shot(at);
+            drop(guard);
+            if let (Some(pid), Some(target)) = (pid, shot)
+                && crate::session_shots::capture(pid, &target)
+                && !keep_shot(&target, at)
+            {
+                // The session ended while the frame was being saved: nothing refers to it.
+                let _ = fs::remove_file(&target);
+            }
         }
     });
+}
+
+/// Records a saved screenshot on the live session it was taken for.
+fn keep_shot(target: &Path, at: f64) -> bool {
+    let Some(name) = target.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    let Ok(mut guard) = global().lock() else {
+        return false;
+    };
+    let Some(state) = guard
+        .as_mut()
+        .filter(|state| !state.finished && name.starts_with(&state.report_id))
+    else {
+        return false;
+    };
+    state.shots.push(name.to_owned());
+    state.shot_seconds.push(round_to(at, 1));
+    true
 }
 
 fn process_in_tree(sys: &System, pid: u32, root: u32) -> bool {
@@ -916,6 +1027,10 @@ fn tree_memory(sys: &System, root: u32) -> u64 {
     let mut total = 0u64;
     for (pid, process) in sys.processes() {
         let pid = pid.as_u32();
+        // Linux lists every thread as a process that reports the whole program's memory again.
+        if process.thread_kind().is_some() {
+            continue;
+        }
         if pid == root || process_in_tree(sys, pid, root) {
             total = total.saturating_add(process.memory());
         }
@@ -1192,6 +1307,29 @@ fn parse_line(raw: &str, at: f64) -> Option<FrameSample> {
     }
 }
 
+/// Coroq's figures and when it wrote them: the frames the game draws, without generated ones.
+fn parse_live(text: &str, at: f64) -> Option<(u64, FrameSample)> {
+    let live: serde_json::Value = serde_json::from_str(text).ok()?;
+    let real = |key: &str| {
+        live.get(key)
+            .and_then(serde_json::Value::as_f64)
+            .filter(|fps| *fps > 0.0 && *fps <= MAX_TRACKED_FPS)
+    };
+    let fps = real("rendered_fps").or_else(|| real("fps"))?;
+    // The low goes with `fps`, which counts generated frames too when there are any.
+    let low1 = real("low1_fps").filter(|_| real("fps").is_none_or(|shown| shown <= fps * 1.05));
+    Some((
+        live.get("at_ms")?.as_u64()?,
+        FrameSample {
+            at,
+            fps,
+            low5: None,
+            low1,
+            frames: 0,
+        },
+    ))
+}
+
 /// The renderer's counter in the game window's title (`SessionParser.ParseTitle`).
 fn parse_title(title: &str, at: f64) -> Option<FrameSample> {
     let clean = strip_ansi(title);
@@ -1405,6 +1543,20 @@ mod tests {
     }
 
     #[test]
+    fn a_port_that_holds_the_player_says_so() {
+        let held = "INFO bogdy_gpu::pipeline: pipelines: the player is held until every listed pipeline is made (BOGDY_PRELOAD_HOLD) on=true";
+        assert!(hold_status(held).is_some_and(|text| text.contains("building")));
+        assert_eq!(hold_status(&held.replace("on=true", "on=false")), None);
+        for free in [
+            "pipelines: every listed pipeline is made, the player gets control (BOGDY_PRELOAD_HOLD)",
+            "pipelines: preload hold reached BOGDY_PRELOAD_HOLD_MAX_S, the player gets control with pipelines left limit=900",
+        ] {
+            assert!(hold_status(free).is_some_and(|text| text.contains("ready")));
+        }
+        assert_eq!(hold_status("75 fps, 13.3 ms/frame"), None);
+    }
+
+    #[test]
     fn frame_lines_and_titles_parse_like_the_reference() {
         let victory = parse_line(
             "\u{1b}[32mframe times: 36000 frames, median 16.667 ms, p95 20, p99 33.3\u{1b}[0m",
@@ -1422,6 +1574,17 @@ mod tests {
         assert_eq!(larp.frames, 0);
         assert!(parse_line("900 fps, 1.1 ms/frame", 1.0).is_none());
         assert!(parse_line("loading world", 1.0).is_none());
+        let (written, live) = parse_live(
+            r#"{"format":"coroq-live","at_ms":1797688927412,"fps":61.2,"rendered_fps":30.6,"low1_fps":44.0}"#,
+            1.0,
+        )
+        .expect("live figures");
+        assert_eq!(
+            (written, live.fps, live.low1),
+            (1_797_688_927_412, 30.6, None)
+        );
+        assert!(parse_live(r#"{"at_ms":5,"fps":null}"#, 1.0).is_none());
+        assert!(parse_live(r#"{"at_ms":5,"fps":3"#, 1.0).is_none());
 
         let title = parse_title("Americas | larp 75 fps 13.3 ms/frame", 3.0).expect("title");
         assert_eq!(title.fps, 75.0);
@@ -1440,7 +1603,7 @@ mod tests {
 
     #[test]
     fn stats_match_reference_skip_bands_and_whole_session() {
-        let short = compute_stats(&[sample(0.0, 75.0), sample(2.0, 75.0)], 2.5, SKIP_SECONDS);
+        let short = compute_stats(&[sample(0.0, 75.0), sample(2.0, 75.0)], 2.5, 600.0);
         assert!(short.whole_session);
         assert_eq!(short.measured_seconds, 2.5);
         assert_eq!(short.avg_fps, 75.0);

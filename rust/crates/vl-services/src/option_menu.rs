@@ -4,13 +4,14 @@
 
 use crate::score::Rig;
 use serde_json::{Map, Value};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use vl_core::recipe::{FlagSpec, Recipe};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MenuChoice {
-    pub value: &'static str,
-    pub label: &'static str,
+    pub value: Cow<'static, str>,
+    pub label: Cow<'static, str>,
     pub hint: &'static str,
     /// Shown as a recommended pick for this card class (GPU vendor / VRAM).
     pub tag: &'static str,
@@ -23,8 +24,8 @@ const fn c(
     tag: &'static str,
 ) -> MenuChoice {
     MenuChoice {
-        value,
-        label,
+        value: Cow::Borrowed(value),
+        label: Cow::Borrowed(label),
         hint,
         tag,
     }
@@ -60,7 +61,7 @@ const RES_VICTORY: &[MenuChoice] = &[
     c(
         "1080to1440",
         "1080p → 1440p",
-        "A 1080p scene the game upscales to 1440p — faster",
+        "A 1080p scene the game upscales to 1440p, faster",
         "8 GB",
     ),
     c("4k", "4K", "Stock 3840×2160 output", "high-end"),
@@ -104,13 +105,13 @@ const FRAMEGEN: &[MenuChoice] = &[
     c(
         "2",
         "2×",
-        "One generated frame per drawn frame — RTX 40 / RDNA 3",
+        "One generated frame per drawn frame, RTX 40 / RDNA 3",
         "RTX 40/50",
     ),
-    c("3", "3×", "Multi-frame generation — RTX 50", "RTX 50"),
-    c("4", "4×", "Multi-frame generation — RTX 50", ""),
-    c("5", "5×", "Multi-frame generation — RTX 50", ""),
-    c("6", "6×", "Multi-frame generation — RTX 50", ""),
+    c("3", "3×", "Multi-frame generation, RTX 50", "RTX 50"),
+    c("4", "4×", "Multi-frame generation, RTX 50", ""),
+    c("5", "5×", "Multi-frame generation, RTX 50", ""),
+    c("6", "6×", "Multi-frame generation, RTX 50", ""),
 ];
 
 const FG_TYPE: &[MenuChoice] = &[
@@ -132,7 +133,7 @@ const FPS_CAP: &[MenuChoice] = &[
     c(
         "1000",
         "Uncapped",
-        "No frame cap — even frame pacing only",
+        "No frame cap, even frame pacing only",
         "",
     ),
 ];
@@ -153,7 +154,7 @@ const PRECOMPILE: &[MenuChoice] = &[
     c(
         "all",
         "All",
-        "Everything before play — slowest start, fewest hitches",
+        "Everything before play, slowest start, fewest hitches",
         "",
     ),
     c("off", "Off", "No precompile pass", ""),
@@ -171,7 +172,7 @@ const OUTPUT_SIZES: &[MenuChoice] = &[
     c("2560x1440", "1440p", "2560×1440", "12 GB+"),
     c("3440x1440", "Ultrawide 1440p", "3440×1440 (21:9)", ""),
     c("3840x2160", "4K", "3840×2160", "high-end"),
-    c("5120x2160", "Super ultrawide", "5120×2160 (32:9)", ""),
+    c("5120x2160", "Super ultrawide", "5120×2160 (21:9)", ""),
 ];
 
 const PENGVIN_UPSCALER_QUALITY: &[MenuChoice] = &[
@@ -194,7 +195,7 @@ const PENGVIN_UPSCALER_QUALITY: &[MenuChoice] = &[
 ];
 
 const UPSCALER: &[MenuChoice] = &[
-    c("dlss", "DLSS", "NVIDIA DLSS — best on RTX cards", "NVIDIA"),
+    c("dlss", "DLSS", "NVIDIA DLSS, best on RTX cards", "NVIDIA"),
     c(
         "dlss-rr",
         "DLSS Ray Reconstruction",
@@ -204,11 +205,11 @@ const UPSCALER: &[MenuChoice] = &[
     c(
         "fsr",
         "FSR",
-        "AMD FidelityFX Super Resolution — works on most cards",
+        "AMD FidelityFX Super Resolution, works on most cards",
         "AMD",
     ),
     c("dittosr", "DittoSR", "DittoSR super resolution", ""),
-    c("xess", "XeSS", "Intel XeSS — Arc and other GPUs", "Intel"),
+    c("xess", "XeSS", "Intel XeSS, Arc and other GPUs", "Intel"),
     c(
         "native",
         "Native / DLAA",
@@ -263,13 +264,13 @@ const PENGVIN_FRAMEGEN: &[MenuChoice] = &[
     c(
         "lite",
         "DLSS Lite",
-        "Lighter DLSS frame generation — needs NVIDIA game files",
+        "Lighter DLSS frame generation, needs NVIDIA game files",
         "RTX 40/50",
     ),
     c(
         "full",
         "DLSS Full",
-        "Full DLSS frame generation — needs NVIDIA game files",
+        "Full DLSS frame generation, needs NVIDIA game files",
         "RTX 40/50",
     ),
     c("xefg", "XeSS FG", "Intel XeSS frame generation", "Intel"),
@@ -280,7 +281,7 @@ const DISPLAY_MODE: &[MenuChoice] = &[
     c(
         "borderless",
         "Borderless",
-        "Fullscreen window — easy Alt+Tab",
+        "Fullscreen window, easy Alt+Tab",
         "Recommended",
     ),
     c("fullscreen", "Fullscreen", "Exclusive fullscreen", ""),
@@ -306,7 +307,7 @@ const UPSCALER_SCALE_LARP: &[MenuChoice] = &[
     ),
     c("0.667", "Scale 0.667", "About 67% of native resolution", ""),
     c("0.58", "Scale 0.58", "AMER's 8 GB guidance", "8 GB"),
-    c("0.50", "Scale 0.50", "50% — safest on 6 GB cards", "6 GB"),
+    c("0.50", "Scale 0.50", "50%, safest on 6 GB cards", "6 GB"),
 ];
 
 const FRAME_GEN_LARP: &[MenuChoice] = &[
@@ -415,7 +416,7 @@ const PREWARM: &[MenuChoice] = &[
     c(
         "essential",
         "Essential",
-        "Only what early play needs — starts sooner",
+        "Only what early play needs, starts sooner",
         "8 GB",
     ),
 ];
@@ -497,7 +498,7 @@ const JAXE_SCALE: &[MenuChoice] = &[
 const JAXE_FG: &[MenuChoice] = &[c(
     "2x",
     "2×",
-    "One generated frame between the game's own — needs FSR or XeSS",
+    "One generated frame between the game's own, needs FSR or XeSS",
     "",
 )];
 
@@ -761,7 +762,7 @@ const VICTORY_LEVELS: &[MenuChoice] = &[
     c(
         "1",
         "On",
-        "Always use on-demand texture levels — saves 2–3 GB VRAM",
+        "Always use on-demand texture levels, saves 2–3 GB VRAM",
         "",
     ),
     c("0", "Off", "Full texture detail levels", "12 GB+"),
@@ -901,7 +902,7 @@ const LMB_PROFILES: &[MenuChoice] = &[
 const VODKA_PROFILES: &[MenuChoice] = &[c(
     "s",
     "Series S profile",
-    "Uses less memory — safer on 8 or 12 GB cards",
+    "Uses less memory, safer on 8 or 12 GB cards",
     "8–12 GB",
 )];
 const CNF_PROFILES: &[MenuChoice] = &[c(
@@ -926,7 +927,7 @@ const GUARD_HOT: &[MenuChoice] = &[
     c(
         "20",
         "20 ms",
-        "Default under Wine — smoother re-writes",
+        "Default under Wine, smoother re-writes",
         "Recommended",
     ),
     c("0", "0 ms", "Never keep a guarded page unguarded", ""),
@@ -978,7 +979,7 @@ const VICTORY_WAIT: &[MenuChoice] = &[
     c(
         "25",
         "25 ms",
-        "Wait up to 25 ms — smoother hitches on low memory",
+        "Wait up to 25 ms, smoother hitches on low memory",
         "6–8 GB",
     ),
 ];
@@ -1124,7 +1125,11 @@ pub fn resolve_state(flag: &FlagSpec, options: &Map<String, Value>) -> (bool, Op
     let default_text = text(&flag.default);
     let checked = match options.get(key).and_then(text) {
         Some(stored) => stored == "1",
-        None => default_text.as_deref() == Some("1"),
+        None => default_text.as_deref().is_some_and(|value| {
+            value == "1"
+                || value.eq_ignore_ascii_case("true")
+                || (flag.kind.eq_ignore_ascii_case("Env") && !value.trim().is_empty())
+        }),
     };
     let stored_value = options.get(&format!("{key}:value")).and_then(text);
     let model_value = text(&flag.value);
@@ -1183,7 +1188,7 @@ pub fn is_toggle(flag: &FlagSpec) -> bool {
     if !kind.eq_ignore_ascii_case("Env") {
         return false;
     }
-    if catalog_for(&flag.key).is_some() {
+    if own_choices(flag).is_some() || catalog_for(&flag.key).is_some() {
         return false;
     }
     if !flag_text(flag, "off").is_empty() {
@@ -1211,8 +1216,28 @@ pub fn is_toggle(flag: &FlagSpec) -> bool {
 }
 
 /// Curated choices for a flag, if any. Switches are rendered as toggles instead.
-pub fn choices_for(flag: &FlagSpec) -> Option<&'static [MenuChoice]> {
-    catalog_for(&flag.key)
+pub fn choices_for(flag: &FlagSpec) -> Option<Vec<MenuChoice>> {
+    own_choices(flag).or_else(|| catalog_for(&flag.key).map(<[_]>::to_vec))
+}
+
+/// The choices a recipe names itself, as `value` or `value|Label`. Forks read the same option
+/// differently, so these come before the shared lists.
+pub(crate) fn own_choices(flag: &FlagSpec) -> Option<Vec<MenuChoice>> {
+    let list = flag.extra.get("choices")?.as_array()?;
+    Some(
+        list.iter()
+            .filter_map(Value::as_str)
+            .map(|text| {
+                let (value, label) = text.split_once('|').unwrap_or((text, text));
+                MenuChoice {
+                    value: Cow::Owned(value.to_owned()),
+                    label: Cow::Owned(label.to_owned()),
+                    hint: "",
+                    tag: "",
+                }
+            })
+            .collect(),
+    )
 }
 
 /// A recommended launch-option map plus the headline decisions to show in the UI.
@@ -1222,7 +1247,7 @@ pub struct Recommendation {
     pub summary: Vec<(String, String)>,
 }
 
-fn vendor(rig: &Rig) -> &'static str {
+pub(crate) fn vendor(rig: &Rig) -> &'static str {
     let text = format!("{} {}", rig.gpu_vendor, rig.gpu_name)
         .trim()
         .to_ascii_uppercase();
@@ -1241,7 +1266,7 @@ fn vendor(rig: &Rig) -> &'static str {
     }
 }
 
-fn is_rtx_40_or_50(rig: &Rig) -> bool {
+pub(crate) fn is_rtx_40_or_50(rig: &Rig) -> bool {
     let text = rig.gpu_name.to_ascii_uppercase();
     text.contains("RTX 40")
         || text.contains("RTX 50")
@@ -1286,7 +1311,7 @@ pub fn recommended_for(recipe: &Recipe, rig: &Rig) -> Recommendation {
     };
 
     // Console profile.
-    let series_x = vram == 0 || vram >= 16;
+    let series_x = vram >= 16;
     for key in [
         "--console",
         "--console {value}",
@@ -1318,8 +1343,7 @@ pub fn recommended_for(recipe: &Recipe, rig: &Rig) -> Recommendation {
         overall(value, &mut out.options, "LMB_PROFILE");
         let label = catalog_for("LMB_PROFILE")
             .and_then(|choices| choices.iter().find(|choice| choice.value == value))
-            .map(|choice| choice.label)
-            .unwrap_or(value);
+            .map_or(value, |choice| &*choice.label);
         note("Hardware profile", label);
     }
     if let Some(flag) = flag_of("LARP_PROFILE") {
@@ -1783,15 +1807,25 @@ pub fn recommended_for(recipe: &Recipe, rig: &Rig) -> Recommendation {
     }
     let _ = &mut note;
     let _ = flag_of;
+    // The suggestions above use the common names; drop those this port does not know.
+    for flag in &recipe.flags {
+        let value_key = format!("{}:value", flag.key.trim());
+        if let (Some(own), Some(value)) = (own_choices(flag), out.options.get(&value_key))
+            && !own.iter().any(|choice| choice.value == *value)
+        {
+            out.options.remove(&value_key);
+            out.options.remove(flag.key.trim());
+        }
+    }
     out
 }
 
 /// Human-readable label for the selected value of a flag.
 pub fn choice_label(flag: &FlagSpec, value: &str) -> String {
-    if let Some(choices) = catalog_for(&flag.key)
-        && let Some(choice) = choices.iter().find(|choice| choice.value == value)
+    if let Some(choices) = choices_for(flag)
+        && let Some(choice) = choices.into_iter().find(|choice| choice.value == value)
     {
-        return choice.label.to_owned();
+        return choice.label.into_owned();
     }
     if value.trim().is_empty() {
         flag.label.clone()
@@ -1837,6 +1871,23 @@ mod tests {
         );
         assert!(catalog_for("VODKA_PROFILE").is_some());
         assert!(catalog_for("unknown_flag").is_none());
+    }
+
+    #[test]
+    fn a_ports_own_choices_win_over_the_shared_ones() {
+        let mut pacing = flag("LARP_FRAME_PACING", "Env", json!("off"));
+        pacing
+            .extra
+            .insert("choices".to_owned(), json!(["on|On", "off|Off"]));
+        assert_eq!(choices_for(&pacing).unwrap()[1].value, "off");
+        assert_eq!(choice_label(&pacing, "off"), "Off");
+        assert!(!is_toggle(&pacing));
+        // "smooth" is the shared suggestion, which this port does not know.
+        let recipe = Recipe {
+            flags: vec![pacing],
+            ..Recipe::default()
+        };
+        assert!(recommended_for(&recipe, &Rig::default()).options.is_empty());
     }
 
     #[test]
@@ -1910,7 +1961,7 @@ mod tests {
     fn catalog_tokens_match_top_ports() {
         let rt = catalog_for("--set display.ray_tracing={value}").unwrap();
         assert_eq!(
-            rt.iter().map(|c| c.value).collect::<Vec<_>>(),
+            rt.iter().map(|c| &*c.value).collect::<Vec<_>>(),
             vec!["off", "on", "custom"]
         );
         let up = catalog_for("LARP_UPSCALER").unwrap();
@@ -2092,6 +2143,18 @@ mod tests {
                 .map(String::as_str),
             Some("auto")
         );
+    }
+
+    #[test]
+    fn resolve_state_defaults_env_flags_with_value_on() {
+        let mut env = flag("CNF_PROFILE", "Env", json!("x"));
+        env.default = json!("x");
+        let (checked, value) = resolve_state(&env, &Map::new());
+        assert!(checked);
+        assert_eq!(value.as_deref(), Some("x"));
+        let mut options = Map::new();
+        options.insert("CNF_PROFILE".to_owned(), Value::String("0".to_owned()));
+        assert!(!resolve_state(&env, &options).0);
     }
 
     #[test]

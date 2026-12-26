@@ -46,7 +46,7 @@ fn real_repo_loads_settings_catalogue_and_assets_without_writes() {
         .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
         .count();
     assert_eq!(snapshot.catalog.recipes.len(), recipe_files);
-    assert_eq!(snapshot.catalog.runners.len(), 12);
+    assert_eq!(snapshot.catalog.runners.len(), 16);
     assert_eq!(fs::read_dir(&local).unwrap().count(), 1);
 
     let _ = fs::remove_dir_all(local);
@@ -67,7 +67,7 @@ fn missing_settings_is_an_empty_document_without_error() {
 }
 
 #[test]
-fn malformed_settings_reports_error_and_is_left_untouched() {
+fn malformed_settings_reports_error_and_is_set_aside_unchanged() {
     let local = temp_dir("bad");
     let settings_path = local.join("settings.json");
     fs::write(&settings_path, "{not json").unwrap();
@@ -77,7 +77,11 @@ fn malformed_settings_reports_error_and_is_left_untouched() {
     assert_eq!(snapshot.settings, Settings::empty());
     let error = snapshot.settings_error.expect("settings error");
     assert!(error.contains("settings.json"), "{error}");
-    assert_eq!(fs::read_to_string(&settings_path).unwrap(), "{not json");
+    // The next save writes a new settings.json, so the damaged one is kept under another name.
+    assert_eq!(
+        fs::read_to_string(local.join("settings.json.broken")).unwrap(),
+        "{not json"
+    );
     assert!(snapshot.catalog_error.is_none());
 
     let _ = fs::remove_dir_all(local);

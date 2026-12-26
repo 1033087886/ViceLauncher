@@ -67,6 +67,14 @@ fn notice_dismissed(settings: &Settings, port_id: &str, notice: &Notice) -> bool
     })
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Groundwork {
+    pub loader: f64,
+    pub shaders: f64,
+    pub graphics: f64,
+    pub proven: f64,
+}
+
 #[derive(Debug, Clone)]
 pub struct PortRow {
     pub id: String,
@@ -96,19 +104,33 @@ pub struct PortRow {
     pub menu: f64,
     pub world: f64,
     pub playable: f64,
+    pub groundwork: Option<Groundwork>,
     pub manual_score: Option<f64>,
     pub vram_gb: f64,
     pub ram_gb: f64,
     pub platform: String,
+    /// A port with its own Linux build beside its Windows one: shows the NATIVE LINUX
+    /// badge and takes the Linux fit floor, but is still installed from here on Windows.
+    pub linux_badge: bool,
     pub verified: bool,
+    /// PortWatch community reports show Linux runs (`byOs.Linux`).
+    pub linux_good: bool,
+    /// Fit floor on Linux for a native Linux port; 0 uses the platform default.
+    pub linux_fit: i32,
     pub installed: bool,
     pub installed_ref: String,
     pub phase: String,
     pub installed_at: Option<String>,
     pub runs: i64,
     pub playtime_seconds: f64,
+    /// Story progress of its saves, such as "37.9%", and the newest save's title.
+    pub save_story: Option<(String, f64, String)>,
     pub last_run_utc: Option<String>,
     pub shaders_prepared: bool,
+    /// Why the last install could not be checked for viruses.
+    pub scan_note: String,
+    /// When the virus check last found this build clean.
+    pub scanned_at: Option<String>,
     pub recipe: Option<Recipe>,
     pub notice: Option<Notice>,
 }
@@ -123,7 +145,12 @@ impl PortRow {
     }
 
     pub fn is_native_linux(&self) -> bool {
-        self.recipe.as_ref().is_some_and(|r| r.linux_badge)
+        self.platform.eq_ignore_ascii_case("linux")
+            || self.linux_badge
+            || self
+                .recipe
+                .as_ref()
+                .is_some_and(|recipe| recipe.linux_badge)
     }
 }
 
@@ -151,19 +178,26 @@ impl Default for PortRow {
             menu: 0.0,
             world: 0.0,
             playable: 0.0,
+            groundwork: None,
             manual_score: None,
             vram_gb: 0.0,
             ram_gb: 0.0,
             platform: String::new(),
+            linux_badge: false,
             verified: false,
+            linux_good: false,
+            linux_fit: 0,
             installed: false,
             installed_ref: String::new(),
+            scan_note: String::new(),
             phase: String::new(),
             installed_at: None,
             runs: 0,
             playtime_seconds: 0.0,
+            save_story: None,
             last_run_utc: None,
             shaders_prepared: false,
+            scanned_at: None,
             recipe: None,
             notice: None,
         }
@@ -205,9 +239,21 @@ impl PortsSnapshot {
             rows = fallback_portwatch(assets, &claims, catalog);
         }
 
-        // Installed ports stay listed even when PortWatch does not list them.
+        // Installed ports, the player's own runners and the ones we ship as `listed` are shown even
+        // when PortWatch does not list them.
         let mut installed_only: HashSet<String> = HashSet::new();
-        for id in installed_port_ids(&workspace) {
+        let own = crate::catalog::user_runners(local_root);
+        for id in installed_port_ids(&workspace)
+            .into_iter()
+            .chain(own.into_iter().map(|runner| runner.id))
+            .chain(
+                catalog
+                    .runners
+                    .iter()
+                    .filter(|runner| always_listed(&runner.recipe))
+                    .map(|runner| runner.id.clone()),
+            )
+        {
             let key = id.trim().to_lowercase();
             if key.is_empty() || rows.iter().any(|row| row.id.eq_ignore_ascii_case(&id)) {
                 continue;
@@ -217,10 +263,11 @@ impl PortsSnapshot {
         }
 
         for row in &mut rows {
-            let recipe = catalog
+            let runner = catalog
                 .runners
                 .iter()
-                .find(|runner| runner.id.eq_ignore_ascii_case(&row.id))
+                .find(|runner| runner.id.eq_ignore_ascii_case(&row.id));
+            let recipe = runner
                 .map(|runner| &runner.recipe)
                 .filter(|recipe| !recipe.id.is_empty())
                 .or_else(|| {
@@ -231,16 +278,22 @@ impl PortsSnapshot {
                 });
             if let Some(recipe) = recipe {
                 if row.summary.is_empty() {
-                    row.summary = catalog
-                        .runners
-                        .iter()
-                        .find(|runner| runner.id.eq_ignore_ascii_case(&row.id))
+                    row.summary = runner
                         .map(|runner| runner.notes.trim().to_owned())
                         .unwrap_or_default();
                 }
                 if recipe.linux_badge {
-                    row.platform = "linux".to_owned();
+                    row.linux_badge = true;
                 }
+                let runner_fit = runner
+                    .and_then(|runner| runner.extra.get("linuxFit"))
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0);
+                row.linux_fit = if runner_fit > 0 {
+                    runner_fit as i32
+                } else {
+                    recipe.linux_fit as i32
+                };
                 row.notice = notice_from_recipe(recipe)
                     .filter(|notice| !notice_dismissed(settings, &row.id, notice));
                 row.recipe = Some(recipe.clone());
@@ -277,21 +330,32 @@ impl PortsSnapshot {
             }
         }
 
-        let trend_store = read_trend(local_root);
-        let yesterday = utc_date_label(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs() as i64)
-                .unwrap_or(0)
-                - 86400,
-        );
+        let now_secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let today = utc_date_label(now_secs);
+        let yesterday = utc_date_label(now_secs - 86400);
+        let trend_store = record_trend(local_root, &rows, &today);
         let rig = score::detect_rig(settings.string("gpuAdapter"));
         for row in &mut rows {
             row.trend = trend_for(&trend_store, &yesterday, &row.id, row.percent);
-            let fit = score::fit(row, &rig);
+            let mut fit = score::fit(row, &rig);
+            if cfg!(target_os = "linux")
+                && let Some(floor) = score::native_linux_fit(row, &rig)
+            {
+                fit = fit.max(floor);
+            }
             row.score = Some(fit);
             row.graphics = (row.render * 100.0).round() as i32;
             apply_state(row, &workspace);
+            if row.installed {
+                let saves = crate::saves_ops::save_dir(local_root, settings, catalog, &row.id);
+                let story = crate::save_progress::story(&saves);
+                row.save_story = story
+                    .progress_text()
+                    .map(|text| (text, story.progress, story.title));
+            }
         }
         rows.sort_by(|a, b| {
             b.score
@@ -326,6 +390,31 @@ impl PortsSnapshot {
     }
 }
 
+/// The file that starts this launcher.
+pub(crate) fn launcher_file() -> Result<PathBuf, String> {
+    // Packaged AppImages run from a read-only mount; the $APPIMAGE path is the real file.
+    std::env::var_os("APPIMAGE")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_exe().ok())
+        .ok_or_else(|| "ViceLauncher could not find its own executable.".to_owned())
+}
+
+/// Puts "Play <name>" on the desktop; it starts the port through this launcher.
+pub fn create_shortcut(port_id: &str, name: &str) -> Result<PathBuf, String> {
+    let launcher = launcher_file()?;
+    let work_dir = launcher.parent().unwrap_or(Path::new("."));
+    let name = Some(name.trim())
+        .filter(|name| !name.is_empty())
+        .unwrap_or(port_id);
+    vl_platform::create_desktop_shortcut(
+        &format!("Play {name}"),
+        &launcher,
+        &format!("--run \"{port_id}\""),
+        work_dir,
+    )
+}
+
 pub fn workspace_path(local_root: &Path, settings: &Settings) -> PathBuf {
     if let Some(root) = settings.workspace_root() {
         return PathBuf::from(root);
@@ -350,7 +439,64 @@ fn read_trend(local_root: &Path) -> Value {
         .unwrap_or(Value::Null)
 }
 
+/// Keeps today's PortWatch progress on disk so tomorrow can say whether a port moved.
+/// The file is shared with the other clients and keeps the same per-day shape.
+fn record_trend(local_root: &Path, rows: &[PortRow], today: &str) -> Value {
+    let mut store = read_trend(local_root);
+    if !store.is_object() {
+        store = Value::Object(serde_json::Map::new());
+    }
+    if let Some(days) = store.as_object_mut() {
+        let today_entry = days
+            .entry(today.to_owned())
+            .or_insert_with(|| Value::Object(serde_json::Map::new()));
+        if !today_entry.is_object() {
+            *today_entry = Value::Object(serde_json::Map::new());
+        }
+        if let Some(today_map) = today_entry.as_object_mut() {
+            for row in rows {
+                let id = row.id.trim();
+                if id.is_empty() {
+                    continue;
+                }
+                let entry = today_map
+                    .entry(id.to_owned())
+                    .or_insert_with(|| Value::Object(serde_json::Map::new()));
+                if !entry.is_object() {
+                    *entry = Value::Object(serde_json::Map::new());
+                }
+                if let Some(fields) = entry.as_object_mut() {
+                    let score = serde_json::Number::from_f64(row.percent)
+                        .map(Value::Number)
+                        .unwrap_or(Value::from(0));
+                    fields.insert("score".to_owned(), score);
+                }
+            }
+        }
+        let mut older: Vec<String> = days
+            .keys()
+            .filter(|key| key.as_str() < today)
+            .cloned()
+            .collect();
+        older.sort_by(|a, b| b.cmp(a));
+        for key in older.into_iter().skip(14) {
+            days.remove(&key);
+        }
+    }
+    let path = local_root.join("cache").join("trend.json");
+    if let Some(dir) = path.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    if let Ok(raw) = serde_json::to_string(&store) {
+        let _ = fs::write(path, raw);
+    }
+    store
+}
+
 fn trend_for(store: &Value, yesterday: &str, id: &str, percent: f64) -> i32 {
+    if percent <= 0.0 {
+        return 0;
+    }
     let Some(day) = store.get(yesterday) else {
         return 0;
     };
@@ -604,8 +750,11 @@ fn merge_gpu(row: &mut PortRow, extra: &[String]) {
 }
 
 fn strings_field(value: &Value, key: &str) -> Vec<String> {
+    strings(value.get(key))
+}
+
+fn strings(value: Option<&Value>) -> Vec<String> {
     value
-        .get(key)
         .and_then(Value::as_array)
         .map(|items| {
             items
@@ -636,6 +785,19 @@ fn val(value: &Value, key: &str) -> f64 {
         Some(Value::Number(number)) => number.as_f64().unwrap_or(0.0),
         _ => 0.0,
     }
+}
+
+fn parse_groundwork(item: &Value) -> Option<Groundwork> {
+    let gw = item.get("groundwork")?;
+    if !gw.is_object() {
+        return None;
+    }
+    Some(Groundwork {
+        loader: num(gw, "loader"),
+        shaders: num(gw, "shaders"),
+        graphics: num(gw, "graphics"),
+        proven: num(gw, "proven"),
+    })
 }
 
 fn apply_gta_metrics(row: &mut PortRow, gta: &Value) {
@@ -734,7 +896,7 @@ fn row_for_installed(catalog: &Catalog, id: &str) -> PortRow {
     let display = recipe.display.trim();
     let build_watch = recipe
         .extra
-        .get("buildWatch")
+        .get("buildwatch")
         .and_then(Value::as_str)
         .map(str::trim)
         .unwrap_or("");
@@ -755,14 +917,24 @@ fn row_for_installed(catalog: &Catalog, id: &str) -> PortRow {
         name: name.to_owned(),
         repo: repo.to_owned(),
         summary: recipe.notes.trim().to_owned(),
-        platform: if recipe.linux_badge {
-            "linux".to_owned()
-        } else {
-            String::new()
-        },
+        platform: String::new(),
+        linux_badge: recipe.linux_badge,
+        linux_fit: recipe.linux_fit as i32,
         recipe: Some(recipe.clone()),
         ..Default::default()
     }
+}
+
+/// Whether we list this port ourselves, whatever PortWatch says.
+pub fn always_listed(recipe: &Recipe) -> bool {
+    recipe.extra.get("listed").and_then(Value::as_bool) == Some(true)
+}
+
+/// Whether the makers of this port stopped working on it.
+pub fn unmaintained(row: &PortRow) -> bool {
+    row.recipe
+        .as_ref()
+        .is_some_and(|recipe| recipe.extra.get("unmaintained") == Some(&Value::Bool(true)))
 }
 
 fn row_from_runner(runner: &Runner) -> PortRow {
@@ -773,6 +945,16 @@ fn row_from_runner(runner: &Runner) -> PortRow {
         .unwrap_or("")
         .to_owned();
     let manual = (runner.percent > 0.0).then_some(runner.percent);
+    let runner_fit = runner
+        .extra
+        .get("linuxFit")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    let linux_fit = if runner_fit > 0 {
+        runner_fit as i32
+    } else {
+        runner.recipe.linux_fit as i32
+    };
     PortRow {
         id: runner.id.clone(),
         name: if runner.name.trim().is_empty() {
@@ -788,10 +970,14 @@ fn row_from_runner(runner: &Runner) -> PortRow {
         render: runner.render,
         story: runner.story,
         stability: runner.stability,
+        highlights: strings(runner.extra.get("pros")),
+        blockers: strings(runner.extra.get("cons")),
         manual_score: manual,
         percent: runner.percent.max(0.0),
         verified: runner.verified,
         platform,
+        linux_badge: runner.recipe.linux_badge,
+        linux_fit,
         recipe: Some(runner.recipe.clone()),
         ..Default::default()
     }
@@ -954,6 +1140,26 @@ fn runner_platform(runner: &Runner) -> String {
         .to_owned()
 }
 
+/// True when PortWatch's community data lists Linux test reports for this build.
+fn build_has_linux_reports(build: &Value) -> bool {
+    fn has_linux(by_os: Option<&Value>) -> bool {
+        let Some(map) = by_os.and_then(Value::as_object) else {
+            return false;
+        };
+        map.iter().any(|(os, value)| {
+            os.eq_ignore_ascii_case("linux") && number_opt(value, "reports").unwrap_or(0.0) > 0.0
+        })
+    }
+    if has_linux(build.get("byOs")) {
+        return true;
+    }
+    build
+        .get("modes")
+        .and_then(|modes| modes.get("on"))
+        .and_then(|on| on.get("byOs"))
+        .is_some_and(|by_os| has_linux(Some(by_os)))
+}
+
 fn catalog_repo_index(catalog: &Catalog) -> HashMap<String, String> {
     let mut index = HashMap::new();
     for runner in &catalog.runners {
@@ -1092,6 +1298,7 @@ fn tracker_effort(item: &Value) -> PortRow {
         highlights: strings_field(item, "highlights"),
         blockers: strings_field(item, "blockers"),
         gpu_labels: gpu_names(strings_field(item, "gpu")),
+        groundwork: parse_groundwork(item),
         ..Default::default()
     };
     if let Some(manual) = item.get("manualScore").and_then(Value::as_f64) {
@@ -1128,6 +1335,9 @@ fn apply_tracker_meta(row: &mut PortRow, item: &Value, claims: &IntelClaims, met
     }
     if metrics && let Some(gta) = item.get("gta") {
         apply_gta_metrics(row, gta);
+    }
+    if row.groundwork.is_none() {
+        row.groundwork = parse_groundwork(item);
     }
     merge_gpu(row, &strings_field(item, "gpu"));
     if let Some(claimed) = claims.get(&tid) {
@@ -1168,6 +1378,12 @@ fn combine_rows(old: &mut PortRow, fresh: &PortRow) {
     }
     merge_gpu(old, &fresh.gpu_labels);
     old.verified = old.verified || fresh.verified;
+    old.linux_good = old.linux_good || fresh.linux_good;
+    old.linux_fit = old.linux_fit.max(fresh.linux_fit);
+    old.linux_badge = old.linux_badge || fresh.linux_badge;
+    if old.groundwork.is_none() {
+        old.groundwork = fresh.groundwork;
+    }
     if old.platform.is_empty() && !fresh.platform.is_empty() {
         old.platform = fresh.platform.clone();
     }
@@ -1398,8 +1614,12 @@ fn parse_portwatch_inner(
             let bid = key.trim().to_lowercase();
             let mut repo = text(build, "repo");
             let canon = canonical_id(&repo_index, &bid, &repo);
-            if repo.is_empty() {
-                repo = repo_for_existing(catalog, &canon);
+            // A Radicle address opens in no browser: our own link to the same project does.
+            if repo.is_empty() || repo.starts_with("rad:") {
+                let ours = repo_for_existing(catalog, &canon);
+                if !ours.is_empty() {
+                    repo = ours;
+                }
             }
             if repo.is_empty() || !is_safe_id(&canon) {
                 continue;
@@ -1409,6 +1629,7 @@ fn parse_portwatch_inner(
                 id: canon.clone(),
                 name: if name.is_empty() { canon.clone() } else { name },
                 repo: repo.clone(),
+                linux_good: build_has_linux_reports(build),
                 ..Default::default()
             };
             let mut gpus: Vec<String> = Vec::new();
@@ -1603,9 +1824,12 @@ fn apply_state(row: &mut PortRow, workspace: &Path) {
         return;
     };
     let mut phase = get_text(&value, "phase");
-    // A "Running" state written by a launcher that has since exited is stale; only the live
-    // process registry knows whether the port is still running.
-    if phase == "Running" && !crate::install::is_running(&row.id) {
+    // A "Running" state written by a launcher that has since exited is stale unless that very
+    // process still lives (a desktop shortcut runs the game from a process of its own).
+    if phase == "Running"
+        && !crate::install::is_running(&row.id)
+        && crate::install::live_saved_pid(&value, &workspace.join(&row.id)).is_none()
+    {
         phase = "Stopped".to_owned();
     }
     row.installed = state_installed(&value);
@@ -1625,6 +1849,20 @@ fn apply_state(row: &mut PortRow, workspace: &Path) {
         .unwrap_or(0.0);
     let last_run = get_text(&value, "lastRunUtc");
     row.last_run_utc = (!last_run.is_empty()).then_some(last_run);
+    row.scan_note = get_text(&value, "scanNote");
+    let scanned = get_text(&value, "scannedUtc");
+    // A scan from before this install says nothing about the files it put here.
+    let after_install = match (
+        crate::store::parse_iso_unix(&scanned),
+        row.installed_at
+            .as_deref()
+            .and_then(crate::store::parse_iso_unix),
+    ) {
+        (Some(scan), Some(install)) => scan >= install,
+        (scan, None) => scan.is_some(),
+        _ => false,
+    };
+    row.scanned_at = after_install.then_some(scanned);
     row.shaders_prepared = !get_text(&value, "shadersPreparedFor").is_empty();
 }
 
@@ -1638,7 +1876,7 @@ pub fn ago_text(raw: &str) -> String {
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
     let span = (now - at).max(0);
-    if span < 45 {
+    if span < 60 {
         "just now".to_owned()
     } else if span < 3600 {
         format!("{} min ago", span / 60)
@@ -1756,6 +1994,59 @@ mod tests {
     }
 
     #[test]
+    fn recipe_linux_badge_does_not_make_a_linux_only_row() {
+        let (_layout, catalog) = repo_layout();
+        let row = row_for_installed(&catalog, "cnf");
+        assert!(row.linux_badge);
+        assert!(
+            row.platform.is_empty(),
+            "platform must stay empty: {}",
+            row.platform
+        );
+        assert!(row.is_native_linux());
+    }
+
+    #[test]
+    fn tracker_groundwork_is_parsed() {
+        let item = serde_json::json!({
+            "id": "x",
+            "tier": "tracked",
+            "repo": "o/r",
+            "groundwork": {"loader": 0.5, "shaders": 1.0, "graphics": 0.25, "proven": 1.0}
+        });
+        let row = tracker_effort(&item);
+        let gw = row.groundwork.expect("groundwork");
+        assert_eq!(gw.loader, 0.5);
+        assert_eq!(gw.shaders, 1.0);
+        assert_eq!(gw.graphics, 0.25);
+        assert_eq!(gw.proven, 1.0);
+    }
+
+    #[test]
+    fn user_runners_load_from_index_json_and_single_files() {
+        let (layout, _catalog) = repo_layout();
+        let temp = temp_dir("runner-index");
+        fs::create_dir_all(temp.join("runners")).unwrap();
+        fs::write(
+            temp.join("runners").join("index.json"),
+            r#"[{"id":"my-runner","name":"My Runner","repo":"owner/repo","recipe":{"id":"my-runner","repo":"owner/repo"}}]"#,
+        )
+        .unwrap();
+        fs::write(
+            temp.join("runners").join("legacy.json"),
+            r#"{"id":"legacy","name":"Legacy","repo":"owner/legacy","recipe":{"id":"legacy","repo":"owner/legacy"}}"#,
+        )
+        .unwrap();
+        let catalog = crate::catalog::load_catalog_with_local(&layout, &temp).unwrap();
+        assert!(catalog.runners.iter().any(|row| row.id == "my-runner"));
+        assert!(catalog.runners.iter().any(|row| row.id == "legacy"));
+        // Added by the player, so it can be found in the list and installed.
+        let ports = PortsSnapshot::load(&temp, &Settings::empty(), &catalog, None);
+        assert!(ports.find("my-runner").is_some());
+        let _ = fs::remove_dir_all(temp);
+    }
+
+    #[test]
     fn gpu_labels_are_deduplicated_and_ordered() {
         assert_eq!(parse_gpu("NVIDIA/AMD/Intel"), ["NVIDIA", "AMD", "INTEL"]);
         assert_eq!(parse_gpu("AMD"), ["AMD"]);
@@ -1782,7 +2073,7 @@ mod tests {
         .unwrap();
 
         let snapshot = PortsSnapshot::load(&temp, &settings, &catalog, Some(&layout));
-        assert_eq!(snapshot.rows.len(), 10);
+        assert_eq!(snapshot.rows.len(), 13);
         assert!(!snapshot.rows.iter().any(|row| row.id == "minixs"));
         assert!(!snapshot.rows.iter().any(|row| row.id == "whiskey"));
         let installed = snapshot.find("b0").unwrap();
@@ -1920,6 +2211,85 @@ mod tests {
         let _ = fs::remove_dir_all(temp);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_catalog_swaps_in_declared_linux_packages_and_commands() {
+        let (_layout, catalog) = repo_layout();
+        let cnf = catalog
+            .recipes
+            .iter()
+            .find(|recipe| recipe.id == "cnf")
+            .expect("cnf recipe");
+        assert_eq!(cnf.source.asset, "larp-*-linux-FULL.zip");
+        assert_eq!(
+            cnf.source.extra.get("tag").and_then(Value::as_str),
+            Some("*")
+        );
+        assert_eq!(cnf.run.exe, "app/linux/run.sh");
+        assert_eq!(cnf.saves, "~/.local/share/larp/data/7952987A/saves");
+        let larp_more_better = catalog
+            .runners
+            .iter()
+            .find(|runner| runner.id == "larp-more-better")
+            .expect("larp-more-better runner");
+        assert_eq!(larp_more_better.recipe.run.exe, "app/larp-launcher.exe");
+
+        let pengvin = catalog
+            .runners
+            .iter()
+            .find(|runner| runner.id == "pengvin")
+            .expect("pengvin runner");
+        let row = row_from_runner(pengvin);
+        assert!(row.is_native_linux());
+        assert_eq!(row.linux_fit, 98);
+    }
+
+    #[test]
+    fn portwatch_linux_reports_mark_the_linux_badge_flag() {
+        let (_layout, catalog) = repo_layout();
+        let tracker = serde_json::json!({"efforts": []});
+        let community = serde_json::json!({
+            "builds": {
+                "vodka": {
+                    "name": "vodka",
+                    "repo": "skuza-oss/vodka",
+                    "status": "testing",
+                    "rt": "on",
+                    "testers": 30,
+                    "lab": {"score": 90, "playable": true},
+                    "gta": {"fps": 28.8, "loads": 1, "boots": 1, "menu": 1, "world": 1, "playable": 1},
+                    "byOs": {"Windows": {"reports": 20, "fps": 28}, "Linux": {"reports": 3, "fps": 30}},
+                    "modes": {"on": {"testers": 30, "lab": {"score": 90, "playable": true}, "gta": {"fps": 28.8}, "byOs": {"Windows": {"reports": 20}}}}
+                },
+                "windows-only-probe": {
+                    "name": "Windows Only",
+                    "repo": "owner/windows-only",
+                    "status": "testing",
+                    "rt": "on",
+                    "testers": 30,
+                    "lab": {"score": 70, "playable": true},
+                    "gta": {"fps": 25, "loads": 1, "boots": 1, "menu": 1, "world": 1, "playable": 1},
+                    "byOs": {"Windows": {"reports": 10, "fps": 25}},
+                    "modes": {"on": {"testers": 30, "lab": {"score": 70, "playable": true}, "gta": {"fps": 25}}}
+                }
+            }
+        });
+        let rows = parse_portwatch_inner(
+            &tracker,
+            &community,
+            &default_intel_claims(),
+            &catalog,
+            false,
+        );
+        let vodka = rows.iter().find(|row| row.id == "vodka").unwrap();
+        assert!(vodka.linux_good);
+        let windows_only = rows
+            .iter()
+            .find(|row| row.id == "windows-only-probe")
+            .unwrap();
+        assert!(!windows_only.linux_good);
+    }
+
     #[test]
     fn parse_portwatch_trims_to_race_top_ten() {
         let (_layout, catalog) = repo_layout();
@@ -2004,9 +2374,29 @@ mod tests {
         assert!(snapshot.find("b10").is_none());
         assert!(snapshot.find("b11").is_none());
         assert!(snapshot.find("victory-xmem").is_none());
-        assert_eq!(snapshot.rows.len(), 10);
+        assert_eq!(snapshot.rows.len(), 13);
         assert!(snapshot.find("whiskey").is_none());
         let _ = fs::remove_dir_all(temp);
+    }
+
+    #[test]
+    fn a_radicle_build_gets_our_link_and_shows_once() {
+        let (_, catalog) = repo_layout();
+        let community = serde_json::json!({"builds": {"coroq": {
+            "name": "coroq", "repo": "rad:z4UZ@seed.radicle.garden", "status": "testing",
+            "gta": {"fps": 27.8, "render": 0.93, "playable": 1}, "lab": {"score": 93.5}
+        }}});
+        let rows = parse_portwatch_inner(
+            &serde_json::json!({}),
+            &community,
+            &default_intel_claims(),
+            &catalog,
+            false,
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "coroq");
+        assert_eq!(rows[0].repo, "https://git.gtahub.st/InternalEXE/coroq");
+        assert!((rows[0].percent - 93.5).abs() < 1.0);
     }
 
     #[test]
@@ -2025,7 +2415,7 @@ mod tests {
         }
         fs::create_dir_all(workspace.join("jaxe")).unwrap();
         let settings = Settings::parse(&format!(
-            r#"{{"workspaceRoot":{},"legacyPortsEnabled":true,"hideBuildwatchPorts":false}}"#,
+            r#"{{"workspaceRoot":{}}}"#,
             serde_json::to_string(&workspace).unwrap()
         ))
         .unwrap();
@@ -2040,7 +2430,44 @@ mod tests {
         for id in ["shadder", "minixs", "jaxe"] {
             assert!(snapshot.find(id).is_none(), "{id} must not be listed");
         }
-        assert_eq!(snapshot.rows.len(), 13);
+        let ours = snapshot.find("vodka-continued").expect("we list it");
+        assert!(!ours.highlights.is_empty() && !ours.blockers.is_empty());
+        assert_eq!(ours.percent, 90.0);
+        assert!(!unmaintained(ours));
+        let vodka = snapshot.find("vodka").expect("we list it");
+        assert!(unmaintained(vodka) && vodka.notice.is_some());
+        assert_eq!(snapshot.rows.len(), 16);
+        let _ = fs::remove_dir_all(temp);
+    }
+
+    #[test]
+    fn daily_trend_marks_progress_improvement_since_yesterday() {
+        let temp = temp_dir("trend");
+        let cache = temp.join("cache");
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(
+            cache.join("trend.json"),
+            r#"{"2026-01-01":{"p":{"score":40.0,"reviews":2}}}"#,
+        )
+        .unwrap();
+        let rows = vec![PortRow {
+            id: "p".to_owned(),
+            percent: 55.0,
+            ..PortRow::default()
+        }];
+        let saved = record_trend(&temp, &rows, "2026-01-02");
+        let today = saved.get("2026-01-02").and_then(Value::as_object).unwrap();
+        assert_eq!(
+            today
+                .get("p")
+                .and_then(|entry| entry.get("score"))
+                .and_then(Value::as_f64),
+            Some(55.0)
+        );
+        assert_eq!(trend_for(&saved, "2026-01-01", "p", 55.0), 1);
+        assert_eq!(trend_for(&saved, "2026-01-01", "p", 40.0), 0);
+        assert_eq!(trend_for(&saved, "2026-01-01", "p", 30.0), -1);
+        assert_eq!(trend_for(&saved, "2026-01-01", "p", 0.0), 0);
         let _ = fs::remove_dir_all(temp);
     }
 

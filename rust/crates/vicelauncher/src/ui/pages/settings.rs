@@ -1,14 +1,20 @@
+use super::super::pad::PadFocusExt;
 use gpui::prelude::*;
+
 use gpui::{
-    AnyElement, Context, Div, FontWeight, Role, SharedString, Stateful, Window, div, px, rgb, svg,
+    AnimationExt as _, AnyElement, Context, Div, FontWeight, Role, SharedString, Stateful, Window,
+    div, px, rgb, svg,
 };
 use serde_json::{Value, json};
 
-use super::super::actions::{DialogAction, DialogState};
+use super::super::actions::{DialogAction, DialogState, SearchTarget};
 use super::super::app::LauncherApp;
+use super::super::art;
+use super::super::dropdown;
 use super::super::palette::{Palette, THEME_OPTIONS, palette};
+use super::super::quick_find::{find_settings, icon_tile};
 use super::super::state::SettingsPage;
-use super::super::widgets;
+use super::super::widgets::{self, Tone};
 use vl_core::theme::normalize_theme;
 
 fn clickable(
@@ -27,6 +33,7 @@ fn clickable(
             f(this, window, cx);
             cx.notify();
         }))
+        .pad_focus()
 }
 
 fn help(text: impl Into<SharedString>, p: &Palette) -> Div {
@@ -38,12 +45,12 @@ fn help(text: impl Into<SharedString>, p: &Palette) -> Div {
 }
 
 fn card(p: &Palette) -> Div {
-    widgets::panel_card(p, 12.0).p(px(16.0)).flex().flex_col()
+    widgets::panel_card(p, 16.0).p(px(16.0)).flex().flex_col()
 }
 
 fn card_title(title: &'static str, p: &Palette) -> Div {
     div()
-        .text_size(px(12.5))
+        .text_size(px(13.0))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(p.text))
         .child(title)
@@ -66,7 +73,7 @@ fn toggle_row(
     if !desc.is_empty() {
         text_col = text_col.child(
             div()
-                .mt(px(2.0))
+                .mt(px(4.0))
                 .max_w(px(560.0))
                 .text_size(px(11.0))
                 .line_height(px(16.0))
@@ -80,20 +87,34 @@ fn toggle_row(
         .items_center()
         .justify_between()
         .gap(px(16.0))
-        .py(px(6.0))
+        .px(px(12.0))
+        .mx(px(-12.0))
+        .py(px(8.0))
+        .rounded(px(10.0))
         .child(text_col)
-        .child(widgets::switch(on, p))
+        .child(widgets::switch(
+            SharedString::from(format!("setting-{key}")),
+            on,
+            p,
+        ))
         .id(SharedString::from(format!("toggle-{key}")))
         .role(Role::Button)
         .aria_label(match key {
             "minimiseOnLaunch" => "Minimise the launcher when a port starts",
+            "homeReturns" => "Hold HOME for 5 seconds to leave the game for the launcher",
             "showConsole" => "Enable the console window",
-            "notifyNewPorts" => "Notify me when a new port looks strong on this PC",
+            "useMirrors" => "Use a copy when GitHub no longer has a port",
+            "notifyNewPorts" => "Tell me about new ports",
             "keepInTray" => "Keep running in the tray when I close the window",
             "shareData" => "Share anonymous counts and reviews with the Vice Board",
             "reduceMotion" => "Reduce motion",
+            "highContrast" => "High contrast",
+            "colorBlindStatus" => "Colour-blind friendly status colours",
+            "boldText" => "Bold text",
+            "reduceEffects" => "Reduce background effects",
             "christmasDecorations" => "Christmas decorations",
             "checkOnStart" => "Check when the launcher starts",
+            "virusCheck" => "Check every download for viruses",
             "autoUpdatePorts" => "Update installed ports automatically",
             "autoUpdateApp" => "Install ViceLauncher updates automatically",
             "autoSaveBackups" => "Back up saves automatically",
@@ -106,64 +127,24 @@ fn toggle_row(
             "mcpEnabled" => {
                 "Allow Claude / OpenCode to control ViceLauncher over a local MCP server"
             }
-            "legacyPortsEnabled" => "Show old PortWatch / legacy ports",
-            "hideBuildwatchPorts" => "Remove all outdated Build Watch ports",
+            "controllerUiNavigation" => "Let the controller control the launcher",
             other => other,
         })
         .cursor_pointer()
-        .hover(|style| style.opacity(0.9))
+        .hover(|style| style.bg(rgb(p.panel2)))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.toggle_setting(key, cx);
         }))
-}
-
-fn segment(label: &'static str, active: bool, p: &Palette) -> Div {
-    div()
-        .px(px(13.0))
-        .py(px(4.0))
-        .rounded(px(5.0))
-        .border_1()
-        .border_color(if active {
-            rgb(p.line)
-        } else {
-            gpui::rgba(0x00000000)
-        })
-        .bg(if active {
-            rgb(p.panel2)
-        } else {
-            gpui::rgba(0x00000000)
-        })
-        .text_size(px(11.5))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(if active { p.text } else { p.muted }))
-        .child(label)
-}
-
-#[allow(dead_code)]
-fn segment_row(labels: &[(&'static str, bool)], p: &Palette) -> Div {
-    let mut row = div()
-        .flex()
-        .items_center()
-        .self_start()
-        .gap(px(2.0))
-        .p(px(2.0))
-        .rounded(px(7.0))
-        .border_1()
-        .border_color(rgb(p.line))
-        .bg(rgb(p.play_card));
-    for (label, active) in labels {
-        row = row.child(segment(label, *active, p));
-    }
-    row
+        .pad_focus()
 }
 
 fn path_box(path: String, p: &Palette) -> Div {
     div()
         .flex_1()
         .min_w(px(0.0))
-        .px(px(10.0))
-        .py(px(7.0))
-        .rounded(px(7.0))
+        .px(px(12.0))
+        .py(px(8.0))
+        .rounded(px(6.0))
         .bg(rgb(p.play_card))
         .border_1()
         .border_color(rgb(p.line))
@@ -195,8 +176,8 @@ fn folder_row(
         .mb(px(12.0))
         .child(
             div()
-                .mb(px(5.0))
-                .text_size(px(10.5))
+                .mb(px(4.0))
+                .text_size(px(11.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.muted))
                 .child(label),
@@ -212,7 +193,7 @@ fn dependency_report() -> String {
         ("Rust", "rustc", ["--version"].as_slice()),
         ("Cargo", "cargo", ["--version"].as_slice()),
     ] {
-        let output = std::process::Command::new(program).args(args).output();
+        let output = vl_platform::command(program).args(args).output();
         match output {
             Ok(output) if output.status.success() => {
                 let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
@@ -221,7 +202,14 @@ fn dependency_report() -> String {
             _ => lines.push(format!("✗ {name}: not found on PATH")),
         }
     }
-    lines.push("Visual C++ runtime: checked automatically when an install needs it.".to_owned());
+    if cfg!(target_os = "windows") {
+        lines
+            .push("Visual C++ runtime: checked automatically when an install needs it.".to_owned());
+        lines.push(
+            "\nGit is installed from git-scm.com/download/win; Rust from rustup.rs; the Microsoft Visual C++ runtime from aka.ms/vs/17/release/vc_redist.x64.exe.\nUse Install above for a one-click setup."
+                .to_owned(),
+        );
+    }
     lines.join("\n")
 }
 
@@ -229,7 +217,7 @@ fn hw_row(label: &'static str, value: String, p: &Palette) -> Div {
     div()
         .flex()
         .items_start()
-        .py(px(2.5))
+        .py(px(2.0))
         .child(
             div()
                 .w(px(108.0))
@@ -242,17 +230,18 @@ fn hw_row(label: &'static str, value: String, p: &Palette) -> Div {
             div()
                 .flex_1()
                 .min_w(px(0.0))
-                .text_size(px(12.0))
+                .text_size(px(13.0))
                 .text_color(rgb(p.text))
                 .child(value),
         )
 }
 
-fn theme_card(
+pub(crate) fn theme_card(
     id: &'static str,
     name: &'static str,
     selected: bool,
     system_dark: bool,
+    width: f32,
     p: &Palette,
     cx: &mut Context<LauncherApp>,
 ) -> impl IntoElement {
@@ -264,7 +253,7 @@ fn theme_card(
         .aria_label(name)
         .cursor_pointer()
         .relative()
-        .w(px(171.0))
+        .w(px(width))
         .flex()
         .flex_col()
         .rounded(px(10.0))
@@ -272,17 +261,18 @@ fn theme_card(
         .bg(rgb(p.play_card))
         .border_1()
         .border_color(if selected { rgb(p.accent) } else { rgb(p.line) })
-        .hover(|style| style.border_color(rgb(p.accent)))
+        .hover(|style| style.border_color(rgb(p.muted)))
         .active(|style| style.opacity(0.85))
         .child(
             div()
                 .w_full()
                 .h(px(62.0))
+                .rounded_t(px(9.0))
                 .bg(rgb(preview.window))
                 .p(px(8.0))
                 .flex()
                 .flex_col()
-                .gap(px(5.0))
+                .gap(px(4.0))
                 .child(
                     div()
                         .flex()
@@ -317,12 +307,12 @@ fn theme_card(
                     div()
                         .flex_1()
                         .flex()
-                        .gap(px(5.0))
+                        .gap(px(4.0))
                         .child(
                             div()
                                 .w(px(34.0))
                                 .h_full()
-                                .rounded(px(4.0))
+                                .rounded(px(6.0))
                                 .bg(rgb(preview.panel))
                                 .border_1()
                                 .border_color(rgb(preview.line)),
@@ -337,7 +327,7 @@ fn theme_card(
                                     div()
                                         .w_full()
                                         .h(px(14.0))
-                                        .rounded(px(4.0))
+                                        .rounded(px(6.0))
                                         .bg(rgb(preview.panel2))
                                         .border_1()
                                         .border_color(rgb(preview.line)),
@@ -364,11 +354,11 @@ fn theme_card(
                 .flex()
                 .items_center()
                 .justify_between()
-                .px(px(10.0))
+                .px(px(12.0))
                 .py(px(8.0))
                 .child(
                     div()
-                        .text_size(px(12.0))
+                        .text_size(px(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
                         .child(name),
@@ -399,6 +389,7 @@ fn theme_card(
         this.set_setting("theme", Value::String(theme.to_owned()), cx);
         cx.notify();
     }))
+    .pad_focus_ring(10.0)
 }
 
 fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
@@ -443,17 +434,88 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             let start = this.snapshot.settings.game_folder().map(str::to_owned);
-                            let Some(folder) = this.pick_folder("Choose the GTA VI game folder", start.as_deref()) else {
-                                return;
-                            };
-                            this.set_setting(
-                                "gameFolder",
-                                Value::String(folder.to_string_lossy().to_string()),
+                            this.pick_folder_then(
+                                "Choose the GTA VI game folder",
+                                start,
                                 cx,
+                                move |this, folder, cx| {
+                            if !folder.is_dir() {
+                                this.show_info("Pick the game folder", "That folder does not exist.");
+                                cx.notify();
+                                return;
+                            }
+                            if is_drive_root(&folder) {
+                                this.show_info(
+                                    "Pick the game folder",
+                                    "The folder has to hold the game files, not be the drive itself.",
+                                );
+                                cx.notify();
+                                return;
+                            }
+                            let folder_text = folder
+                                .to_string_lossy()
+                                .trim_end_matches(['\\', '/'])
+                                .to_owned();
+                            let root = this.snapshot.local_root.clone();
+                            let old_settings = this.snapshot.settings.clone();
+                            let _ = vl_services::store::set_setting(
+                                &root,
+                                "gameFolder",
+                                Value::String(folder_text.clone()),
                             );
+                            let _ = vl_services::store::set_setting(
+                                &root,
+                                "workspaceRoot",
+                                Value::Null,
+                            );
+                            // Every stored state holds absolute paths from the old folder: an install no longer matches.
+                            let row_ids: Vec<String> = this
+                                .ports
+                                .rows
+                                .iter()
+                                .map(|row| row.id.clone())
+                                .collect();
+                            for id in row_ids {
+                                let state_path = vl_services::store::state_path(
+                                    &root,
+                                    &old_settings,
+                                    &id,
+                                );
+                                if !state_path.is_file() {
+                                    continue;
+                                }
+                                let state =
+                                    vl_services::store::load_state(&root, &old_settings, &id);
+                                let same = state
+                                    .get("gameRoot")
+                                    .and_then(Value::as_str)
+                                    .map(str::trim)
+                                    .map(|text| text.trim_end_matches(['\\', '/']))
+                                    .is_some_and(|text| {
+                                        text.eq_ignore_ascii_case(&folder_text)
+                                    });
+                                if !same {
+                                    let _ = vl_services::store::update_state(
+                                        &root,
+                                        &old_settings,
+                                        &id,
+                                        &[
+                                            ("phase", Value::String("NotInstalled".to_owned())),
+                                            ("lastError", Value::Null),
+                                            ("exe", Value::Null),
+                                            ("workDir", Value::Null),
+                                            ("gameRoot", Value::Null),
+                                            ("snapshot", serde_json::json!([])),
+                                        ],
+                                    );
+                                }
+                            }
+                            this.snapshot.settings = vl_services::store::load_settings(&root);
                             this.reload_ports();
                             this.set_status(format!("Game folder set to {}", folder.display()), true, cx);
-                        })),
+                                },
+                            );
+                        })).pad_focus(),
                     )
                     .into_any_element(),
             ),
@@ -467,7 +529,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(px(8.0))
                     .child(
                         widgets::secondary_button_sized(
                             "set-ports-folder",
@@ -479,18 +541,32 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             let start = Some(this.ports.workspace.to_string_lossy().to_string());
-                            let Some(folder) = this.pick_folder("Choose the ports folder", start.as_deref()) else {
+                            this.pick_folder_then(
+                                "Choose the ports folder",
+                                start,
+                                cx,
+                                move |this, folder, cx| {
+                            let game_folder: Option<std::path::PathBuf> = this
+                                .snapshot
+                                .settings
+                                .game_folder()
+                                .map(vl_services::store::expand_env)
+                                .map(std::path::PathBuf::from);
+                            if let Some(game) = game_folder.as_deref()
+                                && !same_volume(&folder, game)
+                            {
+                                this.show_info(
+                                    "Ports folder",
+                                    "The ports folder has to be on the game's drive, because port files are hardlinked to it.",
+                                );
+                                cx.notify();
                                 return;
-                            };
-                            let mut next = this.snapshot.settings.clone();
-                            next.set(
-                                "workspaceRoot",
-                                Value::String(folder.to_string_lossy().to_string()),
-                            );
+                            }
+                            let volume_root = volume_root_of(&folder);
                             match vl_core::paths::validate_workspace(
                                 &folder,
-                                next.game_folder().map(std::path::Path::new),
-                                std::path::Path::new("volume"),
+                                game_folder.as_deref(),
+                                &volume_root,
                             ) {
                                 Ok(()) => {
                                     this.set_setting(
@@ -506,7 +582,9 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                                     cx.notify();
                                 }
                             }
-                        })),
+                                },
+                            );
+                        })).pad_focus(),
                     )
                     .child(
                         widgets::ghost_button_sized(
@@ -527,7 +605,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                                     cx.notify();
                                 }
                             }
-                        })),
+                        })).pad_focus(),
                     )
                     .into_any_element(),
             ),
@@ -541,7 +619,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(px(8.0))
                     .child(
                         widgets::secondary_button_sized(
                             "set-output-folder",
@@ -558,18 +636,19 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                             )
                             .to_string_lossy()
                             .to_string());
-                            let Some(folder) = this.pick_folder("Choose the output folder", start.as_deref()) else {
-                                return;
-                            };
+                            this.pick_folder_then(
+                                "Choose the output folder",
+                                start,
+                                cx,
+                                move |this, folder, cx| {
                             let old_root = vl_services::store::output_root(
                                 &this.snapshot.local_root,
                                 &this.snapshot.settings,
                             );
-                            let old_shared = old_root.join("shared-saves");
-                            let new_shared = folder.join("shared-saves");
-                            if old_shared.is_dir() && !new_shared.exists() {
-                                let _ = std::fs::create_dir_all(&folder);
-                                let _ = std::fs::rename(&old_shared, &new_shared);
+                            if let Err(error) = vl_services::saves_ops::move_shared(&old_root, &folder) {
+                                this.show_info("The output folder stays where it is", format!("The shared saves could not be moved. {error}"));
+                                cx.notify();
+                                return;
                             }
                             this.set_setting(
                                 "outputFolder",
@@ -577,7 +656,9 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                                 cx,
                             );
                             this.set_status(format!("Output folder set to {}", folder.display()), true, cx);
-                        })),
+                                },
+                            );
+                        })).pad_focus(),
                     )
                     .child(
                         widgets::ghost_button_sized(
@@ -601,7 +682,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                                     cx.notify();
                                 }
                             }
-                        })),
+                        })).pad_focus(),
                     )
                     .into_any_element(),
             ),
@@ -615,7 +696,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(px(8.0))
                     .child(
                         widgets::secondary_button_sized(
                             "set-cache-folder",
@@ -631,16 +712,20 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                                 .settings
                                 .string("cacheFolder")
                                 .map(str::to_owned);
-                            let Some(folder) = this.pick_folder("Choose the port cache folder", start.as_deref()) else {
-                                return;
-                            };
+                            this.pick_folder_then(
+                                "Choose the port cache folder",
+                                start,
+                                cx,
+                                move |this, folder, cx| {
                             this.set_setting(
                                 "cacheFolder",
                                 Value::String(folder.to_string_lossy().to_string()),
                                 cx,
                             );
                             this.set_status(format!("Cache folder set to {}", folder.display()), true, cx);
-                        })),
+                                },
+                            );
+                        })).pad_focus(),
                     )
                     .child(
                         widgets::ghost_button_sized(
@@ -654,7 +739,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.set_setting("cacheFolder", Value::Null, cx);
                             this.set_status("Cache folder reset to the port default", true, cx);
-                        })),
+                        })).pad_focus(),
                     )
                     .child(
                         widgets::ghost_button_sized(
@@ -689,7 +774,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                                     cx.notify();
                                 }
                             }
-                        })),
+                        })).pad_focus(),
                     )
                     .into_any_element(),
             ),
@@ -700,40 +785,18 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         .child(card_title("Opens on", p))
         .child(div().h(px(10.0)))
         .child(
-            div()
-                .self_start()
-                .flex()
-                .items_center()
-                .gap(px(2.0))
-                .p(px(2.0))
-                .rounded(px(7.0))
-                .border_1()
-                .border_color(rgb(p.line))
-                .bg(rgb(p.play_card))
-                .child(
-                    div()
-                        .id("start-tab-play")
-                        .role(Role::Button)
-                        .aria_label("Open Play on start")
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.set_setting("startTab", Value::String("play".to_owned()), cx);
-                        }))
-                        .child(segment("Play", !start_ports, p)),
-                )
-                .child(
-                    div()
-                        .id("start-tab-ports")
-                        .role(Role::Button)
-                        .aria_label("Open Ports on start")
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.set_setting("startTab", Value::String("ports".to_owned()), cx);
-                        }))
-                        .child(segment("Ports", start_ports, p)),
-                ),
+            super::segments(
+                "start-tab",
+                &[("Play", !start_ports), ("Ports", start_ports)],
+                p,
+                cx,
+                |this, index, cx| {
+                    this.set_setting("startTab", json!(["play", "ports"][index.min(1)]), cx)
+                },
+            )
+            .self_start(),
         )
-        .child(div().mt(px(10.0)).child(help(
+        .child(div().mt(px(8.0)).child(help(
             "Play opens with the last port or a recommendation. Ports opens on the list.",
             p,
         )));
@@ -744,8 +807,16 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         .child(toggle_row(
             "minimiseOnLaunch",
             "Minimise the launcher when a port starts",
-            "",
-            settings.boolean("minimiseOnLaunch", false),
+            "The launcher steps aside so the game keeps focus; the console and controllers stay live.",
+            settings.boolean("minimiseOnLaunch", true),
+            p,
+            cx,
+        ))
+        .child(toggle_row(
+            "homeReturns",
+            "Hold HOME for 5 seconds to leave the game for the launcher",
+            "HOME on a Switch controller, the Xbox button or the PS button. The game is minimized and keeps running, and ViceLauncher comes to the front. Hold it again to go back. Not in Steam\u{2019}s Game Mode.",
+            settings.boolean("homeReturns", true),
             p,
             cx,
         ))
@@ -759,20 +830,104 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         ))
         .child(toggle_row(
             "notifyNewPorts",
-            "Notify me when a new port looks strong on this PC",
-            "Only for ports that fit your graphics card and run at a usable frame rate.",
+            "Tell me about new ports",
+            "Shows a card in the corner for every new port. Ones that suit this PC also send a desktop notification.",
             settings.boolean("notifyNewPorts", true),
             p,
             cx,
         ))
+        .when(vl_platform::desktop::SUPPORTS_TRAY, |this| {
+            this.child(toggle_row(
+                "keepInTray",
+                "Keep running in the tray when I close the window",
+                "Updates keep checking while it is closed. Open it from the tray icon, or Exit there.",
+                settings.boolean("keepInTray", false),
+                p,
+                cx,
+            ))
+        });
+
+    let controller = card(p)
+        .child(card_title("Controller", p))
+        .child(div().h(px(4.0)))
         .child(toggle_row(
-            "keepInTray",
-            "Keep running in the tray when I close the window",
-            "Updates keep checking while it is closed. Open it from the tray icon, or Exit there.",
-            settings.boolean("keepInTray", false),
+            "controllerUiNavigation",
+            "Let the controller control the launcher",
+            "When off, the controller still plays games and drives the live diagram on the Input tab, but its buttons, sticks and triggers no longer move focus or click anything in the launcher.",
+            settings.boolean("controllerUiNavigation", true),
             p,
             cx,
         ));
+
+    let screen = match settings.string("bigScreen") {
+        Some("on") => "on",
+        Some("off") => "off",
+        _ => "auto",
+    };
+    let screens = super::segments(
+        "big-screen",
+        &[
+            ("In Steam\u{2019}s Game Mode", screen == "auto"),
+            ("Always", screen == "on"),
+            ("Never", screen == "off"),
+        ],
+        p,
+        cx,
+        |this, index, cx| this.choose_big_screen(["auto", "on", "off"][index.min(2)], cx),
+    )
+    .self_start();
+    let in_steam = app.steam.has(None);
+    let steam = card(p)
+        .child(card_title("Steam and Steam Deck", p))
+        .child(
+            div()
+                .mt(px(8.0))
+                .flex()
+                .items_center()
+                .gap(px(12.0))
+                .child(
+                    widgets::secondary_icon_button_sized(
+                        "settings-steam",
+                        if in_steam {
+                            "icons/check.svg"
+                        } else {
+                            "icons/plus.svg"
+                        },
+                        if in_steam {
+                            "Take ViceLauncher out of Steam"
+                        } else {
+                            "Add ViceLauncher to Steam"
+                        },
+                        p,
+                        12.5,
+                        12.0,
+                        6.0,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_steam(None, cx)))
+                    .pad_focus(),
+                )
+                .child(div().flex_1().min_w(px(0.0)).child(help(
+                    "Starts it from your library or Game Mode. Each installed port has its own button on the Ports page.",
+                    p,
+                ))),
+        )
+        .child(
+            div()
+                .mt(px(16.0))
+                .mb(px(4.0))
+                .text_size(px(13.0))
+                .text_color(rgb(p.text))
+                .child("Full screen"),
+        )
+        .child(screens)
+        .child(div().mt(px(8.0)).child(help(
+            if cfg!(target_os = "linux") {
+                "Text and buttons are larger in full screen, from the next start on."
+            } else {
+                "Game Mode is Steam\u{2019}s own full-screen view, also called Big Picture."
+            },
+            p,
+        )));
 
     let privacy = card(p)
         .child(card_title("Privacy", p))
@@ -780,7 +935,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         .child(toggle_row(
             "shareData",
                     "Share anonymous counts and reviews with the Vice Board",
-            "CPU, RAM and GPU, the port, and how it ran. No name, no account, no address. Details on the board's privacy page.",
+            "CPU, RAM and GPU, the port, how it ran and which listed mods were on. No name, no account, no address. Details on the board's privacy page.",
             share,
             p, cx,
         ));
@@ -792,6 +947,8 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         .child(folders)
         .child(opens_on)
         .child(port_starts)
+        .child(steam)
+        .child(controller)
         .child(privacy)
 }
 
@@ -802,37 +959,20 @@ fn page_appearance(
     system_dark: bool,
 ) -> Div {
     let current = normalize_theme(&app.shell.theme_pref);
-    let mut cards = div().flex().flex_wrap().gap(px(10.0)).pt(px(4.0));
+    let mut cards = div().flex().flex_wrap().gap(px(8.0)).pt(px(4.0));
     for (id, name) in THEME_OPTIONS {
         let selected = current == id;
-        cards = cards.child(theme_card(id, name, selected, system_dark, p, cx));
+        cards = cards.child(theme_card(id, name, selected, system_dark, 190.0, p, cx));
     }
-    let current_name = THEME_OPTIONS
-        .iter()
-        .find(|(id, _)| *id == current)
-        .map(|(_, name)| *name)
-        .unwrap_or("Dark");
-    let theme = card(p).child(card_title("Theme", p)).child(cards).child(
-        div().mt(px(10.0)).child(help(
-            format!(
-                "{current_name}. Dark, Light and System follow the desktop; eleven extra palettes are built in: Nord, Tokyo Night, Catppuccin Mocha, Gruvbox Dark, Ros\u{00e9} Pine Dawn, Dracula, One Dark, Monokai, Solarized Dark, Everforest and Kanagawa."
-            ),
+    let theme = card(p)
+        .child(card_title("Theme", p))
+        .child(cards)
+        .child(div().mt(px(8.0)).child(help(
+            "System changes between dark and light together with your desktop.",
             p,
-        )),
-    );
+        )));
 
-    let motion = card(p)
-        .child(card_title("Motion", p))
-        .child(div().h(px(4.0)))
-        .child(toggle_row(
-            "reduceMotion",
-            "Reduce motion",
-            "Turns off tab and page transition animations.",
-            app.snapshot.settings.reduce_motion(),
-            p,
-            cx,
-        ));
-
+    let in_season = vl_services::festive::in_season_today();
     let winter = card(p)
         .child(card_title("Winter", p))
         .child(div().h(px(4.0)))
@@ -849,62 +989,110 @@ fn page_appearance(
         .flex_col()
         .gap(px(12.0))
         .child(theme)
+        .when(in_season, |this| this.child(winter))
+}
+
+fn page_accessibility(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
+    let settings = &app.snapshot.settings;
+    let motion = card(p)
+        .child(card_title("Motion", p))
+        .child(div().h(px(4.0)))
+        .child(toggle_row(
+            "reduceMotion",
+            "Reduce motion",
+            "Turns off transitions, springs and decorative motion across the launcher.",
+            settings.reduce_motion(),
+            p,
+            cx,
+        ));
+    let vision = card(p)
+        .child(card_title("Vision", p))
+        .child(div().h(px(4.0)))
+        .child(toggle_row(
+            "highContrast",
+            "High contrast",
+            "Strengthens borders and secondary text, and hides colour washes behind pages.",
+            settings.boolean("highContrast", false),
+            p,
+            cx,
+        ))
+        .child(toggle_row(
+            "colorBlindStatus",
+            "Colour-blind friendly status colours",
+            "Uses blue-green, orange and yellow instead of green and red for success, errors and warnings.",
+            settings.boolean("colorBlindStatus", false),
+            p,
+            cx,
+        ))
+        .child(toggle_row(
+            "reduceEffects",
+            "Reduce background effects",
+            "Turns off the coloured glow washes and gradient card frames behind content.",
+            settings.boolean("reduceEffects", false),
+            p,
+            cx,
+        ));
+    let text = card(p)
+        .child(card_title("Text", p))
+        .child(div().h(px(4.0)))
+        .child(toggle_row(
+            "boldText",
+            "Bold text",
+            "Draws body text and labels in a heavier weight.",
+            settings.boolean("boldText", false),
+            p,
+            cx,
+        ));
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
         .child(motion)
-        .child(winter)
+        .child(vision)
+        .child(text)
 }
 
 fn page_updates(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
     let settings = &app.snapshot.settings;
     let interval = settings.integer("checkIntervalMinutes", 60);
-    let intervals = [
-        ("Never", 0_i64),
+    const INTERVALS: [(&str, i64); 6] = [
+        ("Never", 0),
         ("15 min", 15),
         ("30 min", 30),
         ("1 h", 60),
         ("3 h", 180),
         ("6 h", 360),
     ];
-    let mut interval_row = div()
-        .self_start()
-        .flex()
-        .items_center()
-        .gap(px(2.0))
-        .p(px(2.0))
-        .rounded(px(7.0))
-        .border_1()
-        .border_color(rgb(p.line))
-        .bg(rgb(p.play_card));
-    for (label, minutes) in intervals {
-        let active = minutes == interval;
-        let id = SharedString::from(format!("updates-interval-{minutes}"));
-        interval_row = interval_row.child(
-            div()
-                .id(id)
-                .role(Role::Button)
-                .aria_label(label)
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.set_setting("checkIntervalMinutes", json!(minutes), cx);
-                    this.set_status(format!("Checks set to {label}"), true, cx);
-                }))
-                .child(segment(label, active, p)),
-        );
-    }
-    let last_checked = settings
-        .string("lastCheckUtc")
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| "Not checked yet.".to_owned());
+    let interval_row = super::segments(
+        "updates-interval",
+        &INTERVALS.map(|(label, minutes)| (label, minutes == interval)),
+        p,
+        cx,
+        |this, index, cx| {
+            if let Some((label, minutes)) = INTERVALS.get(index) {
+                this.set_setting("checkIntervalMinutes", json!(minutes), cx);
+                this.set_status(format!("Checks set to {label}"), true, cx);
+            }
+        },
+    )
+    .self_start();
+    let checking = app.tasks.contains_key("bg:ports-refresh") || app.tasks.contains_key("updates");
+    let last_checked = if checking {
+        "Checking…".to_owned()
+    } else {
+        settings
+            .string("lastCheckUtc")
+            .map(vl_services::ports::ago_text)
+            .filter(|text| !text.is_empty())
+            .map_or_else(
+                || "Not checked yet.".to_owned(),
+                |ago| format!("Last checked {ago}."),
+            )
+    };
 
     card(p)
         .child(
-            div()
-                .mb(px(6.0))
-                .text_size(px(10.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(p.muted))
-                .child("CHECK FOR UPDATES"),
+            card_title("Check for updates", p).mb(px(8.0)),
         )
         .child(interval_row)
         .child(div().h(px(10.0)))
@@ -925,13 +1113,33 @@ fn page_updates(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         .child(toggle_row(
             "autoUpdateApp",
                     "Install ViceLauncher updates automatically",
-            "Automatic app updates download, install and restart in one step. Both are off by default.",
+            "Downloads, installs and restarts in one step.",
             settings.boolean("autoUpdateApp", false),
             p, cx,
         ))
+        .child(toggle_row(
+            "virusCheck",
+            "Check every download for viruses",
+            if cfg!(target_os = "windows") {
+                "Microsoft Defender looks at each port and mod before it is installed."
+            } else {
+                "ClamAV looks at each port and mod before it is installed. It has to be on this PC."
+            },
+            settings.boolean("virusCheck", true),
+            p,
+            cx,
+        ))
+        .child(toggle_row(
+            "useMirrors",
+            "Use a copy when GitHub no longer has a port",
+            "Installs and updates it from GTA HUB instead. Someone else keeps those copies, and they carry no checksum to compare with.",
+            settings.boolean("useMirrors", true),
+            p,
+            cx,
+        ))
         .child(
             div()
-                .mt(px(10.0))
+                .mt(px(8.0))
                 .flex()
                 .items_center()
                 .gap(px(12.0))
@@ -947,11 +1155,13 @@ fn page_updates(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.check_updates_action(cx);
-                    })),
+                    })).pad_focus(),
                 )
-                .child(help(format!("Last checked: {last_checked}"), p)),
+                .child(help(last_checked, p)),
         )
 }
+
+const AUTOMATIC_GPU: &str = "Automatic · the best card here";
 
 fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
     let settings = &app.snapshot.settings;
@@ -959,7 +1169,7 @@ fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         .string("gpuAdapter")
         .map(str::trim)
         .filter(|text| !text.is_empty())
-        .unwrap_or("Automatic - the best card here")
+        .unwrap_or(AUTOMATIC_GPU)
         .to_owned();
     let rig = &app.ports.rig;
     let gpu_name = if rig.gpu_name.trim().is_empty() {
@@ -985,39 +1195,40 @@ fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         .child(div().h(px(10.0)))
         .child(
             div()
-                .mb(px(5.0))
-                .text_size(px(10.5))
+                .mb(px(4.0))
+                .text_size(px(11.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.muted))
                 .child("GRAPHICS CARD"),
         )
-        .child(clickable(
+        .child(dropdown::choice(
+            app,
             "runtime-gpu",
-            widgets::field_box(gpu_choice.clone(), 420.0, true, p),
+            420.0,
+            gpu_choice.clone(),
+            "Graphics card",
+            std::iter::once((AUTOMATIC_GPU.to_owned(), gpu_choice == AUTOMATIC_GPU))
+                .chain(app.gpu_adapters.iter().map(|(name, memory)| {
+                    (
+                        if *memory > 0 {
+                            format!("{name} · {memory} GB")
+                        } else {
+                            name.clone()
+                        },
+                        gpu_choice.eq_ignore_ascii_case(name),
+                    )
+                }))
+                .collect(),
+            p,
             cx,
-            move |this, window, cx| {
-                let current = this
-                    .snapshot
-                    .settings
-                    .string("gpuAdapter")
-                    .unwrap_or("")
-                    .to_owned();
-                let detected = this.ports.rig.gpu_name.clone();
-                this.open_dialog(
-                    DialogState::prompt(
-                        "Graphics card",
-                        format!(
-                            "Leave empty for Automatic (currently detected: {}). Or type the adapter name the fit score should be worked out for.",
-                            if detected.trim().is_empty() { "unknown" } else { &detected }
-                        ),
-                        &["Graphics card"],
-                        &[&current],
-                        "Save",
-                        DialogAction::GpuAdapter,
-                    ),
-                    window,
-                    cx,
-                );
+            |this, index, cx| {
+                let value = index
+                    .checked_sub(1)
+                    .and_then(|index| this.gpu_adapters.get(index))
+                    .map_or(Value::Null, |(name, _)| Value::String(name.clone()));
+                this.set_setting("gpuAdapter", value, cx);
+                this.reload_ports();
+                this.set_status("Graphics card preference saved", true, cx);
             },
         ))
         .child(
@@ -1040,7 +1251,11 @@ fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         .child(card_title("Dependencies", p))
         .child(div().h(px(8.0)))
         .child(help(
-            "An install can ask for Git, Rust, the Microsoft Visual C++ runtime or DXC. Missing pieces can be installed here in one click, or are fetched automatically when an install asks for them.",
+            if cfg!(target_os = "windows") {
+            "An install can ask for Git, Rust, the Microsoft Visual C++ runtime or DXC. Missing pieces can be installed here in one click, or are fetched automatically when an install asks for them. The NVIDIA shader heap, which LARP ports crash without, is also fixed when the launcher starts, after one permission prompt, if your Windows account is an administrator."
+        } else {
+            "An install can ask for Git, Rust or other tools. Missing pieces can be installed here, or are fetched automatically when an install asks for them."
+        },
             p,
         ));
     for dep in &app.deps {
@@ -1053,25 +1268,35 @@ fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
             .flex()
             .items_center()
             .justify_between()
-            .gap(px(10.0))
-            .py(px(5.0))
+            .gap(px(8.0))
+            .py(px(4.0))
             .child(
                 div()
+                    .flex_1()
+                    .min_w(px(0.0))
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(widgets::status_chip(
-                        if dep.ok { "READY" } else { "MISSING" },
-                        tone,
-                        p,
-                    ))
                     .child(
                         div()
+                            .flex_none()
+                            .w(px(76.0))
+                            .flex()
+                            .child(widgets::status_chip(
+                                if dep.ok { "READY" } else { "MISSING" },
+                                tone,
+                                p,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
                             .flex()
                             .flex_col()
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(px(13.0))
                                     .text_color(rgb(p.text))
                                     .child(dep.name.clone()),
                             )
@@ -1082,24 +1307,37 @@ fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
             let id = dep.id.clone();
             let name = dep.name.clone();
             row = row.child(
-                widgets::secondary_button_sized("runtime-install", "Install", p, 11.5, 10.0, 5.0)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.install_dep(&id, &name, cx);
-                    })),
+                widgets::secondary_button_sized(
+                    SharedString::from(format!("runtime-install-{}", dep.id)),
+                    if dep.id == vl_services::deps::NV_HEAP {
+                        "Fix"
+                    } else {
+                        "Install"
+                    },
+                    p,
+                    11.5,
+                    10.0,
+                    5.0,
+                )
+                .flex_none()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.install_dep(&id, &name, cx);
+                }))
+                .pad_focus(),
             );
         }
         deps_card = deps_card.child(row);
     }
     let dependencies = deps_card.child(
         div()
-            .mt(px(10.0))
+            .mt(px(8.0))
             .flex()
             .items_center()
             .gap(px(8.0))
             .child(
                 widgets::secondary_icon_button_sized(
                     "runtime-check-again",
-                    "icons/check.svg",
+                    "icons/refresh.svg",
                     "Check again",
                     p,
                     12.5,
@@ -1108,7 +1346,8 @@ fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.refresh_deps(cx);
-                })),
+                }))
+                .pad_focus(),
             )
             .child(
                 widgets::ghost_icon_button(
@@ -1119,13 +1358,20 @@ fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.refresh_deps(cx);
-                    let report = dependency_report();
-                    let text = format!(
-                        "{report}\n\nGit is installed from git-scm.com/download/win; Rust from rustup.rs; the Microsoft Visual C++ runtime from aka.ms/vs/17/release/vc_redist.x64.exe.\nUse Install above on Windows for a one-click winget/setup."
-                    );
-                    this.show_info("Runtime packs", text);
-                    cx.notify();
-                })),
+                    // Three programs run for this, so not on the UI thread.
+                    cx.spawn(async move |this, cx| {
+                        let report = cx
+                            .background_executor()
+                            .spawn(async { dependency_report() })
+                            .await;
+                        let _ = this.update(cx, |this, cx| {
+                            this.show_info("Runtime packs", report);
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                }))
+                .pad_focus(),
             ),
     );
 
@@ -1137,9 +1383,388 @@ fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         .child(dependencies)
 }
 
+fn page_cache(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
+    let loading = app.cache_loading || app.cache_report.is_none();
+    let report = app.cache_report.as_ref();
+    let human = vl_services::cache::human_bytes;
+    let running = app.running_port_id();
+    let total = report.map(|report| report.total_bytes).unwrap_or(0);
+    let count = report.map(|report| report.entries.len()).unwrap_or(0);
+
+    let refresh =
+        widgets::secondary_icon_button("cache-refresh", "icons/refresh.svg", "Refresh", p);
+    let refresh = if loading {
+        widgets::disabled(refresh)
+    } else {
+        refresh
+            .on_click(cx.listener(|this, _, _, cx| this.refresh_cache_report(cx)))
+            .pad_focus()
+    };
+
+    let reset = widgets::danger_icon_button("cache-reset-all", "icons/trash.svg", "Reset all", p);
+    let reset = if !loading && total > 0 && count > 0 {
+        reset
+            .on_click(cx.listener(|this, _, window, cx| {
+                if let Some(running) = this.running_port_id() {
+                    this.show_info(
+                        "A port is running",
+                        format!("Stop {} before clearing port caches.", super::super::port_screen::port_name(this, &running)),
+                    );
+                    cx.notify();
+                    return;
+                }
+                let Some(report) = this.cache_report.as_ref() else {
+                    return;
+                };
+                let folders: usize = report.entries.iter().map(|entry| entry.dirs.len()).sum();
+                let body = format!(
+                    "Removes {} of cached downloads, shaders and pipelines across {}. Saves, settings, installed ports and game files are not touched. Ports rebuild or download their caches again when needed.",
+vl_services::cache::human_bytes(report.total_bytes),
+vl_core::count_text(folders, "location"));
+                this.open_dialog(
+                    DialogState::confirm(
+                        "Reset all port caches?",
+                        body,
+                        "Reset all",
+                        true,
+                        DialogAction::ResetCaches,
+                    ),
+                    window,
+                    cx,
+                );
+            }))
+            .pad_focus()
+    } else {
+        widgets::disabled(reset)
+    };
+
+    let total_label = if loading {
+        "…".to_owned()
+    } else {
+        human(total)
+    };
+    let summary = card(p).child(
+        div()
+            .flex()
+            .items_start()
+            .justify_between()
+            .gap(px(16.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .child(card_title("Port caches", p))
+                    .child(
+                        div().mt(px(4.0)).child(help(
+                            "Per-port download, shader and pipeline caches. Clearing them never touches saves, settings, installed ports or game files.",
+                            p,
+                        )),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .font_family(super::super::fonts::mono())
+                                    .text_size(px(24.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(if loading { p.muted } else { p.text }))
+                                    .child(total_label),
+                            )
+                            .child(help(
+                                if loading { "scanning" } else { "on disk" },
+                                p,
+                            )),
+                    )
+                    .child(div().flex().items_center().gap(px(8.0)).child(refresh).child(reset)),
+            ),
+    );
+
+    let list: Div = if loading {
+        card(p).child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(8.0))
+                .py(px(24.0))
+                .child(widgets::skeleton_rows("cache-loading", 4, 30.0, p)),
+        )
+    } else if let Some(report) = report {
+        let mut list = card(p)
+            .child(card_title("By port", p))
+            .child(div().h(px(8.0)));
+        if report.entries.is_empty() {
+            list = list.child(widgets::empty_state(
+                "icons/trash.svg",
+                "No port caches yet",
+                "Download or play a port and its shader, pipeline and download caches will appear here.",
+                p,
+            ));
+        } else {
+            for entry in &report.entries {
+                let blocked = running
+                    .as_deref()
+                    .is_some_and(|id| entry.shared || entry.id.eq_ignore_ascii_case(id));
+                let can_clear = entry.bytes > 0;
+                let id = entry.id.clone();
+                let name = entry.name.clone();
+                let is_shared = entry.shared;
+                let bytes = entry.bytes;
+
+                let mut badges = div().flex().items_center().gap(px(4.0)).flex_none();
+                if entry.shared {
+                    badges = badges.child(widgets::status_chip("SHARED", Tone::Neutral, p));
+                }
+                if entry.installed {
+                    badges = badges.child(widgets::status_chip("INSTALLED", Tone::Info, p));
+                }
+                if blocked {
+                    badges = badges.child(widgets::status_chip("RUNNING", Tone::Warning, p));
+                }
+
+                let mut details: Vec<String> = entry
+                    .dirs
+                    .iter()
+                    .filter(|dir| dir.bytes > 0)
+                    .map(|dir| format!("{} ({})", dir.label, human(dir.bytes)))
+                    .collect();
+                if details.is_empty() && !entry.dirs.is_empty() {
+                    details.push("Empty cache folder".to_owned());
+                }
+                let has_details = !details.is_empty();
+                let details = details.join("  ·  ");
+                let detail_text = if !details.is_empty() {
+                    details
+                } else if entry.shared {
+                    entry.note.clone()
+                } else {
+                    "No cached downloads or runtime caches yet.".to_owned()
+                };
+                let paths = entry
+                    .dirs
+                    .iter()
+                    .map(|dir| dir.path.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join("  ·  ");
+
+                let mut info = div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .text_size(px(13.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(p.text))
+                                    .child(name.clone()),
+                            )
+                            .child(badges),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .line_height(px(15.0))
+                            .text_color(rgb(p.muted))
+                            .whitespace_normal()
+                            .child(detail_text),
+                    );
+                if !entry.note.is_empty() && has_details && is_shared {
+                    info = info.child(
+                        div()
+                            .text_size(px(11.0))
+                            .line_height(px(14.5))
+                            .text_color(rgb(p.muted))
+                            .whitespace_normal()
+                            .child(entry.note.clone()),
+                    );
+                }
+                if !paths.is_empty() {
+                    info = info.child(
+                        div()
+                            .mt(px(1.0))
+                            .font_family(super::super::fonts::mono())
+                            .text_size(px(11.0))
+                            .text_color(rgb(p.muted))
+                            .truncate()
+                            .child(paths),
+                    );
+                }
+
+                let action: AnyElement = if can_clear && !blocked {
+                    let button_id = SharedString::from(format!("cache-delete-{}", entry.id));
+                    div()
+                        .id(button_id)
+                        .role(Role::Button)
+                        .aria_label(format!("Delete {name} cache"))
+                        .cursor_pointer()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .px(px(12.0))
+                        .py(px(4.0))
+                        .rounded(px(10.0))
+                        .border_1()
+                        .border_color(rgb(p.danger))
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(p.danger))
+                        .hover(|style| style.bg(widgets::with_alpha(p.danger, 0x18)))
+                        .active(|style| style.opacity(0.75))
+                        .child(
+                            svg()
+                                .path("icons/trash.svg")
+                                .size(px(12.0))
+                                .text_color(rgb(p.danger)),
+                        )
+                        .child("Delete")
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if let Some(running) = this.running_port_id()
+                                && (is_shared || id.eq_ignore_ascii_case(&running))
+                            {
+                                this.show_info(
+                                    "A port is running",
+                                    format!("Stop {} before clearing this cache.", super::super::port_screen::port_name(this, &running)),
+                                );
+                                cx.notify();
+                                return;
+                            }
+                            let title = if name.to_ascii_lowercase().ends_with("cache") {
+                                format!("Clear {name}?")
+                            } else {
+                                format!("Clear {name} cache?")
+                            };
+                            let body = format!(
+                                "Removes {} of cached files. Saves, settings, installed ports and game files are not touched; the port rebuilds or downloads what it needs.",
+                                vl_services::cache::human_bytes(bytes)
+                            );
+                            this.open_dialog(
+                                DialogState::confirm(
+                                    title,
+                                    body,
+                                    "Delete cache",
+                                    true,
+                                    DialogAction::ClearPortCache { port_id: id.clone() },
+                                ),
+                                window,
+                                cx,
+                            );
+                        }))
+                        .pad_focus()
+                        .into_any_element()
+                } else {
+                    div()
+                        .flex_none()
+                        .px(px(12.0))
+                        .py(px(4.0))
+                        .text_size(px(11.0))
+                        .text_color(rgb(p.muted))
+                        .opacity(0.7)
+                        .child(if blocked {
+                            "Stop port"
+                        } else if entry.shared {
+                            ""
+                        } else {
+                            "No cache"
+                        })
+                        .into_any_element()
+                };
+
+                list = list.child(
+                    div()
+                        .w_full()
+                        .mt(px(8.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .px(px(12.0))
+                        .py(px(8.0))
+                        .rounded(px(10.0))
+                        .bg(rgb(p.play_card))
+                        .border_1()
+                        .border_color(rgb(p.line))
+                        .child(
+                            div()
+                                .flex_none()
+                                .size(px(30.0))
+                                .rounded(px(10.0))
+                                .bg(widgets::with_alpha(widgets::chart_ink(p), 0x22))
+                                .border_1()
+                                .border_color(widgets::with_alpha(widgets::chart_ink(p), 0x55))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    svg()
+                                        .path(if entry.shared {
+                                            "icons/wrench.svg"
+                                        } else {
+                                            "icons/package.svg"
+                                        })
+                                        .size(px(14.0))
+                                        .text_color(rgb(widgets::chart_ink(p))),
+                                ),
+                        )
+                        .child(info)
+                        .child(
+                            div()
+                                .flex_none()
+                                .font_family(super::super::fonts::mono())
+                                .text_size(px(13.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(if bytes > 0 { p.text } else { p.muted }))
+                                .child(human(bytes)),
+                        )
+                        .child(action),
+                );
+            }
+        }
+        list
+    } else {
+        card(p)
+    };
+
+    let note = card(p)
+        .child(card_title("What is counted", p))
+        .child(div().h(px(6.0)))
+        .child(help(
+            "Download archives kept in each port's workspace; cache folders such as cache, cache-* and *-cache under a port's Local AppData / AppData folder; and the shared LARP and VIctory engine caches. Saves, settings, installed apps and game files are never removed.",
+            p,
+        ));
+
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
+        .child(summary)
+        .child(list)
+        .child(note)
+}
+
+const KEEP_CHOICES: [i64; 4] = [3, 5, 10, 20];
+
 fn page_saves(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
     let settings = &app.snapshot.settings;
     let keep = settings.integer("autoSaveKeep", 5);
+    let backups = settings.boolean("autoSaveBackups", true);
 
     card(p)
         .child(card_title("Automatic backups", p))
@@ -1152,7 +1777,7 @@ fn page_saves(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             p, cx,
         ))
         .child(
-            div().ml(px(22.0)).child(toggle_row(
+            div().ml(px(24.0)).when(!backups, |this| this.opacity(0.45)).child(toggle_row(
                 "autoSaveBefore",
                     "Before each Play",
                 "The state you started from, so a crash or a bad save cannot lose it.",
@@ -1161,7 +1786,7 @@ fn page_saves(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             )),
         )
         .child(
-            div().ml(px(22.0)).child(toggle_row(
+            div().ml(px(24.0)).when(!backups, |this| this.opacity(0.45)).child(toggle_row(
                 "autoSaveAfter",
                     "After each session",
                 "The state you finished with. Off by default, because a session that corrupts its own saves would replace a good backup after a while.",
@@ -1171,14 +1796,14 @@ fn page_saves(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         )
         .child(
             div()
-                .ml(px(22.0))
-                .mt(px(6.0))
+                .ml(px(24.0))
+                .mt(px(4.0))
                 .flex()
                 .flex_col()
                 .child(
                     div()
-                        .mb(px(5.0))
-                        .text_size(px(10.5))
+                        .mb(px(4.0))
+                        .text_size(px(11.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.muted))
                         .child("KEEP THE LAST"),
@@ -1188,30 +1813,30 @@ fn page_saves(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         .flex()
                         .items_center()
                         .gap(px(8.0))
-                        .child(clickable(
+                        .child(dropdown::choice(
+                            app,
                             "saves-keep",
-                            widgets::field_box(keep.to_string(), 90.0, true, p),
+                            90.0,
+                            keep.to_string(),
+                            "Automatic backups to keep",
+                            KEEP_CHOICES
+                                .iter()
+                                .map(|count| (count.to_string(), *count == keep))
+                                .collect(),
+                            p,
                             cx,
-                            move |this, window, cx| {
-                                this.open_dialog(
-                                    DialogState::prompt(
-                                        "Automatic backups to keep",
-                                        "How many automatic backup zips stay in each port's save manager (1 to 50).",
-                                        &["Keep the last"],
-                                        &[&keep.to_string()],
-                                        "Save",
-                                        DialogAction::SaveKeep,
-                                    ),
-                                    window,
-                                    cx,
-                                );
+                            |this, index, cx| {
+                                if let Some(count) = KEEP_CHOICES.get(index) {
+                                    this.set_setting("autoSaveKeep", json!(count), cx);
+                                    this.set_status("Backup limit saved", true, cx);
+                                }
                             },
                         ))
                         .child(help("backups per port", p)),
                 ),
         )
         .child(
-            div().ml(px(22.0)).mt(px(12.0)).child(help(
+            div().ml(px(24.0)).mt(px(12.0)).child(help(
                 "Whatever the switches say, a port's saves are backed up once more automatically before that port is updated or reinstalled.",
                 p,
             )),
@@ -1234,20 +1859,59 @@ fn page_statistics(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>
         format!("{minutes}")
     };
 
+    const SKIPS: [(&str, i64); 7] = [
+        ("Nothing", 0),
+        ("2 min", 2),
+        ("5 min", 5),
+        ("10 min", 10),
+        ("15 min", 15),
+        ("20 min", 20),
+        ("30 min", 30),
+    ];
+    let skip = settings.integer(
+        vl_services::console::SKIP_SETTING,
+        vl_services::console::SKIP_MINUTES,
+    );
+    let start = card(p)
+        .child(card_title("Leave out the start of a session", p))
+        .child(div().h(px(10.0)))
+        .child(
+            super::segments(
+                "stats-skip",
+                &SKIPS.map(|(label, minutes)| (label, minutes == skip)),
+                p,
+                cx,
+                |this, index, cx| {
+                    if let Some((_, minutes)) = SKIPS.get(index) {
+                        this.set_setting(
+                            vl_services::console::SKIP_SETTING,
+                            json!(minutes),
+                            cx,
+                        );
+                    }
+                },
+            )
+            .self_start(),
+        )
+        .child(div().mt(px(8.0)).child(help(
+            "Loading, menus and new shaders pull the figures down, so these first minutes count for no frame rate. A shorter session counts in full. Changes apply from the next session on; the time played always counts.",
+            p,
+        )));
+
     let recording = card(p)
         .child(card_title("Recording", p))
         .child(div().h(px(6.0)))
         .child(toggle_row(
             "sessionReports",
                     "Keep a report of every play session",
-            "The average, median, 5% and 1% lows, the time in each frame-rate band, peak memory and what the build itself reported. The first two minutes are left out of the figures. The last 20 sessions per port stay on this PC.",
+            "The average, median, 5% and 1% lows, the time in each frame-rate band, peak memory and what the build itself reported. The last 20 sessions per port stay on this PC.",
             settings.boolean("sessionReports", true),
             p, cx,
         ))
         .child(toggle_row(
             "sessionSystem",
                     "Sample CPU, RAM and VRAM during a session",
-            "Every five seconds, without a package. Their peaks and the CPU average go in the report.",
+            "Every five seconds. Their peaks and the CPU average go in the report.",
             settings.boolean("sessionSystem", true),
             p, cx,
         ))
@@ -1287,8 +1951,11 @@ fn page_statistics(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>
                 .child(help("minutes", p)),
         )
         .child(
-            div().mt(px(6.0)).child(help(
-                "Decimals work: 0.5 is every 30 seconds. At most 60 stay per session, so a very short interval stops at the sixtieth.",
+            div().mt(px(4.0)).child(help(
+                format!(
+                    "About {} in an hour. Decimals work: 0.5 is every 30 seconds. At most 60 stay per session, so a very short interval stops at the sixtieth.",
+                    (60.0 / vl_services::session_shots::interval_minutes(settings)).floor().min(60.0)
+                ),
                 p,
             )),
         );
@@ -1297,7 +1964,7 @@ fn page_statistics(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>
         .child(card_title("Sharing", p))
         .child(div().h(px(8.0)))
         .child(help(
-            "Every report has a Share button in the Statistics tab. Port reports are anonymous only: with the switch above off, Share offers to turn it on first. The share window lists the version, GPU, CPU, RAM and playtime that go with it, and lets you tick up to five of the session's screenshots. The rest stay here, and a report is only sent when you press Share.",
+            "Every report has a Share button in the Statistics tab. Port reports are anonymous only, so anonymous sharing has to be on in Settings, General. The share window lists the version, GPU, CPU, RAM and playtime that go with it, and lets you tick up to five of the session's screenshots. The rest stay here, and a report is only sent when you press Share.",
             p,
         ));
 
@@ -1306,6 +1973,7 @@ fn page_statistics(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>
         .flex_col()
         .gap(px(12.0))
         .child(recording)
+        .child(start)
         .child(sharing)
 }
 
@@ -1325,7 +1993,7 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
     } else if proxy_valid {
         "On. The launcher and its install tools go through this proxy."
     } else if proxy_url.starts_with("https://") {
-        "A https:// proxy address is not supported. Use http://host:port; one HTTP proxy carries HTTPS sites too."
+        "An https:// proxy address is not supported. Use http://host:port; one HTTP proxy carries HTTPS sites too."
     } else {
         "Enter the proxy address, for example http://127.0.0.1:8080."
     };
@@ -1335,18 +2003,8 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
         proxy_url.clone()
     };
     let mcp_on = settings.boolean("mcpEnabled", false);
-    let raw_port = settings.integer("mcpPort", 8765);
-    let mcp_port = if (1024..=65535).contains(&raw_port) {
-        raw_port
-    } else {
-        8765
-    };
-    let mcp_url = format!("http://127.0.0.1:{mcp_port}/mcp");
-    let mcp_hint = if mcp_on {
-        format!("On. Listening on 127.0.0.1:{mcp_port}.")
-    } else {
-        "Off. Nothing is listening.".to_owned()
-    };
+    let mcp_url = vl_services::mcp::url(vl_services::mcp::configured_port(settings));
+    let mcp_hint = app.mcp_status();
     let logs = local_root.join("logs").display().to_string();
 
     let proxy = card(p)
@@ -1361,7 +2019,7 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
         ))
         .child(
             div()
-                .ml(px(22.0))
+                .ml(px(24.0))
                 .mt(px(4.0))
                 .flex()
                 .items_center()
@@ -1387,9 +2045,9 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
                     },
                 )),
         )
-        .child(div().ml(px(22.0)).mt(px(6.0)).child(help(proxy_hint, p)))
+        .child(div().ml(px(24.0)).mt(px(4.0)).child(help(proxy_hint, p)))
         .child(
-            div().ml(px(22.0)).mt(px(4.0)).child(help(
+            div().ml(px(24.0)).mt(px(4.0)).child(help(
                 "Use http://host:port. One HTTP proxy carries HTTPS sites too. Credentials can be in the address: http://user:pass@host:port. Left off, the system proxy is used as before.",
                 p,
             )),
@@ -1407,7 +2065,7 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
         ))
         .child(
             div()
-                .ml(px(22.0))
+                .ml(px(24.0))
                 .mt(px(4.0))
                 .flex()
                 .items_center()
@@ -1426,22 +2084,16 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
                         p,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let port = this
-                            .snapshot
-                            .settings
-                            .integer("mcpPort", 8765)
-                            .clamp(1024, 65535);
-                        let prompt = format!(
-                            "Connect to ViceLauncher's local MCP server.\n\nEndpoint: http://127.0.0.1:{port}/mcp\n\nExample OpenCode MCP config:\n{{\n  \"mcp\": {{\n    \"vicelauncher\": {{\n      \"type\": \"remote\",\n      \"url\": \"http://127.0.0.1:{port}/mcp\"\n    }}\n  }}\n}}\n\nIt exposes tools for ports, console, logs, installs, repairs and settings while ViceLauncher is open and MCP control is switched on."
-                        );
+                        let port = vl_services::mcp::configured_port(&this.snapshot.settings);
+                        let prompt = vl_services::mcp::prompt(port);
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(prompt));
                         this.set_status(format!("MCP prompt copied (http://127.0.0.1:{port}/mcp)"), true, cx);
-                    })),
+                    })).pad_focus(),
                 ),
         )
-        .child(div().ml(px(22.0)).mt(px(6.0)).child(help(mcp_hint, p)))
+        .child(div().ml(px(24.0)).mt(px(4.0)).child(help(mcp_hint, p)))
         .child(
-            div().ml(px(22.0)).mt(px(4.0)).child(help(
+            div().ml(px(24.0)).mt(px(4.0)).child(help(
                 "The server listens on 127.0.0.1 only and stops when this is switched off or the launcher closes. Copy prompt gives Claude Code and OpenCode ready-to-paste configs and explains the port, console, log, install, repair and settings tools.",
                 p,
             )),
@@ -1451,24 +2103,10 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
         .child(card_title("Port source", p))
         .child(div().h(px(8.0)))
         .child(help(
-            "Ports come from PortWatch (portwatch-vi.xyz): its tracker and Lab data files are read directly and refreshed automatically.",
+            "Ports come from PortWatch (portwatch-vi.xyz): its tracker and Lab data files are read directly and refreshed automatically. Installed ports always stay in the list.",
             p,
         ))
-        .child(div().h(px(4.0)))
-        .child(toggle_row(
-            "legacyPortsEnabled",
-                    "Show old PortWatch / legacy ports",
-            "Old ports from before the PortWatch switch. Installed ports always stay in the list, even with this off.",
-            settings.boolean("legacyPortsEnabled", false),
-            p, cx,
-        ))
-        .child(toggle_row(
-            "hideBuildwatchPorts",
-                    "Remove all outdated Build Watch ports",
-            "Hides every Build Watch-only port, including old runner entries not on PortWatch. Installed ports always stay in the list. When PortWatch and Build Watch list the same port, PortWatch wins.",
-            settings.boolean("hideBuildwatchPorts", false),
-            p, cx,
-        ));
+;
 
     let logs_card = card(p)
         .child(card_title("Debug logs", p))
@@ -1497,10 +2135,11 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
                                     }
                                 }
                             }
-                        })),
+                        }))
+                        .pad_focus(),
                 ),
         )
-        .child(div().mt(px(6.0)).child(help(
+        .child(div().mt(px(4.0)).child(help(
             "One file per launch with app, system, port and error output. The last five are kept.",
             p,
         )));
@@ -1510,17 +2149,45 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
         .child(div().h(px(6.0)))
         .child(help(
             format!(
-                "ViceLauncher {} - {}",
+                "ViceLauncher {}  \u{00b7}  {}",
                 env!("CARGO_PKG_VERSION"),
                 local_root.display()
             ),
             p,
         ))
         .child(
-            div().mt(px(6.0)).child(help(
-                "Five tabs: Play, Ports, Mods, Statistics and Settings. The Mods tab is the built-in mod manager: browse PortWatch's catalogue, add, update, repair or remove mods per port, add your own mod file, and launch with or without mods.",
+            div().mt(px(4.0)).child(help(
+                "Six tabs: Play, Ports, Mods, Input, Stats and Settings. The Mods tab is the built-in mod manager: browse PortWatch's catalogue, add, update, repair or remove mods per port, add your own mod file, and launch with or without mods.",
                 p,
             )),
+        );
+
+    let going_back = app.tasks.get(crate::ui::update_screen::LEGACY_TASK);
+    let revert = widgets::danger_button_filled("revert-to-legacy", "Revert to legacy", p);
+    let legacy = card(p)
+        .child(card_title("Legacy version", p))
+        .child(div().h(px(8.0)))
+        .child(help(
+            format!(
+                "If this version does not work for you, go back to ViceLauncher {}, the last one before the rewrite in Rust. Your ports, saves and mods stay.",
+                vl_services::updater::LEGACY_VERSION
+            ),
+            p,
+        ))
+        .child(
+            div()
+                .mt(px(12.0))
+                .flex()
+                .items_center()
+                .gap(px(12.0))
+                .child(if going_back.is_some() {
+                    widgets::disabled(revert)
+                } else {
+                    revert
+                        .on_click(cx.listener(|this, _, _, cx| this.ask_revert_to_legacy(cx)))
+                        .pad_focus()
+                })
+                .children(going_back.map(|task| help(task.detail.clone(), p))),
         );
 
     div()
@@ -1532,15 +2199,21 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
         .child(sources)
         .child(logs_card)
         .child(about)
+        .child(legacy)
 }
 
 fn page_heading(page: SettingsPage) -> (&'static str, &'static str) {
     match page {
+        SettingsPage::Home => ("Settings", "Everything in one place."),
         SettingsPage::General => (
             "General",
             "The folders and what happens when you press Play.",
         ),
-        SettingsPage::Appearance => ("Appearance", "Themes, motion and seasonal decorations."),
+        SettingsPage::Appearance => ("Appearance", "Themes and seasonal decorations."),
+        SettingsPage::Accessibility => (
+            "Accessibility",
+            "Motion, contrast, status colours, text weight and background effects.",
+        ),
         SettingsPage::Updates => (
             "Updates",
             "When the launcher looks for newer builds, and whether it installs them.",
@@ -1548,6 +2221,10 @@ fn page_heading(page: SettingsPage) -> (&'static str, &'static str) {
         SettingsPage::Runtime => (
             "Runtime",
             "The card the fit score is worked out for, and the tools an install needs.",
+        ),
+        SettingsPage::Cache => (
+            "Cache",
+            "Each port's shader, pipeline and download cache, and the space it takes.",
         ),
         SettingsPage::Saves => (
             "Saves",
@@ -1561,6 +2238,376 @@ fn page_heading(page: SettingsPage) -> (&'static str, &'static str) {
     }
 }
 
+const GROUPS: [(&str, &[SettingsPage]); 3] = [
+    (
+        "LAUNCHER",
+        &[
+            SettingsPage::General,
+            SettingsPage::Appearance,
+            SettingsPage::Accessibility,
+        ],
+    ),
+    (
+        "PORTS",
+        &[
+            SettingsPage::Updates,
+            SettingsPage::Runtime,
+            SettingsPage::Saves,
+            SettingsPage::Statistics,
+        ],
+    ),
+    ("SYSTEM", &[SettingsPage::Cache, SettingsPage::Advanced]),
+];
+
+/// What a page is set to right now, for its tile on the overview.
+fn page_state(app: &LauncherApp, page: SettingsPage) -> String {
+    let settings = &app.snapshot.settings;
+    let on = |key, default, yes: &str, no: &str| {
+        if settings.boolean(key, default) {
+            yes.to_owned()
+        } else {
+            no.to_owned()
+        }
+    };
+    match page {
+        SettingsPage::Home => String::new(),
+        SettingsPage::General => match settings.game_folder() {
+            Some(folder) => format!("Game in {folder}"),
+            None => "Game folder not set".to_owned(),
+        },
+        SettingsPage::Appearance => {
+            let current = normalize_theme(&app.shell.theme_pref);
+            THEME_OPTIONS
+                .iter()
+                .find(|(id, _)| *id == current)
+                .map_or_else(String::new, |(_, name)| format!("{name} theme"))
+        }
+        SettingsPage::Accessibility => {
+            let count = [
+                "reduceMotion",
+                "highContrast",
+                "colorBlindStatus",
+                "reduceEffects",
+                "boldText",
+            ]
+            .iter()
+            .filter(|key| settings.boolean(key, false))
+            .count();
+            match count {
+                0 => "Standard".to_owned(),
+                count => format!("{count} of 5 aids on"),
+            }
+        }
+        SettingsPage::Updates => on(
+            "autoUpdatePorts",
+            false,
+            "Ports update by themselves",
+            "You choose when to update",
+        ),
+        SettingsPage::Runtime => {
+            let card = app.ports.rig.gpu_name.trim();
+            if card.is_empty() {
+                "Graphics card and tools".to_owned()
+            } else {
+                card.to_owned()
+            }
+        }
+        SettingsPage::Cache => app.cache_report.as_ref().map_or_else(
+            || "Shader and download caches".to_owned(),
+            |report| {
+                format!(
+                    "{} in use",
+                    vl_services::cache::human_bytes(report.total_bytes)
+                )
+            },
+        ),
+        SettingsPage::Saves => {
+            if settings.boolean("autoSaveBackups", true) {
+                format!("Keeps the last {}", settings.integer("autoSaveKeep", 5))
+            } else {
+                "Backups are off".to_owned()
+            }
+        }
+        SettingsPage::Statistics => on(
+            "sessionReports",
+            true,
+            "Recording sessions",
+            "Not recording",
+        ),
+        SettingsPage::Advanced => on(
+            "mcpEnabled",
+            false,
+            "Assistant control is on",
+            "Proxy, assistants, sources, logs",
+        ),
+    }
+}
+
+fn search_box(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Stateful<Div> {
+    let active = app.search_target == Some(SearchTarget::Settings);
+    let text = if active {
+        widgets::single_line_with_caret(
+            "settings-search-text",
+            &app.settings_search,
+            app.settings_search.chars().count(),
+            true,
+            12.5,
+            20,
+            p,
+            app.snapshot.settings.reduce_motion(),
+        )
+    } else if app.settings_search.is_empty() {
+        div().child("Search settings")
+    } else {
+        div().child(app.settings_search.clone())
+    };
+    div()
+        .id("settings-search")
+        .role(Role::Button)
+        .aria_label("Search settings")
+        .cursor_text()
+        .h(px(34.0))
+        .px(px(12.0))
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .overflow_hidden()
+        .rounded(px(10.0))
+        .bg(rgb(p.panel2))
+        .border_1()
+        .border_color(rgb(if active { p.accent } else { p.line }))
+        .text_size(px(13.0))
+        .text_color(rgb(if app.settings_search.is_empty() {
+            p.muted
+        } else {
+            p.text
+        }))
+        .child(
+            svg()
+                .flex_none()
+                .path("icons/search.svg")
+                .size(px(14.0))
+                .text_color(rgb(p.muted)),
+        )
+        .child(text)
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.search_target = Some(SearchTarget::Settings);
+            window.focus(&this.input_focus, cx);
+            cx.notify();
+        }))
+        .pad_focus_ring(10.0)
+}
+
+fn nav_item(
+    page: SettingsPage,
+    active: bool,
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> Stateful<Div> {
+    let label = if page == SettingsPage::Home {
+        "Overview"
+    } else {
+        page.label()
+    };
+    div()
+        .id(SharedString::from(format!("settings-nav-{}", page.id())))
+        .role(Role::Button)
+        .aria_label(label)
+        .cursor_pointer()
+        .px(px(12.0))
+        .py(px(8.0))
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .rounded(px(10.0))
+        .when(active, |this| this.bg(widgets::with_alpha(p.accent, 0x22)))
+        .when(!active, |this| this.hover(|style| style.bg(rgb(p.panel2))))
+        .text_size(px(13.0))
+        .font_weight(if active {
+            FontWeight::SEMIBOLD
+        } else {
+            FontWeight::NORMAL
+        })
+        .text_color(rgb(if active { p.text } else { p.tab }))
+        .child(
+            svg()
+                .flex_none()
+                .path(page.icon())
+                .size(px(16.0))
+                .text_color(rgb(if active { p.accent } else { p.muted })),
+        )
+        .child(label)
+        .on_click(cx.listener(move |this, _, _, cx| this.open_settings_page(page, cx)))
+        .pad_focus_ring(10.0)
+}
+
+/// The overview: a banner, one tile per page with what it is set to, and the themes.
+fn page_home(
+    app: &LauncherApp,
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+    system_dark: bool,
+) -> Div {
+    let installed = app.ports.rows.iter().filter(|row| row.installed).count();
+    // Window less the menu, the padding and the edges.
+    let width = (app.window_width.get() - 228.0 - 48.0 - 2.0).min(1080.0);
+    let banner = div()
+        .relative()
+        .h(px(150.0))
+        .rounded(px(16.0))
+        .map(|card| widgets::raised(card, p))
+        .child(art::card_backdrop("settings", 17.0, width, 150.0, p))
+        .child(
+            div()
+                .relative()
+                .size_full()
+                .px(px(24.0))
+                .flex()
+                .flex_col()
+                .justify_center()
+                .child(
+                    div()
+                        .text_size(px(24.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(p.text))
+                        .child("Make it yours"),
+                )
+                .child(
+                    div()
+                        .mt(px(4.0))
+                        .text_size(px(13.0))
+                        .text_color(rgb(p.tab))
+                        .child(format!(
+                            "ViceLauncher {}  ·  {} installed",
+                            env!("CARGO_PKG_VERSION"),
+                            vl_core::count_text(installed, "port")
+                        )),
+                ),
+        );
+
+    let columns = if width >= 780.0 { 3 } else { 2 };
+    let tile_width = ((width - 12.0 * (columns - 1) as f32) / columns as f32 - 1.0).floor();
+    let mut tiles = div().mt(px(16.0)).flex().flex_wrap().gap(px(12.0));
+    for (index, page) in SettingsPage::ALL.into_iter().enumerate() {
+        tiles = tiles.child(
+            div()
+                .id(SharedString::from(format!("settings-tile-{}", page.id())))
+                .role(Role::Button)
+                .aria_label(page.label())
+                .cursor_pointer()
+                .relative()
+                .w(px(tile_width))
+                .p(px(16.0))
+                .flex()
+                .items_center()
+                .gap(px(12.0))
+                .rounded(px(16.0))
+                .bg(rgb(p.panel))
+                .map(|tile| widgets::raised(tile, p))
+                .hover(|style| style.border_color(rgb(p.muted)).bg(rgb(p.panel2)))
+                .active(|style| style.opacity(0.85))
+                .child(icon_tile(page.icon(), 42.0, p))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(
+                            div()
+                                .text_size(px(13.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(p.text))
+                                .child(page.label()),
+                        )
+                        .child(
+                            div()
+                                .mt(px(4.0))
+                                .truncate()
+                                .text_size(px(11.0))
+                                .text_color(rgb(p.muted))
+                                .child(page_state(app, page)),
+                        ),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.open_settings_page(page, cx)))
+                .pad_focus_ring(16.0)
+                .with_animation(
+                    SharedString::from(format!(
+                        "settings-tile-in-{}-{}",
+                        page.id(),
+                        app.page_anim_seq.get()
+                    )),
+                    widgets::stagger_animation(index),
+                    |el, t| el.opacity(t).top(px(12.0 * (1.0 - t))),
+                ),
+        );
+    }
+
+    let current = normalize_theme(&app.shell.theme_pref);
+    let mut themes = div().mt(px(12.0)).flex().flex_wrap().gap(px(8.0));
+    let across = (width / 180.0).floor().max(1.0);
+    let card_width = ((width - 8.0 * (across - 1.0)) / across - 1.0).floor();
+    for (id, name) in THEME_OPTIONS {
+        themes = themes.child(theme_card(
+            id,
+            name,
+            current == id,
+            system_dark,
+            card_width,
+            p,
+            cx,
+        ));
+    }
+    div().flex().flex_col().child(banner).child(tiles).child(
+        div()
+            .mt(px(24.0))
+            .child(widgets::eyebrow("PICK A LOOK", p))
+            .child(themes),
+    )
+}
+
+fn search_results(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
+    let found = find_settings(&app.settings_search);
+    if found.is_empty() {
+        return widgets::empty_state(
+            "icons/search.svg",
+            "No setting matches",
+            "Try another word, such as folder, theme or backup.",
+            p,
+        );
+    }
+    let mut list = div().flex().flex_col().gap(px(8.0));
+    for (index, (title, page)) in found.into_iter().enumerate() {
+        list = list.child(
+            div()
+                .id(SharedString::from(format!("settings-found-{index}")))
+                .role(Role::Button)
+                .aria_label(title)
+                .cursor_pointer()
+                .px(px(16.0))
+                .py(px(8.0))
+                .flex()
+                .items_center()
+                .gap(px(12.0))
+                .rounded(px(16.0))
+                .bg(rgb(p.panel))
+                .map(|tile| widgets::raised(tile, p))
+                .hover(|style| style.border_color(rgb(p.muted)))
+                .child(icon_tile(page.icon(), 32.0, p))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(p.text))
+                        .child(title),
+                )
+                .child(widgets::meta_text(page.label(), p))
+                .on_click(cx.listener(move |this, _, _, cx| this.open_settings_page(page, cx)))
+                .pad_focus_ring(16.0),
+        );
+    }
+    list
+}
+
 pub fn render(
     app: &LauncherApp,
     p: &Palette,
@@ -1568,78 +2615,80 @@ pub fn render(
     system_dark: bool,
 ) -> AnyElement {
     let current = app.shell.settings_page;
+    let searching = !app.settings_search.trim().is_empty();
 
     let mut nav = div()
-        .w(px(176.0))
+        .id("settings-menu")
+        .flex_none()
+        .w(px(228.0))
         .h_full()
+        .overflow_y_scroll()
         .flex()
         .flex_col()
+        .gap(px(2.0))
         .border_r_1()
         .border_color(rgb(p.line))
-        .p(px(10.0))
-        .child(
-            div()
-                .px(px(8.0))
-                .py(px(8.0))
-                .child(widgets::eyebrow("SETTINGS", p)),
-        );
-    for page in SettingsPage::ALL {
-        let active = page == current;
+        .p(px(16.0))
+        .child(search_box(app, p, cx).mb(px(8.0)))
+        .child(nav_item(
+            SettingsPage::Home,
+            !searching && current == SettingsPage::Home,
+            p,
+            cx,
+        ));
+    for (heading, pages) in GROUPS {
         nav = nav.child(
             div()
-                .id(SharedString::from(format!("settings-nav-{}", page.id())))
-                .role(Role::Button)
-                .aria_label(page.label())
-                .cursor_pointer()
-                .px(px(10.0))
-                .py(px(8.0))
-                .rounded(px(7.0))
-                .bg(rgb(if active { p.panel2 } else { p.window }))
-                .border_1()
-                .border_color(rgb(if active { p.line } else { p.window }))
-                .text_size(px(13.0))
-                .font_weight(if active {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::NORMAL
-                })
-                .text_color(rgb(if active { p.text } else { p.tab }))
-                .hover(|style| style.bg(rgb(p.panel2)))
-                .active(|style| style.opacity(0.8))
-                .child(page.label())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.shell.select_settings_page(page);
-                    cx.notify();
-                })),
+                .mt(px(12.0))
+                .mb(px(4.0))
+                .px(px(12.0))
+                .child(widgets::eyebrow(heading, p)),
         );
+        for page in pages {
+            nav = nav.child(nav_item(*page, !searching && *page == current, p, cx));
+        }
     }
 
-    let body = match current {
-        SettingsPage::General => page_general(app, p, cx),
-        SettingsPage::Appearance => page_appearance(app, p, cx, system_dark),
-        SettingsPage::Updates => page_updates(app, p, cx),
-        SettingsPage::Runtime => page_runtime(app, p, cx),
-        SettingsPage::Saves => page_saves(app, p, cx),
-        SettingsPage::Statistics => page_statistics(app, p, cx),
-        SettingsPage::Advanced => page_advanced(app, p, cx),
+    let body = if searching {
+        search_results(app, p, cx)
+    } else {
+        match current {
+            SettingsPage::Home => page_home(app, p, cx, system_dark),
+            SettingsPage::General => page_general(app, p, cx),
+            SettingsPage::Appearance => page_appearance(app, p, cx, system_dark),
+            SettingsPage::Accessibility => page_accessibility(app, p, cx),
+            SettingsPage::Updates => page_updates(app, p, cx),
+            SettingsPage::Runtime => page_runtime(app, p, cx),
+            SettingsPage::Cache => page_cache(app, p, cx),
+            SettingsPage::Saves => page_saves(app, p, cx),
+            SettingsPage::Statistics => page_statistics(app, p, cx),
+            SettingsPage::Advanced => page_advanced(app, p, cx),
+        }
     };
-    let (title, subtitle) = page_heading(current);
-
-    let content = div()
-        .flex_1()
-        .min_w(px(0.0))
-        .h_full()
-        .id(SharedString::from(format!(
-            "settings-scroll-{}",
-            current.id()
-        )))
-        .overflow_y_scroll()
-        .p(px(22.0))
+    let home = !searching && current == SettingsPage::Home;
+    let (title, subtitle) = if searching {
+        ("Search", "Settings that match what you typed.")
+    } else {
+        page_heading(current)
+    };
+    let heading = div()
+        .mb(px(16.0))
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+        .child(icon_tile(
+            if searching {
+                "icons/search.svg"
+            } else {
+                current.icon()
+            },
+            46.0,
+            p,
+        ))
         .child(
             div()
-                .max_w(px(760.0))
-                .flex()
-                .flex_col()
+                .flex_1()
+                .min_w(px(0.0))
                 .child(
                     div()
                         .text_size(px(24.0))
@@ -1647,8 +2696,33 @@ pub fn render(
                         .text_color(rgb(p.text))
                         .child(title),
                 )
-                .child(div().mt(px(2.0)).child(help(subtitle, p)))
-                .child(div().mt(px(14.0)).child(body)),
+                .child(help(subtitle, p)),
+        );
+    let view = if searching { "search" } else { current.id() };
+    let content = div()
+        .flex_1()
+        .min_w(px(0.0))
+        .h_full()
+        .id(SharedString::from(format!("settings-scroll-{view}")))
+        .overflow_y_scroll()
+        .px(px(24.0))
+        .py(px(24.0))
+        .child(
+            div()
+                .max_w(px(if home { 1080.0 } else { 820.0 }))
+                .flex()
+                .flex_col()
+                .when(!home, |this| this.child(heading))
+                .child(body)
+                .with_animation(
+                    SharedString::from(format!("settings-in-{view}")),
+                    widgets::stagger_animation(0),
+                    move |el, t| {
+                        // The first page moves its tiles one by one, so it only fades.
+                        let way = if home { 0.0 } else { 12.0 };
+                        el.opacity(t).top(px(way * (1.0 - t)))
+                    },
+                ),
         );
 
     div()
@@ -1657,4 +2731,83 @@ pub fn render(
         .child(nav)
         .child(content)
         .into_any_element()
+}
+
+fn is_drive_root(path: &std::path::Path) -> bool {
+    !path
+        .components()
+        .any(|component| matches!(component, std::path::Component::Normal(_)))
+}
+
+fn volume_root_of(path: &std::path::Path) -> std::path::PathBuf {
+    #[cfg(windows)]
+    {
+        use std::path::{Component, PathBuf};
+        let mut root = PathBuf::new();
+        for component in path.components() {
+            match component {
+                Component::Prefix(prefix) => root.push(prefix.as_os_str()),
+                Component::RootDir => {
+                    root.push("\\");
+                    break;
+                }
+                _ => break,
+            }
+        }
+        if root.as_os_str().is_empty() {
+            PathBuf::from("\\")
+        } else {
+            root
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        std::path::PathBuf::from("/")
+    }
+}
+
+#[cfg(unix)]
+fn nearest_existing(path: &std::path::Path) -> std::path::PathBuf {
+    let mut current = path.to_path_buf();
+    loop {
+        if std::fs::metadata(&current).is_ok() {
+            return current;
+        }
+        match current.parent() {
+            Some(parent) if parent != current && !parent.as_os_str().is_empty() => {
+                current = parent.to_path_buf();
+            }
+            _ => return current,
+        }
+    }
+}
+
+#[cfg(unix)]
+fn same_volume(first: &std::path::Path, second: &std::path::Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (
+        std::fs::metadata(nearest_existing(first)),
+        std::fs::metadata(nearest_existing(second)),
+    ) {
+        (Ok(a), Ok(b)) => a.dev() == b.dev(),
+        _ => true,
+    }
+}
+
+#[cfg(windows)]
+fn same_volume(first: &std::path::Path, second: &std::path::Path) -> bool {
+    let root = |path: &std::path::Path| {
+        path.components()
+            .next()
+            .map(|part| part.as_os_str().to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default()
+    };
+    let left = root(first);
+    !left.is_empty() && left == root(second)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn same_volume(_first: &std::path::Path, _second: &std::path::Path) -> bool {
+    true
 }

@@ -11,6 +11,7 @@ pub enum RefreshKind {
     Sessions,
     Play,
     Settings,
+    Controllers,
     All,
 }
 
@@ -33,12 +34,38 @@ pub enum AppEvent {
         message: String,
         refresh: RefreshKind,
     },
+    /// A port's process started; its game window may appear a moment later.
+    LaunchStarted {
+        port: String,
+        pid: u32,
+    },
+    /// A launched port ended, in any way; its state, report and backup are written.
+    PortExited {
+        port: String,
+        elapsed_secs: u64,
+    },
     /// A launched port exited on its own with a non-zero code.
     LaunchFailed {
         port: String,
         exit_code: i32,
         elapsed_secs: u64,
         output: String,
+    },
+    /// A mod banner was cached; reload the Mods page to show it.
+    ModsChanged,
+    /// Ports that were not in the list before; shown as a card in the corner.
+    NewPorts {
+        title: String,
+        text: String,
+        /// The port, when it is just one.
+        port: Option<String>,
+        /// Title and body of the desktop notification, when a good fit is among them.
+        notice: Option<(String, String)>,
+    },
+    /// A port update succeeded: show its release notes.
+    ReleaseInstalled {
+        port: String,
+        release: crate::install::InstallRelease,
     },
 }
 
@@ -76,10 +103,43 @@ impl Reporter {
         });
     }
 
+    pub fn new_ports(
+        &self,
+        title: String,
+        text: String,
+        port: Option<String>,
+        notice: Option<(String, String)>,
+    ) {
+        let _ = self.tx.send(AppEvent::NewPorts {
+            title,
+            text,
+            port,
+            notice,
+        });
+    }
+
     pub fn log(&self, line: impl Into<String>) {
+        let line = line.into();
+        crate::debug_log::write(&self.task, &line);
         let _ = self.tx.send(AppEvent::Log {
             task: self.task.clone(),
-            line: line.into(),
+            line,
+        });
+    }
+
+    /// Reports that an update landed and carries its release notes to the What's New popup.
+    pub fn release_installed(&self, release: crate::install::InstallRelease) {
+        let Some(port) = self
+            .port
+            .as_deref()
+            .map(str::trim)
+            .filter(|port| !port.is_empty())
+        else {
+            return;
+        };
+        let _ = self.tx.send(AppEvent::ReleaseInstalled {
+            port: port.to_owned(),
+            release,
         });
     }
 
@@ -89,6 +149,10 @@ impl Reporter {
             Ok(message) => (true, message),
             Err(error) => (false, error),
         };
+        crate::debug_log::write(
+            &self.task,
+            &format!("{}: {message}", if ok { "done" } else { "failed" }),
+        );
         let _ = self.tx.send(AppEvent::Done {
             task: self.task,
             port: self.port,

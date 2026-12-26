@@ -17,6 +17,7 @@ name = "vicelauncher"
 path = "src/main.rs"
 
 [dependencies]
+raw-window-handle = "0.6"
 anyhow.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true

@@ -14,7 +14,7 @@
         "victory",
         "darner"
       ],
-      "asset": "FruitBowl-*-PortWatch.zip",
+      "asset": "FruitBowl-v*.zip",
       "copy": [
         {
           "src": "payload/plugins/**",
@@ -62,6 +62,14 @@
       "asset": "quicksave_ring.dll",
       "note": "Native mod DLL for the port's mods folder."
     },
+    "vicex": {
+      "kind": "mods",
+      "assets": {
+        "larp": "ViceX-?.*.zip",
+        "pengvin": "ViceX-PengVIn-*.zip"
+      },
+      "note": "Story mode trainer. Press F4 in game. On PengVIn, turn it on in PengVIn's Mods page."
+    },
     "minepunk-vi-gta-vi-minecraft": {
       "kind": "manual",
       "note": "Multi-part mod with a Python bridge and Minecraft client; follow its README."
@@ -98,16 +106,6 @@
       "kind": "mods",
       "requires": "vicehook",
       "asset": "WheelBridge-*.zip",
-      "copy": [
-        {
-          "src": "MozaWheelBridge.asi",
-          "dest": "mods"
-        },
-        {
-          "src": "MozaWheelBridge.ini",
-          "dest": "mods"
-        }
-      ],
       "note": "ViceHook plugin for racing wheels."
     },
     "qq-music-radio-qq": {
@@ -299,31 +297,15 @@
       "note": "VISE Luau scripts for Vodka. Press T in a taxi."
     },
     "fight-club": {
-      "kind": "vise",
-      "requires": "vise",
-      "families": [
-        "larp",
-        "dilih",
-        "shadder",
-        "vodka",
-        "whiskey",
-        "minixs",
-        "victory",
-        "darner"
-      ],
-      "asset": "FightClub.zip",
-      "note": "Plugin for VISE/ViceHook."
+      "kind": "mods",
+      "requires": "vicehook",
+      "asset": "FightClub*.zip",
+      "note": "ViceHook mod. ViceHook is added with it."
     },
     "npc-clothing-1-3-0": {
       "kind": "mods",
-      "asset": "NPC-Clothing-*.zip",
-      "copy": [
-        {
-          "src": "protagonist-swap.dll",
-          "dest": "mods"
-        }
-      ],
-      "note": "Same file name as Protagonist Swap: do not use both."
+      "asset": "Content-Filter-*.zip",
+      "note": "Now called Content Filter."
     },
     "leonida-voices": {
       "kind": "mods",
@@ -364,7 +346,7 @@
         "victory",
         "darner"
       ],
-      "asset": "ExtendedShops-1.1.2.zip",
+      "asset": "ExtendedShops-*.zip",
       "note": "VISE plugin and script; includes its converter tool."
     },
     "french-touch": {
@@ -402,7 +384,7 @@
         "victory",
         "darner"
       ],
-      "asset": "HonorEditor-1.0.0.zip",
+      "asset": "HonorEditor-*.?.zip|HonorEditor-*.zip",
       "note": "VISE Luau script."
     },
     "no-honor": {
@@ -418,7 +400,7 @@
         "victory",
         "darner"
       ],
-      "asset": "NoHonor-1.0.0.zip",
+      "asset": "NoHonor-*.?.zip|NoHonor-*.zip",
       "note": "VISE Luau script."
     },
     "gta-vi-rich-presence": {
@@ -432,25 +414,7 @@
         "vodka",
         "whiskey"
       ],
-      "asset": "VI-Radio-Apple-Music-*.zip",
-      "copy": [
-        {
-          "src": "apple_radio.asi",
-          "dest": "mods"
-        },
-        {
-          "src": "apple_radio.toml",
-          "dest": "mods"
-        },
-        {
-          "src": "apple_icon_rgba.bin",
-          "dest": "mods"
-        },
-        {
-          "src": "AppleControls.exe",
-          "dest": "mods"
-        }
-      ],
+      "asset": "apple-v*.zip",
       "note": "Vodka radio mod. Do not run beside the Spotify VI Radio plugin."
     },
     "sixm-sixm-win": {
@@ -518,8 +482,8 @@
       "note": "ViceHook mod. Menu key is set in the mod's own settings."
     },
     "causeway-bank": {
-      "kind": "no-release",
-      "note": "No GitHub release file to download."
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
     },
     "gta-modding-sdk": {
       "kind": "no-release",
@@ -564,20 +528,9 @@
       "note": "Replaces Kerosene.asi: only one of Kerosene and VICE Menu can run on a port."
     },
     "vibrant-emergency-lighting-enhancement": {
-      "kind": "mods",
-      "requires": "vicehook",
-      "asset": "VIbrant-*.zip",
-      "copy": [
-        {
-          "src": "VIbrant.dll",
-          "dest": "mods"
-        },
-        {
-          "src": "VIbrant.ini",
-          "dest": "mods"
-        }
-      ],
-      "note": "ViceHook mod."
+      "kind": "vise",
+      "requires": "vise",
+      "note": "VISE plugin with its siren sounds."
     },
     "openvault": {
       "kind": "vise",
@@ -605,8 +558,20 @@
       ]
     },
     "sprint-indoors-hotel-fast-travel": {
-      "kind": "no-release",
-      "note": "No GitHub release file to download."
+      "kind": "vise",
+      "requires": "vise",
+      "asset": "SprintIndoorsHotelFastTravel-*.zip",
+      "copy": [
+        {
+          "src": "manual-install/mods/**",
+          "dest": "mods"
+        },
+        {
+          "src": "manual-install/scripts/**",
+          "dest": "scripts"
+        }
+      ],
+      "note": "ViceHook plugin with a VISE script."
     },
     "ultimate-edition-gta": {
       "kind": "no-release",
@@ -673,12 +638,8 @@
       "note": "Use its installer: insidefm.asi + ini plus the insideFM subtitle pack and FishSub payload."
     },
     "vodka-simulation-patch": {
-      "kind": "auto",
-      "families": [
-        "vodka",
-        "whiskey"
-      ],
-      "note": "VODKA mod; extracted by its release layout."
+      "kind": "manual",
+      "note": "Run Launch-VodkaSimulationPatch.cmd from its zip. It starts the game with the patch."
     },
     "mandy-love-total-voice-replacement": {
       "kind": "manual",
@@ -692,7 +653,7 @@
     },
     "local-achievements": {
       "kind": "mods",
-      "asset": "local-achievements-*.zip",
+      "asset": "local-*.zip",
       "extraAssets": [
         {
           "asset": "local_achievements.pak",
@@ -835,18 +796,6 @@
       "kind": "mods",
       "requires": "vicehook",
       "asset": "IMZMapEditor-*.zip",
-      "copy": [
-        {
-          "src": "build/IMZMapEditor.asi",
-          "dest": "mods",
-          "to": "IMZMapEditor.asi"
-        },
-        {
-          "src": "data/**",
-          "dest": "mods",
-          "to": "IMZMapEditor"
-        }
-      ],
       "note": "ViceHook mod."
     },
     "ringtone6": {
@@ -925,8 +874,14 @@
       "note": "ViceHook plugin."
     },
     "worldsmith-trainer-vi": {
-      "kind": "no-release",
-      "note": "No GitHub release to download; see the repository."
+      "kind": "mods",
+      "copy": [
+        {
+          "src": "worldsmith.asi",
+          "dest": "mods"
+        }
+      ],
+      "note": "Press F8 in game. On Darner, turn mods on in its settings first."
     },
     "drivelab": {
       "kind": "no-release",
@@ -1053,13 +1008,7 @@
     "spotify-radio-kerosene": {
       "kind": "mods",
       "requires": "kerosene",
-      "asset": "SpotifyRadio-*-addon.zip",
-      "copy": [
-        {
-          "src": "SpotifyRadio.asi",
-          "dest": "mods"
-        }
-      ],
+      "asset": "ViceWave-*-Kerosene-Workshop.zip",
       "note": "Kerosene addon (Addons > Spotify Radio). Needs Kerosene 0.10.1 or newer."
     },
     "vimp": {
@@ -1241,23 +1190,8 @@
         "vodka",
         "darner"
       ],
-      "asset": "ProtagonistSwapMod-*.zip",
-      "variants": {
-        "larp": {
-          "src": "for-CNF/winmm.dll",
-          "dest": "loader",
-          "to": "winmm.dll"
-        },
-        "vodka": {
-          "src": "for-VODKA/protagonist-swap.dll",
-          "dest": "mods"
-        },
-        "darner": {
-          "src": "for-Darner/protagonist-swap.dll",
-          "dest": "mods"
-        }
-      },
-      "note": "Press F5 in game. Do not use together with The Vicki Mod."
+      "asset": "protagonist-swap.dll",
+      "note": "Press Page Up in game. Do not use together with The Vicki Mod."
     },
     "manual-6": {
       "kind": "no-release",
@@ -1330,6 +1264,2356 @@
         "darner"
       ],
       "note": "VI Script Extender mod loader. Installed automatically when a VISE mod needs it."
+    },
+    "more-app-slots": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "spidervi": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "first-person-for-vi": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "flamingo": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "just-quit": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "better-shopping": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "better-atms": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "eatme": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "vicedrive-auto-pilot-chauffeur-safe-fast": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "adaptive-fps-guardian": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "golden-hour-neon-vice-lighting-director": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "gas-can-refuel": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "surfnida": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "shrike": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "functional-rollback": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "grand-theft-oxygen": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "real-brands-vi": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "viceeditor": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "no-star-glare": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "diamond-casino": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "perfect-aim": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "unlock-doors": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "auxvi-spotify-library-in-the-radio-menu": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "twelve-o-clock-wheelie-bike-life-mod": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "wardrobe-freedom": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "volumetric-drift-smoke": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "vice-lights": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "skip-checkpoint": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "free-radio-fm": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "extras-menu": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "gta-6-100": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "outfit-order": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "fair-witness": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "spotify-app-mod": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "viphoneapp": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "hair-control": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "nomoreforcedwalk": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "vcos-watch-dogs-ped-vehicle-hacking": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "leonida-air": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "localmember": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "persistent-makeup": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "superman-gtavi": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "clerk-shop": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "more-saved-outfits-and-rename": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "pronerestored-vi": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "makeup-keeper": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "extended-trunk-outfits": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "mirror-styles": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "pump-dump": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "veyron": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "no-relationship": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "relationship-editor": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "vice-sportsbook": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "nativetransmission": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "ofhorse": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "app-dock": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "more-vi-emotes": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "leonida-menu-pc-port": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "volumetiers": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "tcat-s-aio": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "leonida-account": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "vanity-custom-license-plates": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "help-me": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "native-quit": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "islamic-gta": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "real-garages-vi": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "grooveanywhere": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "keepheadphones": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "gps-heads-up-display": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "larp-bot": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "nativefirstperson": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "vault-sticky-bombs": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "completionistvi": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "bank-heist-mod": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "sorry-officer": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "nofilter": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "vise-tobii": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "dragon-ball-z-kakaroto-vise": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "propeller-hat": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "wall-phase-interior-explorer-atravesar-m": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "lockonrange": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "nude-mod-minimal-outfits-vise": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "vice-harbor-butcher": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "mimi-s-emotes": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "bigger-wallet": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "vitals": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "professional-lock-v1-0-1": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "kronoswagerfightclub": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "sundial": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "kronos-true-traffic": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "carsleep": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "meth-distribution-walter-white-mod": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "damage-received-modifier-difficulty-mod": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "viceredline": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "trainingrate": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "persistent-cars": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "vice-restoration": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "lucia-morph": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "doloresgotchi-ifruit-store-app": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "youtube-music-radio": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "police-radio-ds4": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "vice-city-fpv": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "auto-jacket-restore-ajr": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "vi-snow": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "mod-store-in-game-mod-manager-beta": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "divine": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "vice-versa": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "fire-without-screen-shake": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "gviro-aim": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "nmodmenu": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "removestore": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "vi-sealevel": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "x3console": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "indonesia-localization-untuk-gta-6": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "x3inferno": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "s21-s-carloader": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "topper-trainer": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "bikestripper": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "companion-pets-k9": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "octane": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "galleryexporter": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "vice-patch": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "vi-presence": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "gta6-wheel": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "vi-trainer": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "safeexit": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "bettersettings": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "ppccssxx6": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "copy": [
+        {
+          "src": "mods/**",
+          "dest": "mods"
+        },
+        {
+          "src": "scripts/**",
+          "dest": "scripts"
+        }
+      ],
+      "note": "Needs PCSX2 and your own PlayStation 2 games. Start PCSX2 by hand once first."
+    },
+    "leonida-playbook": {
+      "kind": "external",
+      "note": "This is a website, not a mod file."
+    },
+    "better-speedometer": {
+      "kind": "mods",
+      "requires": "kerosene",
+      "asset": "BetterSpeedometer.asi",
+      "note": "Kerosene addon. Add Kerosene to the port first."
+    },
+    "engine-n-drivetrain-swaps": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "asset": "EngineDrivetrainSwaps.asi",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "realistic-trunks": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "asset": "RealisticTrunks.asi",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "policeecologyoptimize": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "Several VISE plugins for police behaviour. Made for Vodka."
+    },
+    "rock-hard": {
+      "kind": "mods",
+      "assets": {
+        "larp": "rock-hard-*-windows-x64.zip",
+        "pengvin": "rock-hard-*-linux-x64.tar.gz"
+      },
+      "note": "Native mod for the port's mods folder."
+    },
+    "parking-garage": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "skip-drive": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "real-florida-overhaul-real-weapons-brand": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "asset": "Real-Florida-Overhaul-v*.zip",
+      "note": "About as big as a small game. The Lite file on its page is smaller."
+    },
+    "custom-gta6-radio": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "asset": "GTA6CustomRadio.asi",
+      "extraAssets": [
+        {
+          "asset": "vicerpf_mods.dll",
+          "dest": "mods"
+        },
+        {
+          "asset": "vice_fm_cover.ztd",
+          "dest": "mods"
+        },
+        {
+          "asset": "spootify_fm_cover.ztd",
+          "dest": "mods"
+        }
+      ],
+      "note": "Put your songs in the mod's tracks folder."
+    },
+    "radio-importer-vi": {
+      "kind": "external",
+      "note": "RadioImporter.exe builds the station from your own music and adds it to the port."
+    },
+    "redline-automotive-overhaul": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "asset": "Redline-*-FULL.zip",
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "patchbay": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "asset": "Patchbay-?.*.zip",
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "schnitzel-garage": {
+      "kind": "external",
+      "note": "It comes as its own setup program."
+    },
+    "gta-6-mod-manager": {
+      "kind": "external",
+      "note": "A mod manager of its own, not a mod."
+    },
+    "discord-rich-presence-gta-vi": {
+      "kind": "external",
+      "note": "A separate program that runs beside the game. ViceLauncher has its own Discord status in the settings."
+    },
+    "bikelifevice": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "copy": [
+        {
+          "src": "mods/**",
+          "dest": "mods"
+        },
+        {
+          "src": "scripts/**",
+          "dest": "scripts"
+        }
+      ],
+      "note": "VISE script and ViceHook plugins."
+    },
+    "thebigradvio": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "copy": [
+        {
+          "src": "binaries/mods/**",
+          "dest": "mods"
+        }
+      ],
+      "note": "Set your music player in TheBigRadVIo.ini in the mods folder. Windows only."
+    },
+    "remove-honor": {
+      "kind": "mods",
+      "note": "Add Audacity 6 Modloader to the port first."
+    },
+    "leonida-news": {
+      "kind": "mods",
+      "note": "Add Audacity 6 Modloader to the port first."
+    },
+    "gallery-30-private-car-gallery": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "asset": "Gallery30-Manual.zip",
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "real-car-logos-pengvin-native-linux-port": {
+      "kind": "mods",
+      "families": [
+        "pengvin"
+      ],
+      "assets": {
+        "pengvin": "real-car-logos-pengvin-*.tar.gz"
+      },
+      "note": "Made for PengVIn. Its page says which logo files to add yourself."
+    },
+    "gta-vc-menu-sounds": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "copy": [
+        {
+          "src": "plugins/**",
+          "dest": "plugins"
+        },
+        {
+          "src": "menu-sounds/**",
+          "dest": "vise",
+          "to": "menu-sounds"
+        }
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "project-oasis": {
+      "kind": "external",
+      "note": "A separate program that turns 3D car models into mods."
+    },
+    "gta-6-mod-team-11-claude-agents-for-maki": {
+      "kind": "no-release",
+      "note": "Tools for people who write mods, without a release file."
+    },
+    "ifruit-companion": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "assets": {
+        "larp": "ifruit-companion-vodka-vise.zip",
+        "pengvin": "ifruit-companion-pengvin-linux-x86_64.tar.gz"
+      },
+      "note": "Also needs the phone app from its page."
+    },
+    "retrace": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "copy": [
+        {
+          "src": "mods/**",
+          "dest": "mods"
+        },
+        {
+          "src": "plugins/**",
+          "dest": "plugins"
+        }
+      ],
+      "note": "ViceHook recorder and VISE map."
+    },
+    "maresia": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "assets": {
+        "larp": "maresia-*-windows-vicehook.zip",
+        "pengvin": "maresia-*-pengvin-linux.zip"
+      },
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "modesty-gta-vi-censorship-mod": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "asset": "Modesty-*-win64.zip",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "vice-motor-vault": {
+      "kind": "mods",
+      "asset": "vice-motor-vault-*-full.zip",
+      "note": "Native mod for the port's mods folder."
+    },
+    "gta-vi-total-pain-mod": {
+      "kind": "external",
+      "note": "It comes as its own setup program."
+    },
+    "gta-6-webshooters-pengvin": {
+      "kind": "no-release",
+      "note": "Made for PengVIn, without a release file yet."
+    },
+    "zqsd-vi-safebinds": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "asset": "zqsd-safebinds.luau",
+      "note": "French keyboard keys. VISE script."
+    },
+    "tempo-slow-down-time": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "asset": "Tempo-*-win64.zip",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "tidefm": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "copy": [
+        {
+          "src": "Manual/plugins/**",
+          "dest": "plugins"
+        }
+      ],
+      "note": "Runs from the VISE menu. The TideFM program in its zip adds more stations."
+    },
+    "sporting-cp-2026-2027-kit-collection": {
+      "kind": "manual",
+      "note": "Its Setup.cmd packs the shirts for your port."
+    },
+    "individual-accessories": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "asset": "Individual-Accessories-*-EN.zip",
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "vital-by-proper": {
+      "kind": "external",
+      "note": "A mod manager of its own, not a mod."
+    },
+    "radio-subtitles": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "copy": [
+        {
+          "src": "mod_files/vise/radio_subtitles.luau",
+          "dest": "scripts"
+        },
+        {
+          "src": "mod_files/vise/fonts/**",
+          "dest": "scripts",
+          "to": "fonts"
+        },
+        {
+          "src": "mod_files/vise/plugins/**",
+          "dest": "plugins"
+        }
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "fpvi": {
+      "kind": "external",
+      "note": "A separate drone program that connects to the game."
+    },
+    "cinecam": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "copy": [
+        {
+          "src": "src/scripts/**",
+          "dest": "scripts"
+        }
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "verity-online": {
+      "kind": "mods",
+      "asset": "Duomp-manual.zip",
+      "note": "Multiplayer mod. Every player needs the same version."
+    },
+    "gta-vi-last-fm": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "assets": {
+        "larp": "gta6-lastfm.zip",
+        "pengvin": "gta6-lastfm-linux.zip"
+      },
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "grand-theft-drone-vi": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "assets": {
+        "larp": "grand-theft-drone-vi-vodka.zip",
+        "pengvin": "grand-theft-drone-vi.zip"
+      },
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "yandex-music-radio-for-pengvin": {
+      "kind": "mods",
+      "families": [
+        "pengvin"
+      ],
+      "assets": {
+        "pengvin": "yandex-radio-*-linux-x86_64.zip"
+      },
+      "note": "Made for PengVIn. Turn it on in PengVIn's Mods page."
+    },
+    "dirty-money": {
+      "kind": "manual",
+      "note": "Its Install.cmd sets the mod up and takes a copy of your save first."
+    },
+    "sirwhy-radio-gta-vi": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "copy": [
+        {
+          "src": "plugins/**",
+          "dest": "plugins"
+        }
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "blue-collar-jobs-vehicle-services": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "asset": "VehicleMissions-*-win64.zip",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "fortnite-emote-wheel-extended-360-emotes": {
+      "kind": "manual",
+      "note": "You build it from your own copy of Fortnite with the tools on its page."
+    },
+    "navidrome": {
+      "kind": "mods",
+      "families": [
+        "pengvin"
+      ],
+      "assets": {
+        "pengvin": "navidrome-linux-x86_64.zip"
+      },
+      "note": "Made for PengVIn. Turn it on in PengVIn's Mods page."
+    },
+    "roll-club-wheelchair-mod": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "asset": "RollClub-*-win64.zip",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "heliinvertyaxis": {
+      "kind": "mods",
+      "note": "Native mod for the port's mods folder."
+    },
+    "vicegauge": {
+      "kind": "mods",
+      "families": [
+        "pengvin"
+      ],
+      "assets": {
+        "pengvin": "ViceGauge-*-linux-x86_64.zip"
+      },
+      "note": "Made for PengVIn. Turn it on in PengVIn's Mods page."
+    },
+    "fruitbridge": {
+      "kind": "manual",
+      "note": "Made for PengVIn. Add it in PengVIn's own Mods, Browse page."
+    },
+    "pengvin-custom-radio": {
+      "kind": "mods",
+      "families": [
+        "pengvin"
+      ],
+      "assets": {
+        "pengvin": "custom-radio-linux-x86_64.zip"
+      },
+      "note": "Made for PengVIn. Turn it on in PengVIn's Mods page."
+    },
+    "neon-weapon-wheel": {
+      "kind": "no-release",
+      "note": "Its release has no file to download."
+    },
+    "outfit-body-manager": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "asset": "OutfitBodyManager-*-portable.zip",
+      "copy": [
+        {
+          "src": "OutfitBodyManager.asi",
+          "dest": "mods"
+        }
+      ],
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "real-car-logo-and-brand": {
+      "kind": "manual",
+      "note": "Its Installer.bat builds the logos from your own game files."
+    },
+    "openrage-browse-and-search-rpf-archives-": {
+      "kind": "external",
+      "note": "A separate program that opens game archives."
+    },
+    "leonida-shiftworks": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "asset": "ShiftWorks.asi",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "vimp-vimp": {
+      "kind": "manual",
+      "note": "It is on Radicle, which has no download files."
+    },
+    "dualsense-lightbar-indicator": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "scamduel": {
+      "kind": "manual",
+      "note": "Its setup replaces the port's own program, so an update of the port would break it."
+    },
+    "gta-vi-rpc": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "asset": "vi_rpc.zip",
+      "note": "ViceLauncher has its own Discord status in the settings. Use one of the two."
+    },
+    "eq-transmission-control": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "asset": "ManualTransmission.asi",
+      "extraAssets": [
+        {
+          "asset": "ManualTransmission.ini",
+          "dest": "plugins"
+        }
+      ],
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "6mp-smp-launcher": {
+      "kind": "external",
+      "note": "A multiplayer launcher of its own, not a mod."
+    },
+    "frame-generation-but-better": {
+      "kind": "external",
+      "note": "A separate program that runs beside the game."
+    },
+    "german-touch": {
+      "kind": "no-release",
+      "note": "It has no release file to download yet."
+    },
+    "vehicle-forge": {
+      "kind": "no-release",
+      "note": "It has no release file to download yet."
+    },
+    "snap-gun-quick": {
+      "kind": "no-release",
+      "note": "It has no release file to download yet."
+    },
+    "vodka-rdna-xefg-x4x6": {
+      "kind": "manual",
+      "note": "It replaces Vodka RDNA's own program, so an update of the port would break it."
+    },
+    "real-android-phone": {
+      "kind": "manual",
+      "note": "Needs ReShade and Android tools. Its page has the steps."
+    },
+    "vi-copblips": {
+      "kind": "mods",
+      "asset": "VI-CopBlips.dll",
+      "note": "Native mod for the port's mods folder."
+    },
+    "speedometer-for-menyoo-dx12": {
+      "kind": "mods",
+      "asset": "SpeedoMenyoo.zip",
+      "copy": [
+        {
+          "src": "speedo_menyoo.dll",
+          "dest": "mods",
+          "to": "menyooStuff/plugins/speedo_menyoo.dll"
+        },
+        {
+          "src": "skins/**",
+          "dest": "mods",
+          "to": "menyooStuff/plugins/skins"
+        }
+      ],
+      "note": "Menyoo addon. Add a Menyoo menu to the port first."
+    },
+    "allgarages99": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "copy": [
+        {
+          "src": "AllGarages99.asi",
+          "dest": "plugins"
+        }
+      ],
+      "note": "VISE plugin."
+    },
+    "skyline": {
+      "kind": "mods",
+      "families": [
+        "pengvin"
+      ],
+      "assets": {
+        "pengvin": "Skyline-PengVIn.zip"
+      },
+      "note": "Made for PengVIn. Turn it on in PengVIn's Mods page."
+    },
+    "zero-point-energy-field-manipulator": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "asset": "ZPEFM-*-mod.zip",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "jacked-music-player-app": {
+      "kind": "manual",
+      "note": "It needs phone-kit first. Its page has the steps."
+    },
+    "gtavimap-native": {
+      "kind": "external",
+      "note": "A map program of its own. It adds its small VISE script by itself."
+    },
+    "leonidafpv-fpv-drone-flight": {
+      "kind": "mods",
+      "copy": [
+        {
+          "src": "Larp/mods/**",
+          "dest": "mods"
+        }
+      ],
+      "note": "Native mod for the port's mods folder."
+    },
+    "ultimate-unlocker": {
+      "kind": "external",
+      "note": "A separate program that patches the port's own files."
+    },
+    "vice-living": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "asset": "ViceLiving.zip",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "vicepeds": {
+      "kind": "mods",
+      "asset": "VicePeds-Mod-*.zip",
+      "note": "The importer on its page adds your own characters."
+    },
+    "larp-coop": {
+      "kind": "manual",
+      "note": "Two-player mode with a launcher of its own. Its page has the steps."
+    },
+    "xel-framework": {
+      "kind": "external",
+      "note": "A framework for multiplayer servers, not a mod."
+    },
+    "pet-menu": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "asset": "PetMenu.asi",
+      "extraAssets": [
+        {
+          "asset": "PetMenu.ini",
+          "dest": "mods"
+        }
+      ],
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "radio-volume-control": {
+      "kind": "mods",
+      "families": [
+        "larp"
+      ],
+      "copy": [
+        {
+          "src": "winmm.dll",
+          "dest": "loader"
+        },
+        {
+          "src": "radio_style.ini",
+          "dest": "loader"
+        },
+        {
+          "src": "*.ttf",
+          "dest": "loader"
+        }
+      ],
+      "note": "Goes beside larp.exe."
+    },
+    "vi-dualsense-audio": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "copy": [
+        {
+          "src": "mods/**",
+          "dest": "mods"
+        },
+        {
+          "src": "plugins/**",
+          "dest": "plugins"
+        }
+      ],
+      "note": "Connect the DualSense by cable for its sound."
+    },
+    "mktrainervi": {
+      "kind": "mods",
+      "asset": "mktrainervi.dll",
+      "note": "Native mod for the port's mods folder."
+    },
+    "radio-wheel": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "asset": "RadioWheel-v*.?.zip|RadioWheel-v*.??.zip",
+      "note": "ViceHook mod. ViceHook is added with it."
+    },
+    "holo-player-skin": {
+      "kind": "manual",
+      "note": "It needs a character model from another site and works on Vodka RDNA only."
+    },
+    "riptide": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "assets": {
+        "larp": "Riptide-*-larp.zip",
+        "dilih": "Riptide-*-larp.zip",
+        "vodka": "Riptide-*-vodka.zip",
+        "whiskey": "Riptide-*-vodka.zip",
+        "darner": "Riptide-*-darner.zip"
+      },
+      "note": "ViceHook mod. ViceHook is added with it.",
+      "families": [
+        "larp",
+        "dilih",
+        "vodka",
+        "whiskey",
+        "darner"
+      ]
+    },
+    "radio-subs-radio-podcast-subtitles": {
+      "kind": "mods",
+      "requires": "vicehook",
+      "note": "Subtitles for the radio, in Spanish."
+    },
+    "mimi-s-police-overhaul": {
+      "kind": "vise",
+      "requires": "vise",
+      "families": [
+        "larp",
+        "dilih",
+        "shadder",
+        "vodka",
+        "whiskey",
+        "minixs",
+        "victory",
+        "darner"
+      ],
+      "asset": "Mimi-Police-Settings-*-Update.zip",
+      "note": "VISE mod. The VISE mod loader is added with it."
+    },
+    "leonida-exchange": {
+      "kind": "manual",
+      "note": "Its Leonida-Setup.cmd picks the right files for your port."
     }
   }
 }

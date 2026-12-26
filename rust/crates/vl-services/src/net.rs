@@ -69,7 +69,8 @@ fn github_rate_limit_detail(
         .and_then(|value| value.parse::<i64>().ok());
     let limited = code == 429
         || exhausted
-        || (github && code == 403)
+        // A 403 without an exhausted counter is a permissions/DMCA error, not a rate limit.
+        || (github && code == 403 && remaining.is_none() && reset_epoch.is_some())
         || (github && code == 401 && (reset_epoch.is_some() || retry_seconds.is_some()));
     if !limited {
         return None;
@@ -123,21 +124,49 @@ fn status_error(url: &str, code: u16, response: &ureq::Response) -> String {
     format!("{url}: HTTP {code}")
 }
 
+fn known_proxy() -> &'static Mutex<Option<String>> {
+    static PROXY: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    PROXY.get_or_init(|| Mutex::new(None))
+}
+
+/// Remembers the chosen proxy for downloads and install tools that have no settings at hand.
+pub fn remember_proxy(settings: &Settings) {
+    if let Ok(mut slot) = known_proxy().lock() {
+        *slot = proxy_address(settings);
+    }
+}
+
+fn proxy_address(settings: &Settings) -> Option<String> {
+    settings
+        .boolean("proxyEnabled", false)
+        .then(|| settings.string("proxyUrl"))
+        .flatten()
+        .map(str::trim)
+        .filter(|url| !url.is_empty())
+        .map(str::to_owned)
+}
+
+/// The proxy variables git, cargo and setup scripts read, or nothing when the proxy is off.
+pub(crate) fn proxy_env() -> Vec<(&'static str, String)> {
+    let Some(address) = known_proxy().lock().ok().and_then(|slot| slot.clone()) else {
+        return Vec::new();
+    };
+    let address = if address.contains("://") {
+        address
+    } else {
+        format!("http://{address}")
+    };
+    ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"]
+        .map(|key| (key, address.clone()))
+        .to_vec()
+}
+
 pub fn agent(settings: Option<&Settings>) -> ureq::Agent {
     // Settings → proxy: http://[user:pass@]host:port.
-    let enabled = settings.is_some_and(|s| {
-        s.boolean("proxyEnabled", false)
-            || !s.string("proxyUrl").map(str::trim).unwrap_or("").is_empty()
-    });
-    let proxy_url = if enabled {
-        settings
-            .and_then(|s| s.string("proxyUrl"))
-            .map(str::trim)
-            .filter(|url| !url.is_empty())
-            .map(str::to_owned)
-    } else {
-        None
-    };
+    if let Some(settings) = settings {
+        remember_proxy(settings);
+    }
+    let proxy_url = known_proxy().lock().ok().and_then(|slot| slot.clone());
     let key = proxy_url.clone().unwrap_or_default();
     let cache = AGENTS.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(guard) = cache.lock()
@@ -394,6 +423,20 @@ pub fn download_to(
     settings: Option<&Settings>,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<(), String> {
+    download_to_with_cancel(url, dest, settings, progress, &|| false)
+}
+
+/// Like [`download_to`], checking `cancelled` between chunks and cleaning up the partial file.
+pub fn download_to_with_cancel(
+    url: &str,
+    dest: &Path,
+    settings: Option<&Settings>,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    if cancelled() {
+        return Err("cancelled".to_owned());
+    }
     if let Some(error) = github_limit_gate(url) {
         return Err(error);
     }
@@ -419,32 +462,49 @@ pub fn download_to(
     let mut buffer = vec![0u8; 64 * 1024];
     let mut done = 0u64;
     loop {
-        let read = reader
+        if cancelled() {
+            drop(file);
+            let _ = fs::remove_file(&tmp);
+            return Err("cancelled".to_owned());
+        }
+        let step = reader
             .read(&mut buffer)
-            .map_err(|error| format!("{url}: {error}"))?;
+            .map_err(|error| format!("{url}: {error}"))
+            .and_then(|read| {
+                file.write_all(&buffer[..read])
+                    .map(|()| read)
+                    .map_err(|error| format!("{}: {error}", tmp.display()))
+            });
+        let read = match step {
+            Ok(read) => read,
+            Err(error) => {
+                // A full disk must get its space back.
+                drop(file);
+                let _ = fs::remove_file(&tmp);
+                return Err(error);
+            }
+        };
         if read == 0 {
             break;
         }
-        file.write_all(&buffer[..read])
-            .map_err(|error| format!("{}: {error}", tmp.display()))?;
         done += read as u64;
         progress(done, total);
     }
     file.sync_all().ok();
     drop(file);
-    if dest.exists() {
-        let _ = fs::remove_file(dest);
-    }
-    fs::rename(&tmp, dest).map_err(|error| format!("{}: {error}", dest.display()))?;
     if let Some(total) = total
         && total > 0
         && done != total
     {
+        let _ = fs::remove_file(&tmp);
         return Err(format!(
             "{url}: download ended early ({done} of {total} bytes)"
         ));
     }
-    Ok(())
+    fs::rename(&tmp, dest).map_err(|error| {
+        let _ = fs::remove_file(&tmp);
+        format!("{}: {error}", dest.display())
+    })
 }
 
 /// `bytes 100-199/1000` -> `Some(1000)`; `bytes 100-199/*` -> `None`.
@@ -458,7 +518,7 @@ fn content_range_total(header: &str) -> Option<u64> {
     }
 }
 
-fn part_path(dest: &Path) -> PathBuf {
+pub(crate) fn part_path(dest: &Path) -> PathBuf {
     side_path(dest, ".part")
 }
 
@@ -586,6 +646,10 @@ mod tests {
         assert!(msg.contains("Wait a few minutes"));
 
         assert!(github_rate_limit_message(url, 404, None, None, None).is_none());
+        assert!(
+            github_rate_limit_message(url, 403, Some("12"), None, None).is_none(),
+            "a normal 403 with quota left is not a rate limit"
+        );
         assert!(
             github_rate_limit_message("https://example.test/x", 403, Some("0"), None, None)
                 .is_some()

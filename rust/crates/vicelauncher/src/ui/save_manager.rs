@@ -1,9 +1,10 @@
 //! Save Manager screen (the WPF `SaveManagerWindow` view).
+use super::pad::PadFocusExt;
 
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, FontWeight, Role, SharedString, Stateful, div, px, rgb};
 
-pub use vl_services::save_manager::{SaveManagerView, SaveSlotRow};
+pub use vl_services::save_manager::{SaveManagerView, SaveSlotRow, SaveSyncPortRow};
 
 use super::app::LauncherApp;
 use super::palette::Palette;
@@ -25,11 +26,11 @@ fn small_button(
         .items_center()
         .justify_center()
         .min_h(px(27.0))
-        .px(px(9.0))
+        .px(px(8.0))
         .py(px(4.0))
-        .ml(px(5.0))
-        .rounded(px(8.0))
-        .text_size(px(11.5))
+        .ml(px(4.0))
+        .rounded(px(10.0))
+        .text_size(px(11.0))
         .font_weight(FontWeight::SEMIBOLD)
         .active(|style| style.opacity(0.72))
         .child(label);
@@ -39,12 +40,12 @@ fn small_button(
             .border_1()
             .border_color(rgb(p.line))
             .text_color(rgb(p.text))
-            .hover(|style| style.border_color(rgb(p.accent)).opacity(0.86)),
+            .hover(|style| style.border_color(rgb(p.muted)).opacity(0.86)),
         1 => button
             .border_1()
             .border_color(gpui::rgba(0x00000000))
             .text_color(rgb(p.muted))
-            .hover(|style| style.border_color(rgb(p.accent)).opacity(0.86)),
+            .hover(|style| style.border_color(rgb(p.muted)).opacity(0.86)),
         _ => button
             .border_1()
             .border_color(rgb(p.danger))
@@ -111,11 +112,11 @@ fn row_shell(
         .bg(rgb(p.panel))
         .border_1()
         .border_color(rgb(p.line))
-        .px(px(14.0))
-        .py(px(11.0))
+        .px(px(16.0))
+        .py(px(12.0))
         .pr(px(12.0))
-        .mb(px(7.0))
-        .hover(|style| style.border_color(rgb(p.accent)))
+        .mb(px(8.0))
+        .hover(|style| style.border_color(rgb(p.muted)))
         .child(
             div()
                 .flex_1()
@@ -126,8 +127,8 @@ fn row_shell(
                 .when(!detail.is_empty(), |this| {
                     this.child(
                         div()
-                            .mt(px(3.0))
-                            .text_size(px(11.5))
+                            .mt(px(4.0))
+                            .text_size(px(11.0))
                             .text_color(rgb(p.muted))
                             .child(detail),
                     )
@@ -137,16 +138,109 @@ fn row_shell(
         .into_any_element()
 }
 
-fn title_with_badge(name: String, badge_text: Option<String>, p: &Palette) -> Div {
+fn story_chip(progress: &str, p: &Palette) -> Div {
+    widgets::status_chip(format!("STORY {progress}"), widgets::Tone::Info, p).mr(px(8.0))
+}
+
+fn section_note(text: &'static str, p: &Palette) -> Div {
+    div()
+        .mb(px(8.0))
+        .text_size(px(11.0))
+        .line_height(px(16.0))
+        .text_color(rgb(p.muted))
+        .child(text)
+}
+
+fn sync_card(
+    data: &vl_services::save_manager::SaveManagerData,
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> gpui::Stateful<Div> {
+    let enabled = data.sync_enabled;
+    div()
+        .id("save-sync-toggle")
+        .role(Role::Button)
+        .aria_label("Sync saves across all ports")
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+        .px(px(16.0))
+        .py(px(12.0))
+        .mb(px(8.0))
+        .rounded(px(10.0))
+        .bg(rgb(p.panel))
+        .border_1()
+        .border_color(if enabled {
+            widgets::with_alpha(p.success, 0x88)
+        } else {
+            rgb(p.line)
+        })
+        .hover(|style| style.opacity(0.92))
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_save_sync(cx)))
+        .pad_focus()
+        .child(widgets::switch("save-sync-switch", enabled, p))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(if enabled { p.success } else { p.text }))
+                        .child(if enabled {
+                            "Save sync is ON"
+                        } else {
+                            "Sync saves across all ports"
+                        }),
+                )
+                .child(
+                    div()
+                        .mt(px(4.0))
+                        .text_size(px(11.0))
+                        .text_color(rgb(p.muted))
+                        .child(if enabled {
+                            "Each port uses the save chosen for it. Overridden saves are backed up first."
+                        } else {
+                            "Use one kept save in every port."
+                        }),
+                )
+                .child(
+                    div()
+                        .mt(px(4.0))
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(p.warn))
+                        .child(if enabled {
+                            "Warning: Save sync is on. Each port's save is overwritten by its chosen save. Backups are kept first."
+                        } else {
+                            "Warning: turning this on overwrites each port's save with the chosen save. Backups are kept first."
+                        }),
+                ),
+        )
+}
+
+fn title_with_badge(
+    name: String,
+    badge_text: Option<String>,
+    progress: Option<&str>,
+    p: &Palette,
+) -> Div {
     let mut row = div().flex().items_center();
     if let Some(text) = badge_text {
         row = row.child(badge(text, p));
+    }
+    if let Some(progress) = progress {
+        row = row.child(story_chip(progress, p));
     }
     row.child(
         div()
             .min_w(px(0.0))
             .truncate()
-            .text_size(px(12.5))
+            .text_size(px(13.0))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(p.text))
             .child(name),
@@ -176,8 +270,12 @@ fn slot_list_row(
         .on_click(cx.listener({
             let port_id = port_id.clone();
             let slot = slot.clone();
-            move |this, _, _, cx| this.apply_save_slot(&port_id, &slot, false, cx)
+            let created = row.created.clone();
+            move |this, _, _, cx| {
+                this.confirm_restore_save(&port_id, &slot, false, &created, cx);
+            }
         }))
+        .pad_focus()
         .into_any_element();
     let export = small_button(format!("save-{section}-{index}-export"), "Export…", 1, p)
         .on_click(cx.listener({
@@ -185,6 +283,7 @@ fn slot_list_row(
             let slot = slot.clone();
             move |this, _, _, cx| this.export_save_slot(&port_id, &slot, false, cx)
         }))
+        .pad_focus()
         .into_any_element();
     let rename = small_button(format!("save-{section}-{index}-rename"), "Rename…", 1, p)
         .on_click(cx.listener({
@@ -210,6 +309,7 @@ fn slot_list_row(
                 );
             }
         }))
+        .pad_focus()
         .into_any_element();
     let delete = small_button(format!("save-{section}-{index}-delete"), "Delete", 2, p)
         .on_click(cx.listener({
@@ -232,14 +332,9 @@ fn slot_list_row(
                     cx,
                 );
             }
-        }))
+        })).pad_focus()
         .into_any_element();
-    let title = div()
-        .text_size(px(13.0))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(p.text))
-        .truncate()
-        .child(row.name.clone());
+    let title = title_with_badge(row.name.clone(), None, row.progress.as_deref(), p);
     row_shell(
         format!("save-{section}-row-{index}"),
         title,
@@ -263,7 +358,12 @@ fn add_row(
         .as_ref()
         .map(|view| view.data.port_id.clone())
         .unwrap_or_default();
-    let title = title_with_badge(row.name.clone(), port_badge, p);
+    let progress = if section == "premades" {
+        None
+    } else {
+        row.progress.as_deref()
+    };
+    let title = title_with_badge(row.name.clone(), port_badge, progress, p);
     let add = small_button(
         format!("save-{section}-{index}-add"),
         "Add to my saves",
@@ -287,6 +387,7 @@ fn add_row(
             }
         }
     }))
+    .pad_focus()
     .into_any_element();
     row_shell(
         format!("save-{section}-row-{index}"),
@@ -320,8 +421,12 @@ fn auto_row(
         .on_click(cx.listener({
             let port_id = port_id.clone();
             let slot = slot.clone();
-            move |this, _, _, cx| this.apply_save_slot(&port_id, &slot, true, cx)
+            let created = row.created.clone();
+            move |this, _, _, cx| {
+                this.confirm_restore_save(&port_id, &slot, true, &created, cx);
+            }
         }))
+        .pad_focus()
         .into_any_element();
     let export = small_button(format!("save-{section}-{index}-export"), "Export…", 1, p)
         .on_click(cx.listener({
@@ -329,6 +434,7 @@ fn auto_row(
             let slot = slot.clone();
             move |this, _, _, cx| this.export_save_slot(&port_id, &slot, true, cx)
         }))
+        .pad_focus()
         .into_any_element();
     let delete = small_button(format!("save-{section}-{index}-delete"), "Delete", 2, p)
         .on_click(cx.listener({
@@ -352,12 +458,56 @@ fn auto_row(
                 );
             }
         }))
+        .pad_focus()
         .into_any_element();
     row_shell(
         format!("save-{section}-row-{index}"),
-        title_with_badge(row.name.clone(), Some("AUTO".to_owned()), p),
+        title_with_badge(
+            row.name.clone(),
+            Some("AUTO".to_owned()),
+            row.progress.as_deref(),
+            p,
+        ),
         row.detail.clone(),
         vec![restore, export, delete],
+        p,
+    )
+}
+
+fn sync_port_row(
+    index: usize,
+    row: &SaveSyncPortRow,
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> AnyElement {
+    let port_id = row.port_id.clone();
+    let choose_label = if row.key.is_empty() {
+        "Choose save…"
+    } else {
+        "Change save…"
+    };
+    let choose = small_button(format!("save-sync-{index}-choose"), choose_label, 0, p)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.open_sync_save_dialog(&port_id, window, cx);
+        }))
+        .pad_focus()
+        .into_any_element();
+    let mut title = div().flex().items_center().gap(px(8.0)).child(
+        div()
+            .truncate()
+            .text_size(px(13.0))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(p.text))
+            .child(row.port_name.clone()),
+    );
+    if row.missing {
+        title = title.child(widgets::status_chip("MISSING", widgets::Tone::Warning, p));
+    }
+    row_shell(
+        format!("save-sync-row-{index}"),
+        title,
+        format!("Uses: {}", row.label),
+        vec![choose],
         p,
     )
 }
@@ -386,94 +536,191 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .map(|message| if message.ok { p.muted } else { p.danger })
         .unwrap_or(p.muted);
 
-    let header = div()
+    let mut header = div()
         .flex()
         .flex_col()
         .bg(rgb(p.play_card))
         .border_b_1()
         .border_color(rgb(p.line))
-        .px(px(26.0))
-        .pt(px(20.0))
+        .px(px(24.0))
+        .pt(px(16.0))
         .pb(px(16.0))
-        .child(widgets::eyebrow("SAVE MANAGER", p))
         .child(
             div()
-                .mt(px(4.0))
-                .text_size(px(26.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(p.text))
-                .child(data.port_name.clone()),
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .child(super::port_screen::back_button("save-back", app, p, cx))
+                .when(data.sync_enabled, |this| {
+                    this.child(widgets::status_chip(
+                        "SAVE SYNC ON",
+                        widgets::Tone::Success,
+                        p,
+                    ))
+                }),
         )
         .child(
             div()
                 .mt(px(12.0))
                 .flex()
                 .items_center()
-                .justify_between()
-                .gap(px(12.0))
+                .gap(px(8.0))
+                .child(widgets::eyebrow("SAVE MANAGER", p)),
+        )
+        .child(
+            div()
+                .mt(px(4.0))
+                .text_size(px(24.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(p.text))
+                .child(data.port_name.clone()),
+        );
+    if let Some(story) = &data.best_progress {
+        let value = story.value.clamp(0.0, 1.0) as f32;
+        let mut best_meta = story.source.clone();
+        if !story.title.is_empty() {
+            if !best_meta.is_empty() {
+                best_meta.push_str(" · ");
+            }
+            best_meta.push_str(&story.title);
+        }
+        header = header.child(
+            div()
+                .mt(px(12.0))
+                .flex()
+                .flex_col()
                 .child(
                     div()
-                        .max_w(px(640.0))
-                        .min_w(px(0.0))
-                        .px(px(9.0))
-                        .py(px(4.0))
-                        .rounded(px(7.0))
-                        .bg(rgb(p.panel2))
-                        .border_1()
-                        .border_color(rgb(p.line))
-                        .font_family(super::fonts::mono())
-                        .text_size(px(11.0))
-                        .text_color(rgb(p.muted))
-                        .truncate()
-                        .child(data.folder_text.clone()),
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(12.0))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(widgets::eyebrow("BEST SAVE", p))
+                                .when(!best_meta.is_empty(), |this| {
+                                    this.child(
+                                        div()
+                                            .min_w(px(0.0))
+                                            .truncate()
+                                            .text_size(px(13.0))
+                                            .text_color(rgb(p.muted))
+                                            .child(best_meta),
+                                    )
+                                }),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_size(px(24.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgb(p.success))
+                                .child(story.label.clone()),
+                        ),
                 )
                 .child(
                     div()
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .when(data.has_chosen, |this| {
-                            this.child(
-                                widgets::ghost_button_sized(
-                                    "save-use-recipe",
-                                    "Use recipe folder",
-                                    p,
-                                    11.0,
-                                    8.0,
-                                    3.0,
-                                )
-                                .mr(px(6.0))
-                                .on_click(cx.listener(
-                                    |this, _, _, cx| {
-                                        this.use_recipe_save_folder(cx);
-                                    },
-                                )),
-                            )
-                        })
+                        .mt(px(4.0))
+                        .w_full()
+                        .h(px(8.0))
+                        .rounded(px(99.0))
+                        .bg(rgb(p.panel2))
+                        .border_1()
+                        .border_color(rgb(p.line))
+                        .overflow_hidden()
                         .child(
-                            widgets::ghost_icon_button_sized(
-                                "save-change",
-                                "icons/folder.svg",
-                                "Change",
-                                p,
-                                11.5,
-                                10.0,
-                                6.0,
-                            )
-                            .on_click(cx.listener(
-                                |this, _, window, cx| {
-                                    this.change_save_folder_dialog(window, cx);
-                                },
-                            )),
+                            div()
+                                .h_full()
+                                .w(gpui::relative(value))
+                                .rounded(px(99.0))
+                                .bg(rgb(p.success)),
                         ),
                 ),
         );
+    }
+    header = header.child(
+        div()
+            .mt(px(12.0))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .flex()
+                    .flex_col()
+                    .child(widgets::eyebrow("SAVE FOLDER", p))
+                    .child(
+                        div()
+                            .mt(px(4.0))
+                            .max_w(px(640.0))
+                            .min_w(px(0.0))
+                            .px(px(8.0))
+                            .py(px(4.0))
+                            .rounded(px(6.0))
+                            .bg(rgb(p.panel2))
+                            .border_1()
+                            .border_color(rgb(p.line))
+                            .font_family(super::fonts::mono())
+                            .text_size(px(11.0))
+                            .text_color(rgb(p.muted))
+                            .truncate()
+                            .child(data.folder_text.clone()),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .when(data.has_chosen, |this| {
+                        this.child(
+                            widgets::ghost_button_sized(
+                                "save-use-recipe",
+                                "Use the port's own folder",
+                                p,
+                                11.0,
+                                8.0,
+                                3.0,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.use_recipe_save_folder(cx);
+                            }))
+                            .pad_focus(),
+                        )
+                    })
+                    .child(
+                        widgets::secondary_icon_button_sized(
+                            "save-change",
+                            "icons/folder.svg",
+                            "Change folder",
+                            p,
+                            11.5,
+                            10.0,
+                            5.0,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.change_save_folder_dialog(window, cx);
+                        }))
+                        .pad_focus(),
+                    ),
+            ),
+    );
 
     let actions = div()
         .flex()
         .items_center()
         .justify_between()
-        .px(px(26.0))
+        .px(px(24.0))
         .py(px(12.0))
         .border_b_1()
         .border_color(rgb(p.line))
@@ -506,7 +753,8 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     )
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.import_save_zip_dialog(window, cx);
-                    })),
+                    }))
+                    .pad_focus(),
                 )
                 .child(
                     widgets::secondary_icon_button_sized(
@@ -520,7 +768,8 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     )
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.import_save_folder_dialog(window, cx);
-                    })),
+                    }))
+                    .pad_focus(),
                 ),
         )
         .child(
@@ -549,7 +798,8 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                                 }
                             }
                         }
-                    })),
+                    }))
+                    .pad_focus(),
                 )
                 .child(
                     widgets::ghost_icon_button(
@@ -572,17 +822,18 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                                 }
                             }
                         }
-                    })),
+                    }))
+                    .pad_focus(),
                 ),
         );
 
     let mut library = div()
         .flex()
         .flex_col()
-        .pl(px(26.0))
-        .pr(px(44.0))
-        .pt(px(18.0))
-        .pb(px(22.0));
+        .pl(px(24.0))
+        .pr(px(24.0))
+        .pt(px(16.0))
+        .pb(px(24.0));
     library = library.child(section_head(
         "save-head-slots",
         "MY SAVES",
@@ -594,15 +845,95 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         true,
         p,
     ));
+    library = library.child(section_note(
+        "Kept copies of this port's saves. Restore one to load it into the game.",
+        p,
+    ));
     if data.slots.is_empty() {
-        library = library.child(widgets::empty_note(
-            "icons/save.svg",
-            "Nothing kept yet. \u{201c}Save current\u{201d} keeps this port's save folder as one.",
-            p,
-        ));
+        library = library.child(
+            widgets::empty_state(
+                "icons/save.svg",
+                "Keep a copy of your save before you try something risky.",
+                "",
+                p,
+            )
+            .child(
+                div().mt(px(16.0)).child(
+                    widgets::secondary_icon_button(
+                        "save-empty-keep",
+                        "icons/save.svg",
+                        "Save current",
+                        p,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.capture_save_dialog(window, cx);
+                    }))
+                    .pad_focus(),
+                ),
+            ),
+        );
     } else {
         for (index, row) in data.slots.iter().enumerate() {
             library = library.child(slot_list_row(app, "slots", index, row, p, cx));
+        }
+    }
+
+    library = library.child(section_head(
+        "save-head-sync",
+        "SAVE SYNC",
+        Some(if data.sync_enabled {
+            "ON".to_owned()
+        } else {
+            "OFF".to_owned()
+        }),
+        false,
+        p,
+    ));
+    library = library.child(sync_card(data, p, cx));
+    if data.sync_enabled {
+        let sync_ports_count = data.sync_ports.len();
+        let assigned_ports: Vec<String> = data
+            .sync_ports
+            .iter()
+            .filter(|row| !row.key.is_empty() && !row.missing)
+            .map(|row| row.port_id.clone())
+            .collect();
+        let sync_all = small_button("save-sync-all", "Sync all now", 0, p)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.sync_save_ports_action(assigned_ports.clone(), cx);
+            }))
+            .pad_focus();
+        library = library.child(
+            div()
+                .mb(px(8.0))
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .text_size(px(11.0))
+                        .line_height(px(16.0))
+                        .text_color(rgb(p.muted))
+                        .child(format!(
+                            "Choose the save each of the {sync_ports_count} port{} should use. Choosing one replaces that port's save and backs up its old saves first.",
+                            if sync_ports_count == 1 { "" } else { "s" }
+                        )),
+                )
+                .child(sync_all),
+        );
+        if data.sync_choices.is_empty() {
+            library = library.child(widgets::empty_note(
+                "icons/save.svg",
+                "No kept saves yet. Save a port's current save, then choose it here.",
+                p,
+            ));
+        } else {
+            for (index, row) in data.sync_ports.iter().enumerate() {
+                library = library.child(sync_port_row(index, row, p, cx));
+            }
         }
     }
 
@@ -683,26 +1014,25 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .flex()
         .items_center()
         .justify_between()
-        .px(px(26.0))
-        .py(px(9.0))
+        .px(px(24.0))
+        .py(px(8.0))
         .border_t_1()
         .border_color(rgb(p.line))
         .child(
             div()
                 .flex_1()
                 .min_w(px(0.0))
-                .text_size(px(11.5))
+                .text_size(px(11.0))
                 .text_color(rgb(status_color))
                 .truncate()
                 .child(status_text),
         )
         .child(
-            widgets::ghost_button_sized("save-close", "Close", p, 13.0, 12.0, 5.0).on_click(
-                cx.listener(|this, _, _, cx| {
-                    this.save_manager = None;
-                    cx.notify();
-                }),
-            ),
+            widgets::secondary_button_sized("save-close", "Done", p, 13.0, 20.0, 7.0)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.leave_port_screen(cx);
+                }))
+                .pad_focus(),
         );
 
     div()
@@ -714,15 +1044,16 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .font_family(super::fonts::ui())
         .line_height(gpui::relative(1.333))
         .text_size(px(13.0))
-        .child(header)
-        .child(actions)
         .child(
             div()
                 .id("save-manager-scroll")
                 .flex_1()
                 .min_h(px(0.0))
                 .overflow_y_scroll()
-                .child(library),
+                // All of it scrolls, so a low screen still shows the saves.
+                .child(widgets::rise(header, "saves-in-head", 0))
+                .child(widgets::rise(actions, "saves-in-actions", 2))
+                .child(widgets::rise(library, "saves-in-library", 4)),
         )
         .child(footer)
         .into_any_element()

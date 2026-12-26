@@ -33,15 +33,25 @@ pub fn save_dir(
             .map(str::trim)
             .filter(|custom| !custom.is_empty())
     {
-        return absolute_path(&store::expand_env(custom));
+        return absolute_path(&store::expand_save_env(
+            &store::port_dir(local_root, settings, id),
+            custom,
+        ));
     }
 
     let relative = recipe_for(catalog, id)
         .map(|recipe| recipe.saves.trim())
         .filter(|saves| !saves.is_empty())
         .unwrap_or("game/Saves");
-    if relative.contains('%') {
-        return absolute_path(&store::expand_env(relative));
+    if relative.contains('%')
+        || relative.contains('$')
+        || relative.starts_with('~')
+        || Path::new(relative).is_absolute()
+    {
+        return absolute_path(&store::expand_save_env(
+            &store::port_dir(local_root, settings, id),
+            relative,
+        ));
     }
 
     let port = normalize_absolute(&absolute_or_current(&store::port_dir(
@@ -53,6 +63,62 @@ pub fn save_dir(
     } else {
         port.join("game").join("Saves")
     }
+}
+
+/// Names of the other installed ports that keep their saves in the same folder.
+pub fn save_folder_owners(
+    local_root: &Path,
+    settings: &Settings,
+    catalog: &Catalog,
+    port_id: &str,
+) -> Vec<String> {
+    let dir = save_dir(local_root, settings, catalog, port_id);
+    installed_sharing(local_root, settings, catalog, port_id, &dir)
+        .into_iter()
+        .map(|id| port_name(catalog, &id))
+        .collect()
+}
+
+fn installed_sharing(
+    local_root: &Path,
+    settings: &Settings,
+    catalog: &Catalog,
+    port_id: &str,
+    dir: &Path,
+) -> Vec<String> {
+    let mut ids: Vec<&str> = catalog
+        .runners
+        .iter()
+        .map(|runner| runner.id.as_str())
+        .chain(catalog.recipes.iter().map(|recipe| recipe.id.as_str()))
+        .collect();
+    ids.sort_unstable();
+    ids.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    ids.into_iter()
+        .filter(|id| !id.eq_ignore_ascii_case(port_id.trim()))
+        .filter(|id| store::port_dir(local_root, settings, id).is_dir())
+        .filter(|id| same_path(&save_dir(local_root, settings, catalog, id), dir))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The running port, if any, that would write over saves replaced in `dir`.
+fn running_owner(
+    local_root: &Path,
+    settings: &Settings,
+    catalog: &Catalog,
+    port_id: &str,
+    dir: &Path,
+) -> Option<String> {
+    if !crate::install::any_running() {
+        return None;
+    }
+    std::iter::once(port_id.trim().to_owned())
+        .chain(installed_sharing(
+            local_root, settings, catalog, port_id, dir,
+        ))
+        .find(|id| crate::install::is_running(id))
+        .map(|id| port_name(catalog, &id))
 }
 
 pub fn capture(
@@ -175,6 +241,7 @@ pub fn rename_slot(
     note: &str,
 ) -> Result<String, String> {
     let root = library_root(local_root, port_id);
+    let _guard = library_lock();
     let mut entries = load_entries(&root.join("slots.json"), "slots");
     let Some(index) = find_index(&entries, slot) else {
         // Mirrors SaveManager.Rename, which returns without changing anything.
@@ -201,6 +268,7 @@ pub fn delete_slot(
     slot: &str,
 ) -> Result<String, String> {
     let root = library_root(local_root, port_id);
+    let _guard = library_lock();
     let mut entries = load_entries(&root.join("slots.json"), "slots");
     let (name, archive) = match find_index(&entries, slot) {
         Some(index) => {
@@ -261,10 +329,23 @@ pub fn add_premade(
             break;
         }
     }
-    let source = source.ok_or_else(|| format!("Could not find the pre-made save “{trimmed}”."))?;
     let root = library_root(local_root, id);
-    let slot_name = import_into(&root, &source, trimmed, "Pre-made save.")?;
-    let _ = settings;
+    let slot_name = match source {
+        Some(source) => import_into(&root, &source, trimmed, "Pre-made save.")?,
+        None => {
+            let online = crate::save_manager::online_premades()
+                .into_iter()
+                .find(|save| save.name.eq_ignore_ascii_case(trimmed))
+                .ok_or_else(|| format!("Could not find the pre-made save “{trimmed}”."))?;
+            let file = root.join("premade-download.zip");
+            let added =
+                crate::net::download_to(&online.url(), &file, Some(settings), &mut |_, _| {})
+                    .and_then(|()| crate::updater::verify_sha256_file(&file, &online.sha256))
+                    .and_then(|()| import_into(&root, &file, trimmed, "Pre-made save."));
+            let _ = fs::remove_file(&file);
+            added?
+        }
+    };
     let _ = catalog;
     Ok(format!(
         "Added “{slot_name}” to your saves. Press Restore on it to use it."
@@ -358,6 +439,7 @@ pub fn delete_auto(
     archive: &str,
 ) -> Result<String, String> {
     let auto_dir = auto_dir(local_root, port_id.trim());
+    let _guard = library_lock();
     let mut entries = load_entries(&auto_dir.join("backups.json"), "backups");
     let archive = match find_index(&entries, archive) {
         Some(index) => {
@@ -381,19 +463,26 @@ pub fn set_save_folder(
     folder: Option<&str>,
 ) -> Result<Settings, String> {
     let id = port_id.trim();
-    let mut settings = store::load_settings(local_root);
-    let mut overrides: Map<String, Value> = settings
-        .raw("saveOverrides")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    overrides.retain(|key, _| !key.eq_ignore_ascii_case(id));
+    let settings = store::load_settings(local_root);
     if let Some(folder) = folder.map(str::trim).filter(|folder| !folder.is_empty()) {
-        overrides.insert(id.to_owned(), Value::String(folder.to_owned()));
+        let candidate = PathBuf::from(store::expand_env(folder));
+        if let Some(reason) = unsafe_save_folder(local_root, &settings, id, &candidate) {
+            return Err(reason);
+        }
     }
-    settings.set("saveOverrides", Value::Object(overrides));
-    store::save_settings(local_root, &settings).map_err(|error| error.to_string())?;
-    Ok(settings)
+    store::update_settings(local_root, |settings| {
+        let mut overrides: Map<String, Value> = settings
+            .raw("saveOverrides")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        overrides.retain(|key, _| !key.eq_ignore_ascii_case(id));
+        if let Some(folder) = folder.map(str::trim).filter(|folder| !folder.is_empty()) {
+            overrides.insert(id.to_owned(), Value::String(folder.to_owned()));
+        }
+        settings.set("saveOverrides", Value::Object(overrides));
+    })
+    .map_err(|error| error.to_string())
 }
 
 pub fn auto_backup(
@@ -413,14 +502,7 @@ pub fn auto_backup(
     let dir = auto_dir(local_root, id);
     fs::create_dir_all(&dir)
         .map_err(|error| format!("Could not create {}: {error}", dir.display()))?;
-    let secs = now_secs();
-    let stamp = stamp_text(secs);
-    let mut archive = format!("{stamp}.zip");
-    let mut n = 2;
-    while dir.join(&archive).exists() {
-        archive = format!("{stamp}-{n}.zip");
-        n += 1;
-    }
+    let archive = reserve_archive(&dir, now_secs())?;
     let target = dir.join(&archive);
     zip_dir(&folder, &target)?;
     let bytes = file_len(&target);
@@ -433,6 +515,7 @@ pub fn auto_backup(
         "reason": reason,
     });
 
+    let _guard = library_lock();
     let backups_path = dir.join("backups.json");
     let mut library = load_entries(&backups_path, "backups");
     library.push(backup);
@@ -440,7 +523,14 @@ pub fn auto_backup(
 
     let keep = keep.max(1);
     let mut order: Vec<usize> = (0..library.len()).collect();
-    order.sort_by(|&a, &b| text(&library[b], "created").cmp(&text(&library[a], "created")));
+    // The backup just made always stays: it is what the caller is about to rely on.
+    order.sort_by_key(|&index| {
+        std::cmp::Reverse((
+            index + 1 == library.len(),
+            store::parse_iso_unix(&text(&library[index], "created")),
+            index,
+        ))
+    });
     if order.len() > keep {
         let prune: HashSet<usize> = order[keep..].iter().copied().collect();
         let mut kept = Vec::with_capacity(keep);
@@ -474,9 +564,12 @@ pub fn export_saves_zip(
     let target_dir = store::save_exports_dir(local_root, settings);
     fs::create_dir_all(&target_dir)
         .map_err(|error| format!("Could not create {}: {error}", target_dir.display()))?;
-    let target = target_dir.join(format!("{id}-{}.zip", timestamp_millis()));
-    if target.exists() {
-        let _ = fs::remove_file(&target);
+    let stamp = timestamp_millis();
+    let mut target = target_dir.join(format!("{id}-{stamp}.zip"));
+    let mut suffix = 1;
+    while target.exists() {
+        target = target_dir.join(format!("{id}-{stamp}-{suffix}.zip"));
+        suffix += 1;
     }
     zip_dir(&dir, &target)?;
     Ok(target.to_string_lossy().into_owned())
@@ -493,8 +586,16 @@ pub fn import_saves(
 ) -> Result<String, String> {
     let id = port_id.trim();
     let dir = save_dir(local_root, settings, catalog, id);
+    if let Some(reason) = unsafe_save_folder(local_root, settings, id, &dir) {
+        return Err(reason);
+    }
     if same_path(source, &dir) {
         return Err("That is the save folder itself.".to_owned());
+    }
+    if let Some(name) = running_owner(local_root, settings, catalog, id, &dir) {
+        return Err(format!(
+            "{name} is running and uses this save folder. Close it first."
+        ));
     }
     if !source.is_dir() && !source.is_file() {
         return Err("That file or folder does not exist.".to_owned());
@@ -506,40 +607,13 @@ pub fn import_saves(
         String::new()
     };
 
-    fs::create_dir_all(&dir)
-        .map_err(|error| format!("Could not create {}: {error}", dir.display()))?;
-    // An import replaces the slot, it does not merge into it.
-    clear_dir(&dir);
-
-    if source.is_dir() {
-        copy_tree(source, &dir)?;
-    } else {
-        let temp = temp_path("saves");
-        let result: Result<(), String> = (|| {
-            fs::create_dir_all(&temp)
-                .map_err(|error| format!("Could not create {}: {error}", temp.display()))?;
-            extract_zip(source, &temp)?;
-            let mut top: Vec<PathBuf> = fs::read_dir(&temp)
-                .map_err(|error| format!("Could not read {}: {error}", temp.display()))?
-                .filter_map(Result::ok)
-                .map(|entry| entry.path())
-                .collect();
-            top.sort();
-            let dest_is_saves = file_name_str(&dir).eq_ignore_ascii_case("saves");
-            let from = if dest_is_saves
-                && top.len() == 1
-                && top[0].is_dir()
-                && file_name_str(&top[0]).eq_ignore_ascii_case("saves")
-            {
-                top[0].clone()
-            } else {
-                temp.clone()
-            };
-            copy_tree(&from, &dir)
-        })();
-        let _ = fs::remove_dir_all(&temp);
-        result?;
-    }
+    replace_save_dir_from_source(&dir, source).map_err(|error| {
+        if backup.is_empty() {
+            error
+        } else {
+            format!("{error}\n\nA copy of the saves you had is at {backup}.")
+        }
+    })?;
 
     let message = format!(
         "Saves imported into {}{}",
@@ -554,7 +628,352 @@ pub fn import_saves(
     Ok(backup)
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SaveSyncAssignment {
+    pub port_id: String,
+    pub archive: String,
+}
+
+pub fn save_sync_enabled(settings: &Settings) -> bool {
+    settings
+        .raw("saveSync")
+        .and_then(|value| value.get("enabled"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
+pub fn save_sync_assignment(settings: &Settings, port_id: &str) -> Option<SaveSyncAssignment> {
+    let entry = save_sync_assignments(settings)
+        .into_iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(port_id.trim()))
+        .map(|(_, value)| value)?;
+    let port_id = text(&entry, "port");
+    let archive = text(&entry, "archive");
+    (!port_id.is_empty() && !archive.is_empty()).then_some(SaveSyncAssignment { port_id, archive })
+}
+
+pub fn set_save_sync_enabled(local_root: &Path, enabled: bool) -> Result<Settings, String> {
+    write_save_sync(local_root, |on, _| *on = enabled)
+}
+
+pub fn set_save_sync_assignment(
+    local_root: &Path,
+    port_id: &str,
+    source: Option<(&str, &str)>,
+) -> Result<Settings, String> {
+    let id = port_id.trim();
+    if !vl_core::paths::is_valid_port_id(id) {
+        return Err("That port id is not safe.".to_owned());
+    }
+    let entry = source
+        .map(|(source_port, archive)| save_sync_entry(source_port, archive))
+        .transpose()?;
+    write_save_sync(local_root, |_, assignments| {
+        assignments.retain(|key, _| !key.eq_ignore_ascii_case(id));
+        if let Some(entry) = entry {
+            assignments.insert(id.to_owned(), entry);
+        }
+    })
+}
+
+pub fn set_save_sync_all(
+    local_root: &Path,
+    ports: &[String],
+    source: Option<(&str, &str)>,
+) -> Result<Settings, String> {
+    let entry = source
+        .map(|(source_port, archive)| save_sync_entry(source_port, archive))
+        .transpose()?;
+    write_save_sync(local_root, |_, assignments| {
+        let Some(entry) = entry else {
+            return;
+        };
+        for port in ports {
+            let id = port.trim();
+            if !vl_core::paths::is_valid_port_id(id) {
+                continue;
+            }
+            assignments.retain(|key, _| !key.eq_ignore_ascii_case(id));
+            assignments.insert(id.to_owned(), entry.clone());
+        }
+    })
+}
+
+pub fn sync_port_save(
+    local_root: &Path,
+    settings: &Settings,
+    catalog: &Catalog,
+    port_id: &str,
+    progress: &Reporter,
+) -> Result<String, String> {
+    let id = port_id.trim();
+    let name = port_name(catalog, id);
+    let assignment = save_sync_assignment(settings, id)
+        .ok_or_else(|| format!("No save is chosen for {name} yet. Pick one in Save sync."))?;
+    if !vl_core::paths::is_valid_port_id(&assignment.port_id)
+        || !safe_archive_name(&assignment.archive)
+    {
+        return Err("The save chosen for this port is not valid.".to_owned());
+    }
+    let source_root = library_root(local_root, &assignment.port_id);
+    let source = source_root.join(&assignment.archive);
+    if !source.is_file() {
+        return Err(format!(
+            "The save chosen for {name} is missing from the library. Choose another save."
+        ));
+    }
+    let slot_name = load_entries(&source_root.join("slots.json"), "slots")
+        .into_iter()
+        .find(|entry| text(entry, "archive").eq_ignore_ascii_case(&assignment.archive))
+        .map(|entry| {
+            let slot_name = text(&entry, "name");
+            if slot_name.is_empty() {
+                "Save".to_owned()
+            } else {
+                slot_name
+            }
+        })
+        .unwrap_or_else(|| "Save".to_owned());
+    let dir = save_dir(local_root, settings, catalog, id);
+    if let Some(reason) = unsafe_save_folder(local_root, settings, id, &dir) {
+        return Err(reason);
+    }
+    if let Some(name) = running_owner(local_root, settings, catalog, id, &dir) {
+        return Err(format!(
+            "{name} is running and uses this save folder. Close it first."
+        ));
+    }
+    let keep = settings.integer("autoSaveKeep", 5).max(0) as usize;
+    let backup = if dir.is_dir() && has_files(&dir) {
+        auto_backup(local_root, settings, catalog, id, "before save sync", keep)?
+    } else {
+        None
+    };
+    replace_save_dir_from_source(&dir, &source)?;
+    let message = match backup {
+        Some(archive) if !archive.is_empty() => {
+            format!("Synced {name} with “{slot_name}”. Previous saves backed up as {archive}.")
+        }
+        _ => format!("Synced {name} with “{slot_name}”."),
+    };
+    progress.progress(Some(100.0), message.clone());
+    Ok(message)
+}
+
+fn save_sync_assignments(settings: &Settings) -> Map<String, Value> {
+    settings
+        .raw("saveSync")
+        .and_then(|value| value.get("assignments"))
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn save_sync_entry(source_port: &str, archive: &str) -> Result<Value, String> {
+    let source_port = source_port.trim();
+    let archive = archive.trim();
+    if !vl_core::paths::is_valid_port_id(source_port) || !safe_archive_name(archive) {
+        return Err("That save cannot be used for syncing.".to_owned());
+    }
+    Ok(json!({"port": source_port, "archive": archive}))
+}
+
+fn write_save_sync(
+    local_root: &Path,
+    change: impl FnOnce(&mut bool, &mut Map<String, Value>),
+) -> Result<Settings, String> {
+    store::update_settings(local_root, |settings| {
+        let mut enabled = save_sync_enabled(settings);
+        let mut assignments = save_sync_assignments(settings);
+        change(&mut enabled, &mut assignments);
+        let mut sync = settings
+            .raw("saveSync")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        sync.insert("enabled".to_owned(), Value::Bool(enabled));
+        sync.insert("assignments".to_owned(), Value::Object(assignments));
+        settings.set("saveSync", Value::Object(sync));
+    })
+    .map_err(|error| error.to_string())
+}
+
+fn safe_archive_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\', '\0'])
+        && Path::new(name).components().count() == 1
+}
+
+/// Rejects save folders whose replacement would wipe the game, a port install, the launcher's
+/// own data or a user profile folder the player meant to keep.
+fn unsafe_save_folder(
+    local_root: &Path,
+    settings: &Settings,
+    port_id: &str,
+    dir: &Path,
+) -> Option<String> {
+    let dir = normalize_absolute(&absolute_or_current(dir));
+    if dir.parent().is_none() || dir.as_os_str().is_empty() {
+        return Some("That folder is the root of the drive.".to_owned());
+    }
+    let id = port_id.trim();
+    let mut protected = vec![
+        normalize_absolute(&absolute_or_current(local_root)),
+        normalize_absolute(&absolute_or_current(&store::output_root(
+            local_root, settings,
+        ))),
+        normalize_absolute(&absolute_or_current(&local_root.join("saves"))),
+        normalize_absolute(&absolute_or_current(&crate::ports::workspace_path(
+            local_root, settings,
+        ))),
+        normalize_absolute(&absolute_or_current(&store::port_dir(
+            local_root, settings, id,
+        ))),
+        normalize_absolute(&absolute_or_current(&store::game_dir(
+            local_root, settings, id,
+        ))),
+        normalize_absolute(&absolute_or_current(&vl_platform::data_home())),
+    ];
+    if let Some(game) = settings
+        .game_folder()
+        .map(store::expand_env)
+        .filter(|folder| !folder.trim().is_empty())
+    {
+        protected.push(PathBuf::from(game.trim()));
+    }
+    if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME"))
+        && !home.trim().is_empty()
+    {
+        let home = PathBuf::from(home.trim());
+        for name in [
+            "Desktop",
+            "Documents",
+            "Downloads",
+            "Pictures",
+            "Videos",
+            "Music",
+            "OneDrive",
+            "OneDrive/Desktop",
+            "OneDrive/Documents",
+            "OneDrive/Pictures",
+        ] {
+            protected.push(home.join(name));
+        }
+        protected.push(home);
+    }
+    for key in ["LOCALAPPDATA", "APPDATA", "XDG_DATA_HOME"] {
+        if let Ok(path) = std::env::var(key)
+            && !path.trim().is_empty()
+        {
+            protected.push(PathBuf::from(path.trim()));
+        }
+    }
+    for root in &protected {
+        let root = normalize_absolute(&absolute_or_current(root));
+        if same_path(&dir, &root) || is_inside(&root, &dir) {
+            return Some(format!(
+                "{} holds the game, a port or launcher/user data. Pick a saves folder of its own.",
+                dir.display()
+            ));
+        }
+    }
+    None
+}
+
+fn replace_save_dir_from_source(dir: &Path, source: &Path) -> Result<(), String> {
+    let temp = temp_path("saves");
+    let result: Result<(), String> = (|| {
+        fs::create_dir_all(&temp)
+            .map_err(|error| format!("Could not create {}: {error}", temp.display()))?;
+        let from = if source.is_dir() {
+            copy_tree(source, &temp)?;
+            temp.clone()
+        } else {
+            extract_zip(source, &temp)?;
+            let mut top: Vec<PathBuf> = fs::read_dir(&temp)
+                .map_err(|error| format!("Could not read {}: {error}", temp.display()))?
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .collect();
+            top.sort();
+            let dest_is_saves = file_name_str(dir).eq_ignore_ascii_case("saves");
+            if dest_is_saves
+                && top.len() == 1
+                && top[0].is_dir()
+                && file_name_str(&top[0]).eq_ignore_ascii_case("saves")
+            {
+                top[0].clone()
+            } else {
+                temp.clone()
+            }
+        };
+        if !has_files(&from) {
+            return Err("There are no save files in there. Nothing was changed.".to_owned());
+        }
+        swap_folder(&from, dir)
+    })();
+    let _ = fs::remove_dir_all(&temp);
+    result
+}
+
+/// Puts a full copy of `from` in the place of `dir`, or leaves `dir` exactly as it was.
+fn swap_folder(from: &Path, dir: &Path) -> Result<(), String> {
+    // A linked save folder stays a link: its target is what gets replaced.
+    let dir = &fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let sibling = |suffix: &str| {
+        let mut name = dir.file_name().unwrap_or_default().to_os_string();
+        name.push(suffix);
+        dir.with_file_name(name)
+    };
+    let (new, old) = (sibling(".vl-new"), sibling(".vl-old"));
+    let changed = |error: io::Error| {
+        format!(
+            "Could not replace {}: {error}. The saves there were not changed; close the game and try again.",
+            dir.display()
+        )
+    };
+    if old.is_dir() && !dir.exists() {
+        // A crash between the two renames below: the saves are still in the old folder.
+        fs::rename(&old, dir).map_err(changed)?;
+    }
+    for leftover in [&new, &old] {
+        if leftover.exists() {
+            fs::remove_dir_all(leftover).map_err(changed)?;
+        }
+    }
+    if let Some(parent) = dir.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
+    }
+    if let Err(error) = copy_tree(from, &new) {
+        let _ = fs::remove_dir_all(&new);
+        return Err(error);
+    }
+    let had_saves = dir.exists();
+    if had_saves && let Err(error) = fs::rename(dir, &old) {
+        let _ = fs::remove_dir_all(&new);
+        return Err(changed(error));
+    }
+    if let Err(error) = fs::rename(&new, dir) {
+        if had_saves {
+            let _ = fs::rename(&old, dir);
+        }
+        let _ = fs::remove_dir_all(&new);
+        return Err(changed(error));
+    }
+    let _ = fs::remove_dir_all(&old);
+    Ok(())
+}
+
 // ------------------------------------------------------------------ helpers
+
+/// Held while a library index is read, changed and written back.
+fn library_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|error| error.into_inner())
+}
 
 fn library_root(local_root: &Path, port_id: &str) -> PathBuf {
     local_root.join("saves").join(port_id.trim())
@@ -704,8 +1123,9 @@ fn timestamp_millis() -> String {
 }
 
 fn default_name(secs: i64) -> String {
-    let iso = store::iso_seconds(secs);
-    let date = crate::save_manager::date_text(secs);
+    let iso = store::local_iso(secs);
+    let date =
+        crate::save_manager::date_text(secs + vl_platform::clock::local_offset_seconds(secs));
     let mut parts = date.split(' ');
     let short = match (parts.next(), parts.next()) {
         (Some(day), Some(month)) => format!("{day} {month}"),
@@ -718,17 +1138,33 @@ fn default_name(secs: i64) -> String {
     }
 }
 
+/// Creates the next free archive of this second, so two saves at once never share a file.
+fn reserve_archive(dir: &Path, secs: i64) -> Result<String, String> {
+    let stamp = stamp_text(secs);
+    let mut archive = format!("{stamp}.zip");
+    let mut n = 2;
+    loop {
+        let target = dir.join(&archive);
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+        {
+            Ok(_) => return Ok(archive),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                archive = format!("{stamp}-{n}.zip");
+                n += 1;
+            }
+            Err(error) => return Err(format!("Could not create {}: {error}", target.display())),
+        }
+    }
+}
+
 fn new_slot(root: &Path, name: &str, note: &str) -> Result<Value, String> {
     fs::create_dir_all(root)
         .map_err(|error| format!("Could not create {}: {error}", root.display()))?;
     let secs = now_secs();
-    let stamp = stamp_text(secs);
-    let mut archive = format!("{stamp}.zip");
-    let mut n = 2;
-    while root.join(&archive).exists() {
-        archive = format!("{stamp}-{n}.zip");
-        n += 1;
-    }
+    let archive = reserve_archive(root, secs)?;
     let id = archive.trim_end_matches(".zip").to_owned();
     let clean_name = name.trim();
     let name = if clean_name.is_empty() {
@@ -752,7 +1188,9 @@ fn import_into(root: &Path, source: &Path, name: &str, note: &str) -> Result<Str
     }
     let mut slot = new_slot(root, name, note)?;
     let target = root.join(text(&slot, "archive"));
-    let result = if source.is_dir() {
+    let result = if source.is_dir() && !has_files(source) {
+        Err("There are no save files in that folder.".to_owned())
+    } else if source.is_dir() {
         zip_dir(&save_base(source), &target)
     } else {
         write_normalized(source, &target)
@@ -769,10 +1207,51 @@ fn import_into(root: &Path, source: &Path, name: &str, note: &str) -> Result<Str
     Ok(text(&slot, "name"))
 }
 
-fn load_entries(path: &Path, key: &str) -> Vec<Value> {
-    store::read_json(path)
-        .and_then(|value| value.get(key).and_then(Value::as_array).cloned())
-        .unwrap_or_default()
+pub(crate) fn load_entries(path: &Path, key: &str) -> Vec<Value> {
+    if let Some(entries) =
+        store::read_json(path).and_then(|value| value.get(key).and_then(Value::as_array).cloned())
+    {
+        return entries;
+    }
+    match fs::read(path) {
+        // Unreadable for now (or not there yet): leave the file alone.
+        Err(_) => return Vec::new(),
+        Ok(_) => {
+            let _ = fs::copy(path, path.with_extension("json.broken"));
+        }
+    }
+    // A damaged index must not hide the archives that are still beside it.
+    let Some(Ok(files)) = path.parent().map(fs::read_dir) else {
+        return Vec::new();
+    };
+    let mut entries: Vec<Value> = files
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|file| {
+            file.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+        })
+        .map(|file| {
+            let archive = file_name_str(&file).to_owned();
+            let id = archive.trim_end_matches(".zip").to_owned();
+            let made = fs::metadata(&file)
+                .and_then(|meta| meta.modified())
+                .ok()
+                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |span| span.as_secs() as i64);
+            json!({
+                "id": id,
+                "name": format!("Recovered {id}"),
+                "note": "",
+                "reason": "recovered backup",
+                "created": format!("{}Z", store::iso_seconds(made)),
+                "archive": archive,
+                "bytes": file_len(&file),
+            })
+        })
+        .collect();
+    entries.sort_by_key(|entry| text(entry, "archive"));
+    entries
 }
 
 fn save_entries(path: &Path, key: &str, entries: &[Value]) -> Result<(), String> {
@@ -784,6 +1263,7 @@ fn save_entries(path: &Path, key: &str, entries: &[Value]) -> Result<(), String>
 }
 
 fn add_slot(root: &Path, slot: &Value) -> Result<(), String> {
+    let _guard = library_lock();
     let path = root.join("slots.json");
     let mut entries = load_entries(&path, "slots");
     entries.push(slot.clone());
@@ -850,23 +1330,6 @@ fn has_entries(dir: &Path) -> bool {
     fs::read_dir(dir)
         .map(|mut entries| entries.next().is_some())
         .unwrap_or(false)
-}
-
-fn clear_dir(dir: &Path) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        match entry.file_type() {
-            Ok(kind) if kind.is_dir() => {
-                let _ = fs::remove_dir_all(&path);
-            }
-            _ => {
-                let _ = fs::remove_file(&path);
-            }
-        }
-    }
 }
 
 /// The folder to zip: the folder itself, or its single "saves" child.
@@ -993,6 +1456,7 @@ fn write_normalized(source: &Path, target: &Path) -> Result<(), String> {
         let file = File::create(target)
             .map_err(|error| format!("Could not create {}: {error}", target.display()))?;
         let mut output = ZipWriter::new(file);
+        let mut written = 0usize;
         for (index, name) in names {
             let mut name = name;
             if prefix {
@@ -1010,6 +1474,10 @@ fn write_normalized(source: &Path, target: &Path) -> Result<(), String> {
                 .map_err(|error| format!("Could not write the save archive: {error}"))?;
             io::copy(&mut entry, &mut output)
                 .map_err(|error| format!("Could not write the save archive: {error}"))?;
+            written += 1;
+        }
+        if written == 0 {
+            return Err("That archive has no save files in it.".to_owned());
         }
         output
             .finish()
@@ -1037,7 +1505,7 @@ fn extract_zip(source: &Path, dest: &Path) -> Result<(), String> {
         let mut entry = archive
             .by_index(index)
             .map_err(|error| format!("That archive could not be read: {error}"))?;
-        let Some(relative) = entry.enclosed_name().map(Path::to_path_buf) else {
+        let Some(relative) = store::safe_zip_path(entry.name()) else {
             return Err("That archive has a file outside its folders.".to_owned());
         };
         let out = dest.join(relative);
@@ -1055,6 +1523,30 @@ fn extract_zip(source: &Path, dest: &Path) -> Result<(), String> {
         io::copy(&mut entry, &mut target)
             .map_err(|error| format!("Could not extract {}: {error}", out.display()))?;
     }
+    Ok(())
+}
+
+/// Takes the shared saves along to a new output folder, also when it is on another drive.
+pub fn move_shared(old_output: &Path, new_output: &Path) -> Result<(), String> {
+    let (old, new) = (
+        old_output.join("shared-saves"),
+        new_output.join("shared-saves"),
+    );
+    if !old.is_dir() || new.exists() {
+        return Ok(());
+    }
+    fs::create_dir_all(new_output)
+        .map_err(|error| format!("Could not create {}: {error}", new_output.display()))?;
+    if fs::rename(&old, &new).is_ok() {
+        return Ok(());
+    }
+    // Copied under another name first, so a copy that stops halfway is never taken for the saves.
+    let half = new_output.join("shared-saves.part");
+    copy_tree(&old, &half)?;
+    fs::rename(&half, &new)
+        .map_err(|error| format!("Could not create {}: {error}", new.display()))?;
+    // The old copy is only spare now.
+    let _ = fs::remove_dir_all(&old);
     Ok(())
 }
 
@@ -1168,6 +1660,25 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads a pre-made save"]
+    fn a_pre_made_save_is_downloaded_when_it_is_added() {
+        let root = temp_root("premade");
+        let assets = AssetLayout::from_root(root.join("assets"));
+        add_premade(
+            &root,
+            &Settings::default(),
+            &Catalog::default(),
+            Some(&assets),
+            "demo",
+            "Chapter 1 - Jason House",
+        )
+        .unwrap();
+        let library = library_root(&root, "demo");
+        assert_eq!(load_entries(&library.join("slots.json"), "slots").len(), 1);
+        assert!(!library.join("premade-download.zip").exists());
+    }
+
+    #[test]
     fn zip_names_are_safe() {
         assert!(safe_zip_name("saves/file.txt"));
         assert!(safe_zip_name("a/b/c"));
@@ -1269,6 +1780,49 @@ mod tests {
             save_dir(&root, &settings, &default, "demo"),
             normalize_absolute(&workspace.join("demo").join("game").join("Saves"))
         );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn unsafe_save_folders_and_bad_archives_leave_user_data_intact() {
+        let root = temp_root("guards");
+        let local = root.join("local");
+        fs::create_dir_all(&local).unwrap();
+        let catalog = catalog_for(&[("demo", "game/Saves", "Demo")]);
+        for bad in [&local, &store::output_root(&local, &Settings::empty())] {
+            let error = set_save_folder(&local, &catalog, "demo", Some(&bad.to_string_lossy()))
+                .expect_err("protected folders must be refused as save folders");
+            assert!(error.contains("Pick a saves folder"), "{error}");
+        }
+
+        let live = root.join("live-saves");
+        fs::create_dir_all(&live).unwrap();
+        fs::write(live.join("keep.txt"), "precious").unwrap();
+        let broken = root.join("broken.zip");
+        fs::write(&broken, b"not a zip").unwrap();
+        assert!(replace_save_dir_from_source(&live, &broken).is_err());
+        assert_eq!(
+            fs::read_to_string(live.join("keep.txt")).unwrap(),
+            "precious"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn shared_saves_move_with_the_output_folder() {
+        let root = temp_root("move-shared");
+        let (old, new) = (root.join("old"), root.join("new"));
+        fs::create_dir_all(old.join("shared-saves/demo")).unwrap();
+        fs::write(old.join("shared-saves/demo/a.sav"), "one").unwrap();
+        move_shared(&old, &new).unwrap();
+        let moved = new.join("shared-saves/demo/a.sav");
+        assert_eq!(fs::read_to_string(&moved).unwrap(), "one");
+        assert!(!old.join("shared-saves").exists());
+        // Saves that are already in the new place are never replaced.
+        fs::create_dir_all(old.join("shared-saves/demo")).unwrap();
+        fs::write(old.join("shared-saves/demo/a.sav"), "two").unwrap();
+        move_shared(&old, &new).unwrap();
+        assert_eq!(fs::read_to_string(&moved).unwrap(), "one");
         let _ = fs::remove_dir_all(root);
     }
 
@@ -1578,6 +2132,116 @@ mod tests {
             !load_entries(&local.join("saves/demo/slots.json"), "slots")
                 .iter()
                 .any(|slot| text(slot, "archive") == other_archive)
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn save_sync_applies_choice_and_backs_up_each_port() {
+        let root = temp_root("sync");
+        let local = root.join("local");
+        let workspace = root.join("ports");
+        let settings = settings_for(&workspace);
+        let catalog = catalog_for(&[
+            ("demo", "game/Saves", "Demo"),
+            ("other", "game/Saves", "Other"),
+        ]);
+        let progress = reporter();
+        store::save_settings(&local, &settings).unwrap();
+
+        let demo_saves = normalize_absolute(&workspace.join("demo").join("game").join("Saves"));
+        fs::create_dir_all(&demo_saves).unwrap();
+        fs::write(demo_saves.join("shared.txt"), "shared").unwrap();
+        capture(&local, &settings, &catalog, "demo", "Shared", "", &progress).unwrap();
+        let slots = load_entries(&local.join("saves/demo/slots.json"), "slots");
+        let archive = text(&slots[0], "archive");
+
+        let other_saves = normalize_absolute(&workspace.join("other").join("game").join("Saves"));
+        fs::create_dir_all(&other_saves).unwrap();
+        fs::write(other_saves.join("old.txt"), "old").unwrap();
+
+        let updated = set_save_sync_enabled(&local, true).unwrap();
+        assert!(save_sync_enabled(&updated));
+        let updated = set_save_sync_assignment(&local, "other", Some(("demo", &archive))).unwrap();
+        assert_eq!(
+            save_sync_assignment(&updated, "other"),
+            Some(SaveSyncAssignment {
+                port_id: "demo".to_owned(),
+                archive: archive.clone(),
+            })
+        );
+
+        let message = sync_port_save(&local, &updated, &catalog, "other", &progress).unwrap();
+        assert!(message.contains("Other"), "{message}");
+        assert!(message.contains("Shared"), "{message}");
+        assert_eq!(
+            fs::read_to_string(other_saves.join("shared.txt")).unwrap(),
+            "shared"
+        );
+        assert!(!other_saves.join("old.txt").exists());
+
+        let autos = load_entries(&local.join("saves/other/auto/backups.json"), "backups");
+        assert_eq!(autos.len(), 1);
+        assert_eq!(text(&autos[0], "reason"), "before save sync");
+        let backup_archive = text(&autos[0], "archive");
+        assert_eq!(
+            read_zip(&local.join("saves/other/auto").join(&backup_archive)),
+            vec![("old.txt".to_owned(), "old".to_owned())]
+        );
+
+        let all = set_save_sync_all(
+            &local,
+            &["demo".to_owned(), "other".to_owned()],
+            Some(("demo", &archive)),
+        )
+        .unwrap();
+        assert_eq!(save_sync_assignment(&all, "demo").unwrap().archive, archive);
+        assert_eq!(
+            save_sync_assignment(&all, "other").unwrap().archive,
+            archive
+        );
+        let cleared = set_save_sync_assignment(&local, "other", None).unwrap();
+        assert_eq!(save_sync_assignment(&cleared, "other"), None);
+        let disabled = set_save_sync_enabled(&local, false).unwrap();
+        assert!(!save_sync_enabled(&disabled));
+        assert_eq!(
+            set_save_sync_assignment(&local, "../evil", Some(("demo", &archive))),
+            Err("That port id is not safe.".to_owned())
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn two_backups_in_one_second_get_their_own_file() {
+        let dir = temp_root("reserve");
+        let first = reserve_archive(&dir, 0).unwrap();
+        let second = reserve_archive(&dir, 0).unwrap();
+        assert_ne!(first, second);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn save_sync_missing_source_leaves_port_untouched() {
+        let root = temp_root("sync-missing");
+        let local = root.join("local");
+        let workspace = root.join("ports");
+        let settings = settings_for(&workspace);
+        let catalog = catalog_for(&[("other", "game/Saves", "Other")]);
+        let progress = reporter();
+        store::save_settings(&local, &settings).unwrap();
+        let updated =
+            set_save_sync_assignment(&local, "other", Some(("demo", "missing.zip"))).unwrap();
+        let other_saves = normalize_absolute(&workspace.join("other").join("game").join("Saves"));
+        fs::create_dir_all(&other_saves).unwrap();
+        fs::write(other_saves.join("keep.txt"), "keep").unwrap();
+        assert!(sync_port_save(&local, &updated, &catalog, "other", &progress).is_err());
+        assert_eq!(
+            fs::read_to_string(other_saves.join("keep.txt")).unwrap(),
+            "keep"
+        );
+        assert_eq!(
+            load_entries(&local.join("saves/other/auto/backups.json"), "backups").len(),
+            0
         );
         let _ = fs::remove_dir_all(root);
     }

@@ -47,7 +47,16 @@ fn help_lists_headless_flags() {
     let out = run(&["--help"]);
     assert!(out.status.success());
     let text = String::from_utf8_lossy(&out.stdout);
-    for flag in ["--version", "--help", "--selftest"] {
+    for flag in [
+        "--version",
+        "--help",
+        "--selftest",
+        "--list",
+        "--install",
+        "--update",
+        "--run",
+        "--shortcut",
+    ] {
         assert!(text.contains(flag), "missing {flag}");
     }
 }
@@ -91,6 +100,35 @@ fn help_and_version_do_not_create_data_files() {
             args[0]
         );
     }
+    let _ = fs::remove_dir_all(&data);
+}
+
+#[test]
+fn run_requires_a_port_and_rejects_an_uninstalled_one() {
+    for flag in ["--run", "--install", "--update", "--shortcut"] {
+        assert_eq!(run(&[flag]).status.code(), Some(2), "{flag}");
+    }
+    let data = temp_data("run");
+    let out = run_with_data(&["--run", "not-a-real-port"], &data);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        !String::from_utf8_lossy(&out.stderr).trim().is_empty(),
+        "a failed headless run must explain itself"
+    );
+    let _ = fs::remove_dir_all(&data);
+}
+
+#[test]
+fn port_commands_refuse_unknown_ports() {
+    let data = temp_data("unknown-port");
+    for flag in ["--install", "--update", "--shortcut"] {
+        let out = run_with_data(&[flag, "not-a-real-port"], &data);
+        assert_eq!(out.status.code(), Some(1), "{flag}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("not-a-real-port"));
+    }
+    let out = run_with_data(&["--list"], &data);
+    assert!(out.status.success());
+    assert!(!out.stdout.is_empty());
     let _ = fs::remove_dir_all(&data);
 }
 

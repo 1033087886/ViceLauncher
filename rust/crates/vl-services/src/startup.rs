@@ -15,23 +15,19 @@ pub struct StartupSnapshot {
     pub catalog_error: Option<String>,
 }
 
-/// Reads settings and canonical catalogue data. Never creates or writes files.
+/// Reads settings and canonical catalogue data. A damaged settings file is
+/// set aside and its backup used; nothing else is written.
 pub fn load_startup(local_root: &Path, asset_start: &Path) -> StartupSnapshot {
     let settings_path = local_root.join("settings.json");
-    let (settings, settings_error) = match fs::read_to_string(&settings_path) {
-        Ok(raw) => match Settings::parse(&raw) {
-            Ok(settings) => (settings, None),
-            Err(error) => (
-                Settings::empty(),
-                Some(format!("{}: {error}", settings_path.display())),
-            ),
-        },
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (Settings::empty(), None),
-        Err(error) => (
-            Settings::empty(),
-            Some(format!("{}: {error}", settings_path.display())),
-        ),
+    let settings_error = match fs::read_to_string(&settings_path) {
+        Ok(raw) => Settings::parse(&raw)
+            .err()
+            .map(|error| format!("{}: {error}", settings_path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => Some(format!("{}: {error}", settings_path.display())),
     };
+    // Falls back to settings.json.bak, so a damaged file never looks like a first run.
+    let settings = crate::store::load_settings(local_root);
 
     let assets = AssetLayout::discover(asset_start);
     let (catalog, catalog_error) = match &assets {

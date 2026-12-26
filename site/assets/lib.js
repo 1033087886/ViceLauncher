@@ -201,6 +201,20 @@ const VB = (() => {
     host.append(list);
   }
 
+  /* The most used mods as bars: players once enough launchers report them, testers until then. */
+  const KINDS = { fun: "Fun", other: "Other", menus: "Menus and trainers", hooks: "Script hooks", multiplayer: "Multiplayer", fixes: "Fixes", graphics: "Graphics" };
+  const modKind = (k) => KINDS[k] || k[0].toUpperCase() + k.slice(1);
+  function mods(host, note, got, port) {
+    const rows = got.mods.map((m) => ({ m, at: port ? m.builds.find((b) => b.id === port) : m })).filter((r) => r.at);
+    const by = !port ? got.by : rows.reduce((t, r) => t + r.at.players, 0) >= 20 ? "players" : "n";
+    note.textContent = by === "players" ? "Players who had it on, in the last 30 days." : "By reports from PortWatch's testers.";
+    const top = rows.filter((r) => r.at[by]).sort((a, b) => b.at[by] - a.at[by] || b.m.stars - a.m.stars).slice(0, 7);
+    bars(host, top.map(({ m, at }) => ({ label: m.name, value: at[by], href: m.url,
+      title: `${m.name}: ` + (by === "players" ? plural(at.players, "player") : `${plural(at.n, "report")}, ${at.yes} say it works`) + (m.about ? ". " + m.about : "") })),
+      { empty: "No mod has been reported here yet." });
+    return top.length;
+  }
+
   /* ------------------------------------------------------------- tables */
 
   function table(host, options) {
@@ -692,7 +706,7 @@ const VB = (() => {
   }
 
   return { API, VERDICTS, ISSUES, STAGES, COLOURS, el, svg, $, put, link, get, has, n, one, plural, big, size, span, ago, date,
-    clock, stamp, day, gpu, cpu, ram, models, series, osName, rating, empty, noData, spark, bars, table, ticks, legend,
+    clock, stamp, day, gpu, cpu, ram, models, series, osName, rating, empty, noData, spark, bars, mods, modKind, table, ticks, legend,
     lines, zoom, columns, week, review, offline, strip, failed, choice, pickFile, spread };
 })();
 

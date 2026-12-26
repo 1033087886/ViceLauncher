@@ -1,0 +1,18 @@
+name: Vice Board
+
+on:
+  push:
+    paths: ["board/**", "runners.json", ".github/workflows/board.yml"]
+  pull_request:
+    paths: ["board/**", "runners.json", ".github/workflows/board.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 board/selftest.py

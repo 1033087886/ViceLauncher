@@ -3,9 +3,10 @@
 use crate::assets::AssetLayout;
 use crate::catalog::Catalog;
 use crate::progress::Reporter;
+use crate::updater::{glob_match, is_zip, sha256_file};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -15,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
+use vl_core::count_text;
 use vl_core::recipe::{FlagSpec, PrepFile, Recipe};
 use vl_core::settings::Settings;
 use zip::ZipArchive;
@@ -90,27 +92,245 @@ fn map_setting(settings: &Settings, key: &str, port_id: &str) -> String {
 
 // ---------------------------------------------------------------------------------------- log
 
+pub const INSTALL_CANCELLED: &str = "Install cancelled.";
+
+#[derive(Default)]
+struct InstallCancel {
+    cancelled: AtomicBool,
+    child: Mutex<Option<u32>>,
+}
+
+impl InstallCancel {
+    fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+
+    fn check(&self) -> Result<(), String> {
+        if self.is_cancelled() {
+            Err(INSTALL_CANCELLED.to_owned())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+        let pid = self.child.lock().ok().and_then(|guard| *guard);
+        if let Some(pid) = pid {
+            let _ = vl_platform::stop_process_tree(pid);
+        }
+    }
+
+    fn set_child(&self, pid: u32) {
+        if let Ok(mut guard) = self.child.lock() {
+            *guard = Some(pid);
+        }
+    }
+
+    fn clear_child(&self) {
+        if let Ok(mut guard) = self.child.lock() {
+            *guard = None;
+        }
+    }
+}
+
+fn install_cancels() -> &'static Mutex<HashMap<String, Arc<InstallCancel>>> {
+    static CANCELS: OnceLock<Mutex<HashMap<String, Arc<InstallCancel>>>> = OnceLock::new();
+    CANCELS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+struct CancelGuard {
+    key: String,
+    state: Arc<InstallCancel>,
+}
+
+impl Drop for CancelGuard {
+    fn drop(&mut self) {
+        if let Ok(mut map) = install_cancels().lock()
+            && map
+                .get(&self.key)
+                .is_some_and(|state| Arc::ptr_eq(state, &self.state))
+        {
+            map.remove(&self.key);
+        }
+    }
+}
+
+/// Cancels an active install or setup process for this port.
+pub fn cancel_install(port_id: &str) -> Result<String, String> {
+    let id = port_id.trim();
+    if id.is_empty() {
+        return Err("A port id is required.".to_owned());
+    }
+    let state = install_cancels()
+        .lock()
+        .ok()
+        .and_then(|map| map.get(&registry_key(id)).cloned())
+        .ok_or_else(|| format!("{id} is not installing."))?;
+    state.cancel();
+    Ok(format!("{id}: cancelling…"))
+}
+
+/// Why a cargo build failed. Its last lines are often only warnings, so the reason is picked out
+/// while the build runs.
+#[derive(Default)]
+struct BuildError {
+    error: Option<String>,
+    symbol: Option<String>,
+}
+
+impl BuildError {
+    fn read(&mut self, line: &str) {
+        let line = line.trim();
+        let slot = if line.starts_with("error:") || line.starts_with("error[") {
+            &mut self.error
+        } else if line.contains("undefined reference to") || line.contains("unresolved external") {
+            &mut self.symbol
+        } else {
+            return;
+        };
+        slot.get_or_insert_with(|| line.chars().take(300).collect());
+    }
+
+    fn message(&self, code: i32) -> String {
+        let mut out = format!("cargo exited with {code}. See the log.");
+        for line in [&self.error, &self.symbol].into_iter().flatten() {
+            out.push('\n');
+            out.push_str(line);
+        }
+        out
+    }
+}
+
 struct InstallLog<'a> {
     progress: &'a Reporter,
     file: Option<File>,
+    cancel: Arc<InstallCancel>,
+    /// The share of the whole job the current step fills, in percent.
+    range: Cell<(f64, f64)>,
+    /// What the bar shows now; it never goes back.
+    shown: Cell<f64>,
+    /// The port is built on this PC, which takes most of the time.
+    builds: Cell<bool>,
+    /// How many downloads the virus check found clean.
+    clean: usize,
+    /// Why a download could not be checked for viruses.
+    unchecked: Option<String>,
+}
+
+/// A line in which cargo or git says how far it is: percent and what it is doing.
+fn step_of(line: &str) -> Option<(f64, String)> {
+    let line = line.trim_start_matches("\u{1b}[K").trim();
+    if line.starts_with("Building [") {
+        let (_, rest) = line.split_once("] ")?;
+        let (count, what) = rest.split_once(':').unwrap_or((rest, ""));
+        let (done, total) = count.trim().split_once('/')?;
+        let (done, total): (f64, f64) = (done.parse().ok()?, total.parse().ok()?);
+        if total <= 0.0 {
+            return None;
+        }
+        let what: String = what.trim().chars().take(60).collect();
+        return Some((
+            (done * 100.0 / total).clamp(0.0, 100.0),
+            format!("Building {done:.0} of {total:.0} {what}")
+                .trim_end()
+                .to_owned(),
+        ));
+    }
+    // git downloads, unpacks and then writes the files.
+    let line = line.strip_prefix("remote: ").unwrap_or(line);
+    let (name, rest) = line.split_once(':')?;
+    let (from, to, label) = match name {
+        "Receiving objects" => (0.0, 80.0, "Downloading the source"),
+        "Resolving deltas" => (80.0, 90.0, "Unpacking the source"),
+        "Updating files" => (90.0, 100.0, "Writing the source files"),
+        _ => return None,
+    };
+    let done: f64 = rest.split_once('%')?.0.trim().parse().ok()?;
+    Some((from + (to - from) * done / 100.0, label.to_owned()))
 }
 
 impl<'a> InstallLog<'a> {
     fn new(progress: &'a Reporter, path: &Path) -> Self {
+        Self::with_cancel(progress, path, Arc::new(InstallCancel::default()))
+    }
+
+    fn with_cancel(progress: &'a Reporter, path: &Path, cancel: Arc<InstallCancel>) -> Self {
         let file = OpenOptions::new().create(true).append(true).open(path).ok();
-        Self { progress, file }
+        Self {
+            progress,
+            file,
+            cancel,
+            range: Cell::new((0.0, 100.0)),
+            shown: Cell::new(0.0),
+            builds: Cell::new(false),
+            clean: 0,
+            unchecked: None,
+        }
+    }
+
+    /// Before anything of a download is unpacked or run.
+    fn virus_check(&mut self, file: &Path, name: &str, settings: &Settings) -> Result<(), String> {
+        if !crate::virus::wanted(settings) {
+            self.unchecked = Some("the virus check is turned off in Settings".to_owned());
+            return Ok(());
+        }
+        self.cancel.check()?;
+        self.progress(Some(100.0), format!("Checking {name} for viruses"));
+        match crate::virus::check_download(file, name)? {
+            None => {
+                self.clean += 1;
+                self.line(format!("Virus check: no threats found in {name}."));
+            }
+            Some(why) => {
+                self.line(format!(
+                    "Virus check: {name} was not checked, because {why}."
+                ));
+                self.unchecked = Some(why);
+            }
+        }
+        self.cancel.check()
     }
 
     fn line(&mut self, text: impl AsRef<str>) {
         let text = text.as_ref();
+        if let Some((percent, detail)) = step_of(text) {
+            self.progress(Some(percent), detail);
+            return;
+        }
         if let Some(file) = self.file.as_mut() {
             let _ = writeln!(file, "{text}");
         }
         self.progress.log(text);
     }
 
+    /// The next step runs from `from` to `to` percent of the whole job.
+    fn stage(&self, from: f64, to: f64) {
+        self.range.set((from, to));
+    }
+
+    fn unpacking(&self) {
+        let (from, to) = if self.builds.get() {
+            (25.0, 32.0)
+        } else {
+            (75.0, 92.0)
+        };
+        self.stage(from, to);
+    }
+
+    /// The next step takes `share` of what is left to do.
+    fn next(&self, share: f64) {
+        let from = self.shown.get();
+        self.stage(from, from + (98.0 - from).max(0.0) * share);
+    }
+
+    /// `percent` is how far the current step is; the bar shows the whole job.
     fn progress(&self, percent: Option<f64>, detail: impl Into<String>) {
-        self.progress.progress(percent, detail);
+        let (from, to) = self.range.get();
+        let share = percent.unwrap_or(0.0).clamp(0.0, 100.0) / 100.0;
+        let now = (from + (to - from) * share).max(self.shown.get());
+        self.shown.set(now);
+        self.progress.progress(Some(now), detail);
     }
 
     fn download(
@@ -120,42 +340,78 @@ impl<'a> InstallLog<'a> {
         settings: &Settings,
         expected: u64,
     ) -> Result<(), String> {
-        let reporter = self.progress;
+        self.cancel.check()?;
+        let cancel = self.cancel.clone();
+        let mut candidates = vec![url.to_owned()];
+        candidates.extend(mirror_fallbacks(url));
         let mut last_error = String::new();
         for attempt in 1..=3 {
-            let mut last_pct = -5.0_f64;
-            let mut last_bucket = u64::MAX;
-            let result = crate::net::download_to(url, dest, Some(settings), &mut |done, total| {
-                let total = total
-                    .filter(|value| *value > 0)
-                    .or_else(|| (expected > 0).then_some(expected));
-                if let Some(total) = total {
-                    let pct = (done as f64 * 100.0 / total as f64).clamp(0.0, 100.0);
-                    if pct - last_pct >= 1.0 {
-                        last_pct = pct;
-                        reporter.progress(
-                            Some(pct),
-                            format!("Downloading — {} of {}", megabytes(done), megabytes(total)),
-                        );
+            for (index, candidate) in candidates.iter().enumerate() {
+                cancel.check()?;
+                let mut last_pct = -5.0_f64;
+                let mut last_bucket = u64::MAX;
+                let result = crate::net::download_to_with_cancel(
+                    candidate,
+                    dest,
+                    Some(settings),
+                    &mut |done, total| {
+                        let total = total
+                            .filter(|value| *value > 0)
+                            .or_else(|| (expected > 0).then_some(expected));
+                        if let Some(total) = total {
+                            let pct = (done as f64 * 100.0 / total as f64).clamp(0.0, 100.0);
+                            if pct - last_pct >= 1.0 {
+                                last_pct = pct;
+                                self.progress(
+                                    Some(pct),
+                                    format!(
+                                        "Downloading: {} of {}",
+                                        megabytes(done),
+                                        megabytes(total)
+                                    ),
+                                );
+                            }
+                        } else {
+                            let bucket = done / (1024 * 1024);
+                            if bucket != last_bucket {
+                                last_bucket = bucket;
+                                self.progress(None, format!("Downloading: {}", megabytes(done)));
+                            }
+                        }
+                    },
+                    &|| cancel.is_cancelled(),
+                );
+                match result {
+                    Ok(()) => {
+                        if index > 0 {
+                            self.line("Downloaded from GitHub after the mirror download failed.");
+                        } else if attempt > 1 {
+                            self.line("Download completed after retrying.");
+                        }
+                        return Ok(());
                     }
-                } else {
-                    let bucket = done / (1024 * 1024);
-                    if bucket != last_bucket {
-                        last_bucket = bucket;
-                        reporter.progress(None, format!("Downloading — {}", megabytes(done)));
-                    }
-                }
-            });
-            match result {
-                Ok(()) => return Ok(()),
-                Err(error) => {
-                    last_error = error;
-                    if attempt < 3 {
-                        self.line(format!(
-                            "Download interrupted ({last_error}); retrying {} of 3.",
-                            attempt + 1
-                        ));
-                        thread::sleep(Duration::from_secs(2 * attempt as u64));
+                    Err(error) => {
+                        if cancel.is_cancelled() {
+                            return Err(INSTALL_CANCELLED.to_owned());
+                        }
+                        last_error = error;
+                        let _ = fs::remove_file(dest);
+                        if index + 1 < candidates.len() {
+                            self.line(format!(
+                                "Mirror download failed ({last_error}); trying GitHub instead."
+                            ));
+                            continue;
+                        }
+                        if attempt < 3 {
+                            self.line(format!(
+                                "Download interrupted ({last_error}); retrying {} of 3.",
+                                attempt + 1
+                            ));
+                            for _ in 0..(attempt * 20) {
+                                cancel.check()?;
+                                thread::sleep(Duration::from_millis(100));
+                            }
+                        }
                     }
                 }
             }
@@ -165,6 +421,70 @@ impl<'a> InstallLog<'a> {
             "The download connection failed after 3 attempts: {last_error}"
         ))
     }
+}
+
+/// Original GitHub download URLs for a Gitea/lucia.st mirror asset, when it has a GitHub form.
+fn mirror_fallbacks(url: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let Some((_, rest)) = url.split_once("://") else {
+        return out;
+    };
+    let (authority, path) = match rest.find('/') {
+        Some(index) => (&rest[..index], &rest[index + 1..]),
+        None => (rest, ""),
+    };
+    let host = authority
+        .rsplit('@')
+        .next()
+        .unwrap_or(authority)
+        .split(':')
+        .next()
+        .unwrap_or(authority)
+        .to_ascii_lowercase();
+    let seg: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
+    let mut add_github = |owner: &str, repo: &str, tag: &str, asset: &str| {
+        // An owner with a dot is another host ("git.vodka.build"), not a GitHub name.
+        if owner.is_empty()
+            || owner.contains('.')
+            || repo.is_empty()
+            || tag.is_empty()
+            || asset.is_empty()
+        {
+            return;
+        }
+        let fallback = format!("https://github.com/{owner}/{repo}/releases/download/{tag}/{asset}");
+        if !fallback.eq_ignore_ascii_case(url) {
+            out.push(fallback);
+        }
+    };
+    if host == "git.gtahub.st" {
+        if seg.len() >= 6
+            && seg[0].eq_ignore_ascii_case("github")
+            && seg[1].contains("--")
+            && seg[2].eq_ignore_ascii_case("releases")
+            && seg[3].eq_ignore_ascii_case("download")
+        {
+            let (owner, repo) = seg[1].split_once("--").unwrap_or(("", ""));
+            add_github(owner, repo, seg[4], &seg[5..].join("/"));
+        } else if seg.len() >= 5
+            && seg[2].eq_ignore_ascii_case("releases")
+            && seg[3].eq_ignore_ascii_case("download")
+        {
+            add_github(seg[0], seg[1], seg[4], &seg[5..].join("/"));
+        }
+    } else if host == "lucia.st" {
+        if seg.len() >= 4 && seg[0].eq_ignore_ascii_case("releases") && seg[1].contains("--") {
+            let (owner, repo) = seg[1].split_once("--").unwrap_or(("", ""));
+            add_github(owner, repo, seg[2], &seg[3..].join("/"));
+        }
+    } else if host == "git.larpcity.xyz"
+        && seg.len() >= 5
+        && seg[2].eq_ignore_ascii_case("releases")
+        && seg[3].eq_ignore_ascii_case("download")
+    {
+        add_github(seg[0], seg[1], seg[4], &seg[5..].join("/"));
+    }
+    out
 }
 
 fn megabytes(bytes: u64) -> String {
@@ -178,22 +498,86 @@ fn megabytes(bytes: u64) -> String {
 
 // ---------------------------------------------------------------------------------------- install
 
+/// The release a port update installed: what the What's New popup shows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InstallRelease {
+    pub tag: String,
+    pub notes: String,
+    pub url: String,
+}
+
+/// One install's result, with the release details the UI needs after an update.
+#[derive(Debug, Clone, Default)]
+pub struct InstallResult {
+    pub message: String,
+    pub was_update: bool,
+    pub release: InstallRelease,
+}
+
 /// Installs or updates one port. Keeps `state.json` and `<port>/app`, `game`, `archive`, `logs` in sync.
 pub fn install(
+    local_root: &Path,
+    assets: Option<&AssetLayout>,
+    settings: &Settings,
+    port_id: &str,
+    recipe: &Recipe,
+    progress: &Reporter,
+) -> Result<String, String> {
+    install_with_result(local_root, assets, settings, port_id, recipe, progress)
+        .map(|result| result.message)
+}
+
+/// Repo overrides saved from Tools apply to every fetch path, not only update checks.
+fn repo_overridden_recipe(settings: &Settings, id: &str, recipe: &Recipe) -> Recipe {
+    let Some(map) = settings.raw("repoOverrides").and_then(Value::as_object) else {
+        return recipe.clone();
+    };
+    let Some(value) = map
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(id.trim()))
+        .and_then(|(_, value)| value.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return recipe.clone();
+    };
+    let mut owned = recipe.clone();
+    owned.repo = value.to_owned();
+    owned
+}
+
+pub fn install_with_result(
     local_root: &Path,
     _assets: Option<&AssetLayout>,
     settings: &Settings,
     port_id: &str,
     recipe: &Recipe,
     progress: &Reporter,
-) -> Result<String, String> {
+) -> Result<InstallResult, String> {
     let id = port_id.trim();
     if id.is_empty() {
         return Err("A port id is required.".to_owned());
     }
+    if is_running_anywhere(local_root, settings, id) {
+        return Err(format!("{id} is running. Stop it first."));
+    }
+    let recipe = repo_overridden_recipe(settings, id, recipe);
+    crate::net::remember_proxy(settings);
+    let cancel = Arc::new(InstallCancel::default());
+    let cancel_key = registry_key(id);
+    if let Ok(mut map) = install_cancels().lock() {
+        if map.contains_key(&cancel_key) {
+            return Err(format!("{id} is already being installed."));
+        }
+        map.insert(cancel_key.clone(), cancel.clone());
+    }
     crate::store::ensure_port_dirs(local_root, settings, id);
+    let _cancel_guard = CancelGuard {
+        key: cancel_key,
+        state: cancel.clone(),
+    };
     let log_path = crate::store::logs_dir(local_root, settings, id).join("install.log");
-    let mut log = InstallLog::new(progress, &log_path);
+    let mut log = InstallLog::with_cancel(progress, &log_path, cancel.clone());
 
     let state = crate::store::load_state(local_root, settings, id);
     let previous_phase = state_phase(&state);
@@ -227,23 +611,49 @@ pub fn install(
         Ok(())
     })();
 
-    if let Err(error) = validation {
-        log.line(format!("FAILED: {error}"));
-        let phase = if was_runnable {
-            previous_phase
-        } else {
-            "Failed".to_owned()
-        };
-        let _ = update_state(
+    // Keep the saves safe across an install or update, like the clients do. Some ports keep them in
+    // the folder an update replaces, so without a copy nothing is touched.
+    let save_catalog = crate::catalog::Catalog {
+        recipes: vec![recipe.clone()],
+        runners: Vec::new(),
+    };
+    let keep = settings.integer("autoSaveKeep", 5).max(0) as usize;
+    let ready = validation.and_then(|()| {
+        crate::saves_ops::auto_backup(
             local_root,
             settings,
+            &save_catalog,
             id,
-            &[
-                ("lastError", Value::String(error.clone())),
-                ("phase", Value::String(phase)),
-            ],
-        );
-        return Err(error);
+            "before update",
+            keep,
+        )
+        .map_err(|error| {
+            format!("Nothing was changed: the saves could not be backed up first ({error})")
+        })
+    });
+    match ready {
+        Ok(Some(path)) if !path.trim().is_empty() => {
+            log.line(format!("Save backup kept before update: {path}."));
+        }
+        Ok(_) => {}
+        Err(error) => {
+            log.line(format!("FAILED: {error}"));
+            let phase = if was_runnable {
+                previous_phase
+            } else {
+                "Failed".to_owned()
+            };
+            let _ = update_state(
+                local_root,
+                settings,
+                id,
+                &[
+                    ("lastError", Value::String(error.clone())),
+                    ("phase", Value::String(phase)),
+                ],
+            );
+            return Err(error);
+        }
     }
 
     if let Err(error) = update_state(
@@ -264,7 +674,7 @@ pub fn install(
         local_root,
         settings,
         id,
-        recipe,
+        &recipe,
         &game_root_raw,
         &game_root,
         &state,
@@ -298,30 +708,64 @@ pub fn install(
                     ),
                     ("refKind", Value::String(outcome.ref_kind)),
                     ("snapshot", snapshot),
+                    (
+                        "scannedUtc",
+                        if log.clean > 0 && log.unchecked.is_none() {
+                            Value::String(crate::store::now_iso())
+                        } else {
+                            Value::Null
+                        },
+                    ),
+                    (
+                        "scanNote",
+                        log.unchecked.clone().map_or(Value::Null, Value::String),
+                    ),
                 ],
             )?;
+            log.stage(0.0, 100.0);
             log.progress(Some(100.0), "Ready");
             log.line("Install finished.");
             let was_installed = is_ready_phase(&previous_phase) && was_runnable;
             let verb = if was_installed {
-                "Updated"
+                "updated"
             } else {
-                "Installed"
+                "installed"
             };
-            Ok(match outcome.installed_ref.as_deref() {
+            let message = match outcome.installed_ref.as_deref() {
                 Some(reference) if !reference.is_empty() => {
-                    format!("{verb} {id} ({reference})")
+                    format!("{id} was {verb} ({reference}).")
                 }
-                _ => format!("{verb} {id}"),
-            })
+                _ => format!("{id} was {verb}."),
+            };
+            let result = InstallResult {
+                message,
+                was_update: was_installed,
+                release: outcome.release,
+            };
+            if was_installed {
+                progress.release_installed(result.release.clone());
+            }
+            Ok(result)
         }
         Err(error) => {
+            let cancelled = cancel.is_cancelled();
+            let error = if cancelled {
+                INSTALL_CANCELLED.to_owned()
+            } else {
+                error
+            };
             let phase = if was_runnable {
                 previous_phase
+            } else if cancelled {
+                "Cancelled".to_owned()
             } else {
                 "Failed".to_owned()
             };
-            log.line(format!("FAILED: {error}"));
+            if cancelled {
+                log.line("Install cancelled.");
+            } else {
+                log.line(format!("FAILED: {error}"));
+            }
             let _ = update_state(
                 local_root,
                 settings,
@@ -336,12 +780,87 @@ pub fn install(
     }
 }
 
+/// Downloads or clones a port's source into the normal cache/checkout without extracting,
+/// linking, building or marking it installed. A later `install` reuses the cached download.
+pub fn prefetch(
+    local_root: &Path,
+    settings: &Settings,
+    port_id: &str,
+    recipe: &Recipe,
+    progress: &Reporter,
+) -> Result<String, String> {
+    let id = port_id.trim();
+    if id.is_empty() {
+        return Err("A port id is required.".to_owned());
+    }
+    let recipe = repo_overridden_recipe(settings, id, recipe);
+    crate::net::remember_proxy(settings);
+    crate::store::ensure_port_dirs(local_root, settings, id);
+    let log_path = crate::store::logs_dir(local_root, settings, id).join("prefetch.log");
+    let mut log = InstallLog::new(progress, &log_path);
+    log.line(format!(
+        "Prefetching {id} from {} ({})",
+        recipe.repo.trim(),
+        recipe.source.kind.trim()
+    ));
+
+    let size_text = |path: &Path| megabytes(fs::metadata(path).map(|meta| meta.len()).unwrap_or(0));
+    match recipe.source.kind.trim() {
+        "release" => {
+            let fetched = fetch_release_archive(local_root, settings, id, &recipe, &mut log)?;
+            let size = size_text(&fetched.file);
+            let message = format!(
+                "Downloaded {} ({size}). It installs once the required runtime packs are ready.",
+                fetched.asset.name
+            );
+            log.progress(Some(100.0), "Downloaded");
+            log.line(&message);
+            Ok(message)
+        }
+        "url" => {
+            let (file, name) = fetch_url_archive(local_root, settings, id, &recipe, &mut log)?;
+            let size = size_text(&file);
+            let message = format!(
+                "Downloaded {name} ({size}). It installs once the required runtime packs are ready."
+            );
+            log.progress(Some(100.0), "Downloaded");
+            log.line(&message);
+            Ok(message)
+        }
+        "git" => {
+            #[cfg(target_os = "windows")]
+            if !command_succeeds("git", &["--version"]) {
+                return Err(
+                    "Git is needed to download this port's source. Install it on the Runtime packs page, then retry the download."
+                        .to_owned(),
+                );
+            }
+            install_git(local_root, settings, id, &recipe, &mut log)?;
+            let message = format!(
+                "Downloaded the source for {id}. It builds and installs once the required runtime packs are ready."
+            );
+            log.progress(Some(100.0), "Source downloaded");
+            log.line(&message);
+            Ok(message)
+        }
+        kind => Err(format!(
+            "This port has no automatic download ({kind}). Pick another port, or install it later from Ports."
+        )),
+    }
+}
+
 struct InstallOutcome {
     installed_ref: Option<String>,
     ref_kind: String,
     exe: Option<String>,
     work_dir: Option<String>,
     snapshot: Value,
+    release: InstallRelease,
+}
+
+struct ReleaseInstall {
+    installed_ref: String,
+    release: InstallRelease,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -355,6 +874,13 @@ fn run_install(
     state: &Value,
     log: &mut InstallLog<'_>,
 ) -> Result<InstallOutcome, String> {
+    log.cancel.check()?;
+    let builds = matches!(
+        recipe.prep.kind.trim().to_ascii_lowercase().as_str(),
+        "cargo" | "setup-cmd"
+    );
+    log.builds.set(builds);
+    log.stage(1.0, 10.0);
     crate::store::ensure_port_dirs(local_root, settings, port_id);
     let app = crate::store::app_dir(local_root, settings, port_id);
     let game_dir = crate::store::game_dir(local_root, settings, port_id);
@@ -374,48 +900,86 @@ fn run_install(
 
     if snapshot_empty || game_dir_empty || !old_game_root.eq_ignore_ascii_case(game_root_raw) {
         log.progress(None, "Linking game files");
+        // If this is cut short, the next install links again instead of trusting half a folder.
+        update_state(local_root, settings, port_id, &[("snapshot", json!([]))])?;
         if game_dir.exists() {
             clear_dir(&game_dir)?;
         }
         fs::create_dir_all(&game_dir)
             .map_err(|error| format!("{}: {error}", game_dir.display()))?;
 
-        let result = link_game_files(game_root, &game_dir, &recipe.writable, &mut |done| {
-            log.progress(None, format!("Linking game files · {done}"));
-        })?;
+        let cancel = log.cancel.clone();
+        let result = link_game_files(
+            game_root,
+            &game_dir,
+            &recipe.writable,
+            &cancel,
+            &mut |done, total| {
+                log.progress(
+                    Some(done as f64 * 100.0 / total.max(1) as f64),
+                    format!("Linking game files, {done} of {total}"),
+                );
+            },
+        )?;
         log.line(format!(
             "Linked {} files, copied {} of {}.",
             result.linked, result.copied, result.total
         ));
+        if result.symlinked > 0 {
+            log.line(format!(
+                "Symlinked {}: this filesystem cannot hardlink. No space is used, but keep the game folder where it is.",
+count_text(result.symlinked, "file")));
+        }
         if result.copied > 0 {
             log.line(format!(
-                "Copied {} file(s) instead of linking — that uses real disk space.",
-                result.copied
+                "Copied {} instead of linking. That uses real disk space.",
+                count_text(result.copied, "file")
             ));
         }
         if result.skipped > 0 {
             log.line(format!(
-                "Skipped {} protected or unreadable file(s).",
-                result.skipped
+                "Skipped {}.",
+                count_text(result.skipped, "protected or unreadable file")
             ));
         }
         snapshot = serde_json::to_value(snapshot_dir(game_root))
             .map_err(|error| format!("could not store the game snapshot: {error}"))?;
     }
 
+    #[cfg(not(target_os = "windows"))]
+    if port_id.eq_ignore_ascii_case("pengvin") {
+        if find_game_exe(&game_dir).is_none()
+            && let Some(real) = find_real_game_exe(game_root_raw, 0)
+        {
+            link_game_exe_into(&game_dir, &real, log);
+        }
+        ensure_pengvin_game_names(&game_dir, log);
+    }
+
     // 2. the port itself
+    log.cancel.check()?;
     let kind = recipe.source.kind.trim();
+    let mut release = InstallRelease::default();
+    log.stage(10.0, if builds { 25.0 } else { 75.0 });
     let (installed_ref, ref_kind) = match kind {
         "url" => (
             Some(install_url(local_root, settings, port_id, recipe, log)?),
             "url".to_owned(),
         ),
-        "release" => (
-            Some(install_release(local_root, settings, port_id, recipe, log)?),
-            "release".to_owned(),
-        ),
+        "release" => {
+            let installed = install_release(local_root, settings, port_id, recipe, log)?;
+            release = installed.release;
+            (Some(installed.installed_ref), "release".to_owned())
+        }
         "git" => {
             install_git(local_root, settings, port_id, recipe, log)?;
+            // What an earlier build left in target came from source that was checked then.
+            for entry in fs::read_dir(&app).into_iter().flatten().flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name != ".git" && name != "target" && !entry.path().is_symlink() {
+                    log.virus_check(&entry.path(), &name, settings)?;
+                }
+            }
             (run_git_head(&app), "git".to_owned())
         }
         "manual" => {
@@ -427,7 +991,66 @@ fn run_install(
     };
 
     // 3. whatever the project needs before it runs
+    log.cancel.check()?;
+    log.next(if builds { 0.1 } else { 0.5 });
     prep(settings, recipe, &app, &game_dir, log)?;
+    log.cancel.check()?;
+    #[cfg(not(target_os = "windows"))]
+    if recipe
+        .extra
+        .get("linuxCompiler")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        log.next(0.5);
+        log.progress(None, "Installing the shader compiler");
+        ensure_linux_d3dcompiler(&app, settings, log)?;
+        log.cancel.check()?;
+    }
+
+    // A port that rewrote one of the linked game files did so through the link: report it once here.
+    let prior: Vec<FileStamp> = serde_json::from_value(snapshot.clone()).unwrap_or_default();
+    if !prior.is_empty() {
+        let changed = verify_game_folder(game_root, &prior);
+        let damaged: Vec<&String> = changed.iter().filter(|rel| is_game_asset(rel)).collect();
+        if !damaged.is_empty() {
+            if recipe.prep.kind.trim() == "setup-cmd" {
+                return Err(format!(
+                    "The port's own setup changed {} of your game files: {}. Check them before playing.",
+                    damaged.len(),
+                    damaged
+                        .iter()
+                        .take(3)
+                        .map(|rel| rel.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+            log.line(format!(
+                "WARNING: {} changed while installing ({}). The launcher only links the game files, so another program wrote them: the game running in another port, a backup or antivirus tool, or a script you ran. Check them if that was not you.",
+count_text(damaged.len(), "game file"),
+damaged
+                    .iter()
+                    .take(3)
+                    .map(|rel| rel.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")));
+            snapshot = serde_json::to_value(snapshot_dir(game_root))
+                .map_err(|error| format!("could not store the game snapshot: {error}"))?;
+        }
+        let others: Vec<&String> = changed.iter().filter(|rel| !is_game_asset(rel)).collect();
+        if !others.is_empty() {
+            log.line(format!(
+                "Note: {} in the game folder changed while installing ({}). None is a game archive or executable, so this is another program writing there, usually a mod.",
+count_text(others.len(), "other file"),
+others
+                    .iter()
+                    .take(3)
+                    .map(|rel| rel.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")));
+        }
+    }
 
     let exe = resolve_port_path(local_root, settings, port_id, &recipe.run.exe)
         .map(|path| path.to_string_lossy().into_owned());
@@ -440,6 +1063,7 @@ fn run_install(
         exe,
         work_dir,
         snapshot,
+        release,
     })
 }
 
@@ -478,6 +1102,13 @@ fn dest_dir(local_root: &Path, settings: &Settings, port_id: &str, recipe: &Reci
     }
 }
 
+struct FetchedRelease {
+    asset: ReleaseAsset,
+    file: PathBuf,
+    file_name: String,
+}
+
+/// Downloads and verifies the archive only, so the normal install can reuse it.
 fn install_url(
     local_root: &Path,
     settings: &Settings,
@@ -485,7 +1116,30 @@ fn install_url(
     recipe: &Recipe,
     log: &mut InstallLog<'_>,
 ) -> Result<String, String> {
+    let (file, name) = fetch_url_archive(local_root, settings, port_id, recipe, log)?;
+    let dest = dest_dir(local_root, settings, port_id, recipe);
+    fs::create_dir_all(&dest).map_err(|error| format!("{}: {error}", dest.display()))?;
+
+    if is_archive(&name) {
+        log.unpacking();
+        log.progress(None, format!("Extracting {name}"));
+        unpack_port(local_root, settings, port_id, recipe, &file, &dest, log)?;
+    } else {
+        log.progress(None, format!("Placing {name}"));
+        place_single(&file, &dest, &name)?;
+    }
+    Ok(format!("board:{name}"))
+}
+
+fn fetch_url_archive(
+    local_root: &Path,
+    settings: &Settings,
+    port_id: &str,
+    recipe: &Recipe,
+    log: &mut InstallLog<'_>,
+) -> Result<(PathBuf, String), String> {
     let address = recipe.source.url.trim();
+    log.cancel.check()?;
     if address.is_empty() || !address.contains("://") {
         return Err("This port has no download address in its recipe.".to_owned());
     }
@@ -519,23 +1173,15 @@ fn install_url(
                 .to_owned(),
         );
     }
+    log.cancel.check()?;
     log.line(if expected.is_some() {
         "SHA-256 matches the recipe."
     } else {
         "Downloaded; the recipe carries no checksum."
     });
+    log.virus_check(&file, &name, settings)?;
 
-    let dest = dest_dir(local_root, settings, port_id, recipe);
-    fs::create_dir_all(&dest).map_err(|error| format!("{}: {error}", dest.display()))?;
-
-    if is_zip(&name) {
-        log.progress(None, format!("Extracting {name}"));
-        extract_flat(&file, &dest, log)?;
-    } else {
-        log.progress(None, format!("Placing {name}"));
-        place_single(&file, &dest, &name)?;
-    }
-    Ok(format!("board:{name}"))
+    Ok((file, name))
 }
 
 fn install_release(
@@ -544,7 +1190,46 @@ fn install_release(
     port_id: &str,
     recipe: &Recipe,
     log: &mut InstallLog<'_>,
-) -> Result<String, String> {
+) -> Result<ReleaseInstall, String> {
+    let fetched = fetch_release_archive(local_root, settings, port_id, recipe, log)?;
+    let FetchedRelease {
+        asset,
+        file,
+        file_name,
+    } = fetched;
+    let release = InstallRelease {
+        tag: asset.tag.clone(),
+        notes: asset.notes.clone(),
+        url: asset.html_url.clone(),
+    };
+    let dest = dest_dir(local_root, settings, port_id, recipe);
+    fs::create_dir_all(&dest).map_err(|error| format!("{}: {error}", dest.display()))?;
+
+    if is_archive(&asset.name) {
+        log.unpacking();
+        log.progress(None, format!("Extracting {}", asset.name));
+        unpack_port(local_root, settings, port_id, recipe, &file, &dest, log)?;
+    } else {
+        log.progress(None, format!("Placing {}", asset.name));
+        // Under the name the recipe starts, also when the release names it otherwise.
+        let glob = recipe.source.asset.trim();
+        let plain = !glob.contains(['*', '?', '|', '[']) && glob.to_lowercase().ends_with(".exe");
+        place_single(&file, &dest, if plain { glob } else { &file_name })?;
+    }
+    Ok(ReleaseInstall {
+        installed_ref: asset.tag,
+        release,
+    })
+}
+
+fn fetch_release_archive(
+    local_root: &Path,
+    settings: &Settings,
+    port_id: &str,
+    recipe: &Recipe,
+    log: &mut InstallLog<'_>,
+) -> Result<FetchedRelease, String> {
+    log.cancel.check()?;
     let pinned = map_setting(settings, "portVersions", port_id);
     let preferred = map_setting(settings, "portAssets", port_id);
     let tag_glob = if pinned.is_empty() {
@@ -559,14 +1244,13 @@ fn install_release(
     } else {
         pinned
     };
-    let asset = resolve_release(
-        &recipe.repo,
-        &recipe.source.asset,
-        &tag_glob,
-        &preferred,
-        settings,
-    )?;
-    let _ = (&asset.notes, &asset.html_url);
+    let resolve =
+        |repo: &str| resolve_release(repo, &recipe.source.asset, &tag_glob, &preferred, settings);
+    let found = resolve(&recipe.repo);
+    let asset = match from_copy(settings, recipe, log, &found) {
+        Some(copy) => resolve(&copy.repo)?,
+        None => found?,
+    };
     log.line(format!(
         "Release asset: {} ({})",
         asset.name,
@@ -605,6 +1289,15 @@ fn install_release(
     let digest = asset
         .digest
         .as_deref()
+        // A recipe that is tied to one release can name the checksum of its file.
+        .or((asset.tag
+            == recipe
+                .source
+                .extra
+                .get("tag")
+                .and_then(Value::as_str)
+                .unwrap_or(""))
+        .then_some(recipe.source.sha256.as_str()))
         .map(str::trim)
         .filter(|digest| !digest.is_empty());
     if let Some(digest) = digest {
@@ -618,7 +1311,7 @@ fn install_release(
             if !digest_matches(&file, digest) {
                 let _ = fs::remove_file(&file);
                 return Err(
-                    "The downloaded file does not match the checksum GitHub publishes for this release. Nothing was installed — try again, and do not run that file by hand."
+                    "The downloaded file does not match the checksum published for this release. Nothing was installed. Try again, and do not run that file by hand."
                         .to_owned(),
                 );
             }
@@ -627,18 +1320,94 @@ fn install_release(
     } else {
         log.line("No published checksum for this asset; size only.");
     }
+    log.virus_check(&file, &asset.name, settings)?;
 
-    let dest = dest_dir(local_root, settings, port_id, recipe);
-    fs::create_dir_all(&dest).map_err(|error| format!("{}: {error}", dest.display()))?;
+    Ok(FetchedRelease {
+        asset,
+        file,
+        file_name,
+    })
+}
 
-    if is_zip(&asset.name) {
-        log.progress(None, format!("Extracting {}", asset.name));
-        extract_flat(&file, &dest, log)?;
-    } else {
-        log.progress(None, format!("Placing {}", asset.name));
-        place_single(&file, &dest, &file_name)?;
+/// Puts a downloaded package in place, keeping the files the player's mods added.
+fn unpack_port(
+    local_root: &Path,
+    settings: &Settings,
+    port_id: &str,
+    recipe: &Recipe,
+    file: &Path,
+    dest: &Path,
+    log: &mut InstallLog<'_>,
+) -> Result<(), String> {
+    let kept = crate::mods_actions::stash_port_files(local_root, settings, port_id);
+    let port = crate::store::port_dir(local_root, settings, port_id);
+    let program = resolve_port_path(local_root, settings, port_id, &recipe.run.exe);
+    let result = replacing_program(&port, program.as_deref(), || extract_flat(file, dest, log));
+    crate::mods_actions::restore_port_files(local_root, settings, port_id, kept.as_deref());
+    result
+}
+
+/// Runs `unpack` with the port's program set aside. A new version that renamed its program would
+/// otherwise keep starting the old one, which nothing in the package replaces.
+fn replacing_program(
+    port: &Path,
+    program: Option<&Path>,
+    unpack: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let Some(program) = program.filter(|path| {
+        path.extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+            && path.is_file()
+    }) else {
+        return unpack();
+    };
+    let aside = program.with_extension("exe.old");
+    let _ = fs::remove_file(&aside);
+    fs::rename(program, &aside).map_err(|error| {
+        format!(
+            "{}: {error}. Close the port and try again.",
+            program.display()
+        )
+    })?;
+    let result = unpack();
+    if program.is_file() {
+        let _ = fs::remove_file(&aside);
+    } else if result.is_err() || find_port_executable(port, program).is_none() {
+        fs::rename(&aside, program).map_err(|error| format!("{}: {error}", program.display()))?;
     }
-    Ok(asset.tag)
+    result
+}
+
+/// Saves an older version of the port kept in another folder, copied over once.
+#[cfg(target_os = "linux")]
+fn bring_old_saves(
+    local_root: &Path,
+    settings: &Settings,
+    recipe: &Recipe,
+    id: &str,
+    old: &str,
+    progress: &Reporter,
+) {
+    let folder = |recipe: Recipe| {
+        let catalog = Catalog {
+            recipes: vec![recipe],
+            runners: Vec::new(),
+        };
+        crate::saves_ops::save_dir(local_root, settings, &catalog, id)
+    };
+    let new = folder(recipe.clone());
+    let old = folder(Recipe {
+        saves: old.to_owned(),
+        saves_linux: String::new(),
+        ..recipe.clone()
+    });
+    if new == old || new.is_dir() || !old.is_dir() {
+        return;
+    }
+    match copy_newer(&old, &new) {
+        Ok(()) => progress.log("Copied the saves of the older version."),
+        Err(error) => progress.log(format!("The older saves were not copied: {error}")),
+    }
 }
 
 fn place_single(file: &Path, dest: &Path, name: &str) -> Result<(), String> {
@@ -649,10 +1418,6 @@ fn place_single(file: &Path, dest: &Path, name: &str) -> Result<(), String> {
     fs::copy(file, &target)
         .map(|_| ())
         .map_err(|error| format!("{}: {error}", target.display()))
-}
-
-fn is_zip(name: &str) -> bool {
-    name.to_ascii_lowercase().ends_with(".zip")
 }
 
 fn file_name_from_url(url: &str) -> String {
@@ -676,7 +1441,46 @@ fn install_git(
     recipe: &Recipe,
     log: &mut InstallLog<'_>,
 ) -> Result<(), String> {
+    let result = checkout(local_root, settings, port_id, recipe, log);
+    match from_copy(settings, recipe, log, &result) {
+        Some(copy) => checkout(local_root, settings, port_id, &copy, log),
+        None => result,
+    }
+}
+
+/// The same recipe pointed at a copy, when a fetch failed because GitHub no longer has the port.
+fn from_copy<T>(
+    settings: &Settings,
+    recipe: &Recipe,
+    log: &mut InstallLog<'_>,
+    result: &Result<T, String>,
+) -> Option<Recipe> {
+    if result.is_ok() || log.cancel.is_cancelled() {
+        return None;
+    }
+    let repo = crate::mirrors::find(&recipe.repo, settings)?;
+    log.line(format!(
+        "GitHub no longer has {}. Using the copy on GTA HUB: {repo}",
+        recipe.repo.trim()
+    ));
+    let mut copy = recipe.clone();
+    copy.repo = repo;
+    copy.extra.remove("clone");
+    Some(copy)
+}
+
+fn checkout(
+    local_root: &Path,
+    settings: &Settings,
+    port_id: &str,
+    recipe: &Recipe,
+    log: &mut InstallLog<'_>,
+) -> Result<(), String> {
     log.progress(None, "Checking git");
+    // pkexec has no terminal for a package manager's [Y/n] prompt; ensure_linux_tools uses the
+    // non-interactive install flags (apt-get install -y, dnf -y, pacman --noconfirm, zypper -n).
+    #[cfg(not(target_os = "windows"))]
+    ensure_linux_tools(&["git".to_owned()], log)?;
     let app = crate::store::app_dir(local_root, settings, port_id);
     fs::create_dir_all(&app).map_err(|error| format!("{}: {error}", app.display()))?;
     if recipe.repo.trim().is_empty() {
@@ -692,57 +1496,77 @@ fn install_git(
                 .to_owned(),
         );
     }
-    let has_git = app.join(".git").is_dir() && app.join(".git").join("HEAD").is_file();
-    log.progress(
-        None,
-        if has_git {
-            "Updating source".to_owned()
-        } else {
-            format!("Cloning {}", recipe.repo.trim())
-        },
-    );
-
-    if !has_git {
-        clear_dir(&app)?;
-    }
     let mut env = BTreeMap::new();
     env.insert("GIT_TERMINAL_PROMPT".to_owned(), "0".to_owned());
+    // A cancelled clone leaves a .git folder without a commit; only a real checkout can be updated.
+    let has_git = app.join(".git").is_dir() && run_git_head(&app).is_some();
+    let branch = recipe.branch.trim().to_owned();
+    let cancel = log.cancel.clone();
+    let git = |argv: &[&str], log: &mut InstallLog<'_>| {
+        let argv: Vec<String> = argv.iter().map(|arg| (*arg).to_owned()).collect();
+        run_argv_streaming_cancellable(
+            "git",
+            &argv,
+            &app,
+            &env,
+            Some(cancel.as_ref()),
+            &mut |line| log.line(line),
+        )
+    };
 
     if has_git {
-        let reset = ["reset", "--hard", "-q", "HEAD"].map(str::to_owned);
-        if let Err(error) =
-            run_argv_streaming("git", &reset, &app, &env, &mut |line| log.line(line))
-        {
-            log.line(format!("Could not reset the checkout: {error}"));
+        log.progress(None, "Updating source");
+        // Follow the branch as it is upstream now, also after a force-push, a moved repository or
+        // a changed repository link. `pull` would refuse all three for good.
+        git(&["remote", "set-url", "origin", &url], log)?;
+        let code = git(
+            &["fetch", "--progress", "--depth", "1", "origin", &branch],
+            log,
+        )?;
+        if code != 0 {
+            return Err(format!(
+                "git exited with {code}. The existing checkout was kept; Retry tries again."
+            ));
         }
+        let code = git(&["reset", "--hard", "-q", "FETCH_HEAD"], log)?;
+        return if code == 0 {
+            Ok(())
+        } else {
+            Err(format!(
+                "git exited with {code} while updating the checkout. Retry tries again."
+            ))
+        };
     }
 
-    let argv: Vec<String> = if has_git {
-        vec!["pull".to_owned(), "--ff-only".to_owned()]
-    } else {
-        vec![
-            "clone".to_owned(),
-            "--depth".to_owned(),
-            "1".to_owned(),
-            "--branch".to_owned(),
-            recipe.branch.trim().to_owned(),
-            url,
-            app.to_string_lossy().into_owned(),
-        ]
-    };
-    let code = run_argv_streaming("git", &argv, &app, &env, &mut |line| log.line(line))?;
-    if code != 0 {
-        if let Err(error) = clear_dir(&app) {
-            log.line(format!("Could not clear the checkout: {error}"));
-        }
-        return Err(format!(
-            "git exited with {code}. The checkout was cleared; Retry starts clean."
-        ));
+    log.progress(None, format!("Cloning {}", recipe.repo.trim()));
+    clear_dir(&app)?;
+    let target = app.to_string_lossy().into_owned();
+    let result = git(
+        &[
+            "clone",
+            "--progress",
+            "--depth",
+            "1",
+            "--branch",
+            &branch,
+            &url,
+            &target,
+        ],
+        log,
+    );
+    if matches!(result, Ok(0)) {
+        return Ok(());
     }
-    Ok(())
+    if let Err(error) = clear_dir(&app) {
+        log.line(format!("Could not clear the partial checkout: {error}"));
+    }
+    let code = result?;
+    Err(format!(
+        "git exited with {code}. The partial checkout was cleared; Retry starts clean."
+    ))
 }
 
-fn clone_url(recipe: &Recipe) -> String {
+pub(crate) fn clone_url(recipe: &Recipe) -> String {
     if let Some(clone) = recipe
         .extra
         .get("clone")
@@ -805,7 +1629,7 @@ fn clone_url(recipe: &Recipe) -> String {
 
 fn run_git_head(app: &Path) -> Option<String> {
     let env = BTreeMap::from([("GIT_TERMINAL_PROMPT".to_owned(), "0".to_owned())]);
-    let output = Command::new("git")
+    let output = vl_platform::command("git")
         .args(["rev-parse", "HEAD"])
         .current_dir(app)
         .stdin(Stdio::null())
@@ -859,8 +1683,18 @@ fn write_recipe_files(
             .replace("{game}", &game_text)
             .replace("{gameExe}", game_exe.unwrap_or(""))
             .replace("{port}", &port_text);
-        if let Err(error) = fs::write(&target, text) {
+        if let Err(error) = fs::write(&target, &text) {
             warnings.push(format!("{}: {error}", target.display()));
+        }
+        #[cfg(unix)]
+        if file.path.to_ascii_lowercase().ends_with(".sh") || text.starts_with("#!") {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = match fs::metadata(&target) {
+                Ok(meta) => meta.permissions(),
+                Err(_) => continue,
+            };
+            permissions.set_mode(permissions.mode() | 0o111);
+            let _ = fs::set_permissions(&target, permissions);
         }
     }
     warnings
@@ -873,12 +1707,15 @@ fn prep(
     game_dir: &Path,
     log: &mut InstallLog<'_>,
 ) -> Result<(), String> {
+    log.cancel.check()?;
     let game_exe = find_game_exe(game_dir).map(|path| path.to_string_lossy().into_owned());
     for warning in write_recipe_files(app, recipe, game_dir, game_exe.as_deref()) {
         log.line(warning);
     }
+    log.cancel.check()?;
 
     fetch_prep_files(app, recipe, settings, log)?;
+    log.cancel.check()?;
 
     let kind = recipe.prep.kind.trim().to_ascii_lowercase();
     match kind.as_str() {
@@ -892,18 +1729,11 @@ fn prep(
 }
 
 fn command_succeeds(program: &str, args: &[&str]) -> bool {
-    let mut command = Command::new(program);
-    command
+    vl_platform::command(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
-    }
-    command
+        .stderr(Stdio::null())
         .status()
         .map(|status| status.success())
         .unwrap_or(false)
@@ -916,7 +1746,8 @@ fn find_cargo() -> Option<String> {
     let home = std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
         .map(PathBuf::from)?;
-    let local = home.join(".cargo").join("bin").join("cargo.exe");
+    let exe = if cfg!(windows) { "cargo.exe" } else { "cargo" };
+    let local = home.join(".cargo").join("bin").join(exe);
     local
         .is_file()
         .then(|| local.to_string_lossy().into_owned())
@@ -985,13 +1816,145 @@ fn cargo_build_argv(prep_args: &str, jobs: usize) -> Vec<String> {
     argv
 }
 
+/// The PATH build tools start from: this process's own plus freshly installed Git and Rust.
+fn base_path() -> String {
+    #[cfg(target_os = "windows")]
+    if let Some(path) = vl_platform::tool_path() {
+        return path;
+    }
+    std::env::var("PATH").unwrap_or_default()
+}
+
+/// Visual Studio's linker, which Rust's default Windows toolchain needs.
+#[cfg(target_os = "windows")]
+fn has_msvc_linker() -> bool {
+    // Git's own usr/bin/link.exe is a different program.
+    let on_path = std::env::split_paths(&base_path())
+        .filter(|dir| !dir.to_string_lossy().to_ascii_lowercase().contains("git"))
+        .any(|dir| dir.join("link.exe").is_file() && dir.join("cl.exe").is_file());
+    if on_path {
+        return true;
+    }
+    let Some(vswhere) = std::env::var_os("ProgramFiles(x86)")
+        .map(|root| PathBuf::from(root).join("Microsoft Visual Studio/Installer/vswhere.exe"))
+    else {
+        return false;
+    };
+    vl_platform::command(vswhere)
+        .args([
+            "-latest",
+            "-products",
+            "*",
+            "-requires",
+            "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+            "-property",
+            "installationPath",
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .is_ok_and(|output| {
+            let root = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+            !root.is_empty() && Path::new(&root).join("VC/Tools/MSVC").is_dir()
+        })
+}
+
+/// Without Visual Studio's build tools, Rust can build with its GNU toolchain and a per-user MinGW,
+/// neither of which needs administrator rights. Installs whichever is missing.
+#[cfg(target_os = "windows")]
+fn ensure_gnu_toolchain(cargo: &str, log: &mut InstallLog<'_>) -> Result<(), String> {
+    let cancel = log.cancel.clone();
+    let run = |program: &str, args: &[&str], log: &mut InstallLog<'_>| {
+        let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        run_argv_streaming_cancellable(
+            program,
+            &args,
+            &std::env::temp_dir(),
+            &BTreeMap::new(),
+            Some(cancel.as_ref()),
+            |line| log.line(line),
+        )
+    };
+    if find_mingw_gcc().is_none() {
+        log.next(0.1);
+        log.progress(None, "Installing a compiler for this PC");
+        log.line("No C++ build tools and no MinGW found. Installing a portable MinGW (per user)…");
+        let result = run(
+            "winget",
+            &[
+                "install",
+                "--id",
+                "BrechtSanders.WinLibs.POSIX.UCRT",
+                "-e",
+                "--accept-package-agreements",
+                "--accept-source-agreements",
+            ],
+            log,
+        );
+        log.cancel.check()?;
+        if let Err(error) = result {
+            log.line(format!("winget failed: {error}"));
+        }
+    }
+    if !command_succeeds(cargo, &["+stable-x86_64-pc-windows-gnu", "--version"]) {
+        log.next(0.1);
+        log.progress(None, "Installing Rust's GNU toolchain");
+        let result = run(
+            "rustup",
+            &[
+                "toolchain",
+                "install",
+                "stable-x86_64-pc-windows-gnu",
+                "--profile",
+                "minimal",
+            ],
+            log,
+        );
+        log.cancel.check()?;
+        if let Err(error) = result {
+            log.line(format!("rustup failed: {error}"));
+        }
+    }
+    if find_mingw_gcc().is_some()
+        && command_succeeds(cargo, &["+stable-x86_64-pc-windows-gnu", "--version"])
+    {
+        Ok(())
+    } else {
+        Err("This port is built on your PC and needs a C++ linker. Install \"Desktop development with C++\" from the Visual Studio Build Tools, then press Retry install.".to_owned())
+    }
+}
+
+/// Rust flags for the GNU Windows link: MinGW needs libuuid for the Windows SDK's IID_* symbols.
+fn gnu_rustflags(existing: Option<&str>) -> String {
+    let existing = existing.unwrap_or("").trim();
+    if existing
+        .split_whitespace()
+        .any(|part| part == "link-arg=-luuid")
+    {
+        existing.to_owned()
+    } else if existing.is_empty() {
+        "-C link-arg=-luuid".to_owned()
+    } else {
+        format!("{existing} -C link-arg=-luuid")
+    }
+}
+
 fn prep_build_env(
     kind: &str,
     app: &Path,
     log: &mut InstallLog<'_>,
-) -> (BTreeMap<String, String>, bool) {
+) -> Result<(BTreeMap<String, String>, bool), String> {
     let mut env = BTreeMap::new();
     let cargo = find_cargo();
+    #[cfg(target_os = "windows")]
+    {
+        let Some(cargo) = cargo.as_deref() else {
+            return Ok((env, false));
+        };
+        if has_msvc_linker() {
+            return Ok((env, false));
+        }
+        ensure_gnu_toolchain(cargo, log)?;
+    }
     let gcc = find_mingw_gcc();
     let gnu_ready = cargo.as_deref().is_some_and(|cargo| {
         command_succeeds(cargo, &["+stable-x86_64-pc-windows-gnu", "--version"])
@@ -999,7 +1962,7 @@ fn prep_build_env(
     if let (Some(gcc), true) = (gcc, gnu_ready)
         && let Some(mingw_bin) = gcc.parent()
     {
-        let old_path = std::env::var("PATH").unwrap_or_default();
+        let old_path = base_path();
         let joined = std::env::join_paths(
             std::iter::once(mingw_bin.to_path_buf()).chain(std::env::split_paths(&old_path)),
         )
@@ -1013,6 +1976,12 @@ fn prep_build_env(
         env.insert(
             "CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER".to_owned(),
             gcc.to_string_lossy().into_owned(),
+        );
+        // MinGW's C++ links need IID_IUnknown and friends from libuuid; MSVC links uuid.lib
+        // automatically. Without it a port whose C++ shim compares IIDs fails to link.
+        env.insert(
+            "RUSTFLAGS".to_owned(),
+            gnu_rustflags(std::env::var("RUSTFLAGS").ok().as_deref()),
         );
         log.line(format!(
             "Building with Rust's GNU toolchain via {}.",
@@ -1048,9 +2017,366 @@ fn prep_build_env(
                 }
             }
         }
-        return (env, true);
+        return Ok((env, true));
     }
-    (env, false)
+    Ok((env, false))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn linux_which(name: &str) -> Option<PathBuf> {
+    which_in_tool_path(name).or_else(|| {
+        std::env::var_os("PATH").and_then(|path| {
+            std::env::split_paths(&path)
+                .map(|dir| dir.join(name))
+                .find(|candidate| candidate.is_file())
+        })
+    })
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_windows_target(app: &Path, run_exe: &str) -> bool {
+    if run_exe.trim().to_ascii_lowercase().ends_with(".exe") {
+        return true;
+    }
+    fn walk(dir: &Path, depth: usize) -> bool {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return false;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if path.is_dir() {
+                if matches!(name.as_str(), "target" | ".git" | "node_modules") {
+                    continue;
+                }
+                if depth < 2 && walk(&path, depth + 1) {
+                    return true;
+                }
+            } else if name == "cargo.toml"
+                && let Ok(text) = fs::read_to_string(&path)
+            {
+                for line in text.lines() {
+                    let trimmed = line.trim_start();
+                    if ["windows =", "windows-sys =", "winapi ="]
+                        .iter()
+                        .any(|prefix| trimmed.starts_with(prefix))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+    walk(app, 0)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn ensure_linux_mingw(log: &mut InstallLog<'_>) -> Result<PathBuf, String> {
+    if let Some(found) = linux_which("x86_64-w64-mingw32-gcc") {
+        return Ok(found);
+    }
+    let family = linux_family();
+    let package = linux_tool_package("x86_64-w64-mingw32-gcc", family)
+        .unwrap_or("mingw64-gcc")
+        .to_owned();
+    if !linux_immutable() && which_in_tool_path("pkexec").is_some() {
+        if let Err(error) = ensure_linux_tools(&["x86_64-w64-mingw32-gcc".to_owned()], log) {
+            log.line(format!(
+                "Could not install the GCC MinGW linker automatically: {error}"
+            ));
+        }
+        if let Some(found) = linux_which("x86_64-w64-mingw32-gcc") {
+            return Ok(found);
+        }
+    }
+    if linux_immutable() {
+        return Err(format!(
+            "This system is an immutable image, so a GCC MinGW has to be layered in and the machine restarted: {}. After the restart, press Retry install. The portable LLVM/MinGW this launcher can download has no libgcc, which a Rust Windows build needs.",
+            immutable_install_hint(&[package])
+        ));
+    }
+    Err(format!(
+        "A GCC MinGW (x86_64-w64-mingw32-gcc) with libgcc is missing. Install the GCC MinGW with: {}. Then press Retry install.",
+        linux_install_hint(family, &[package])
+    ))
+}
+
+/// The environment for `cargo build --target x86_64-pc-windows-gnu` with the MinGW linker.
+#[cfg(not(target_os = "windows"))]
+fn prepare_windows_target_linux(
+    app: &Path,
+    log: &mut InstallLog<'_>,
+) -> Result<(String, BTreeMap<String, String>), String> {
+    let gcc = ensure_linux_mingw(log)?;
+    let rustup = linux_which("rustup");
+    let mut toolchain_name: Option<String> = None;
+    let mut cargo = find_cargo().unwrap_or_else(|| "cargo".to_owned());
+    if let Some(rustup) = &rustup {
+        let active = || -> Option<String> {
+            vl_platform::command(rustup)
+                .args(["show", "active-toolchain"])
+                .current_dir(app)
+                .stderr(Stdio::null())
+                .output()
+                .ok()
+                .filter(|output| output.status.success())
+                .and_then(|output| {
+                    String::from_utf8_lossy(&output.stdout)
+                        .split_whitespace()
+                        .next()
+                        .map(str::to_owned)
+                })
+        };
+        let mut name = active();
+        if name.is_none() {
+            log.line("Resolving the Rust toolchain this port pins.");
+            let _ = vl_platform::command(rustup)
+                .arg("show")
+                .current_dir(app)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+            name = active();
+        }
+        toolchain_name = name;
+        if let Ok(output) = vl_platform::command(rustup)
+            .args(["which", "cargo"])
+            .current_dir(app)
+            .output()
+            && output.status.success()
+        {
+            let path = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+            if Path::new(&path).is_file() {
+                cargo = path;
+            }
+        }
+        let mut list_args = vec!["target", "list", "--installed"];
+        if let Some(tc) = &toolchain_name {
+            list_args.push("--toolchain");
+            list_args.push(tc);
+        }
+        let installed = vl_platform::command(rustup)
+            .args(&list_args)
+            .current_dir(app)
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+            .unwrap_or_default();
+        if !installed
+            .lines()
+            .any(|line| line.trim() == "x86_64-pc-windows-gnu")
+        {
+            log.line(format!(
+                "Adding Rust's x86_64-pc-windows-gnu target{} (once).",
+                toolchain_name
+                    .as_deref()
+                    .map(|name| format!(" to {name}"))
+                    .unwrap_or_default()
+            ));
+            let mut add_args = vec!["target", "add"];
+            if let Some(tc) = &toolchain_name {
+                add_args.push("--toolchain");
+                add_args.push(tc);
+            }
+            add_args.push("x86_64-pc-windows-gnu");
+            let add_args: Vec<String> = add_args.into_iter().map(str::to_owned).collect();
+            let cancel = log.cancel.clone();
+            let code = run_argv_streaming_cancellable(
+                &rustup.to_string_lossy(),
+                &add_args,
+                app,
+                &BTreeMap::new(),
+                Some(cancel.as_ref()),
+                |line| log.line(line),
+            )?;
+            if code != 0 {
+                return Err(format!(
+                    "rustup target add x86_64-pc-windows-gnu exited with {code}. A proxy, an offline machine or a full disk is the usual cause; run that command by hand in the port's folder to see why, then press Retry install."
+                ));
+            }
+        }
+    }
+    let cargo_dir = Path::new(&cargo)
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
+    let rustc = ["rustc", "rustc.exe"]
+        .iter()
+        .map(|name| cargo_dir.join(name))
+        .find(|candidate| candidate.is_file())
+        .map(|candidate| candidate.to_string_lossy().into_owned());
+    let Some(rustc) = rustc else {
+        return Err(
+            "Could not find rustc next to the cargo that will build this port, so the two could come from different toolchains. Install Rust with rustup (`rustup default stable`) and retry; a distribution Rust package does not provide what a Windows build needs."
+                .to_owned(),
+        );
+    };
+    let target_libdir = vl_platform::command(&rustc)
+        .args([
+            "--print",
+            "target-libdir",
+            "--target",
+            "x86_64-pc-windows-gnu",
+        ])
+        .current_dir(app)
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        .unwrap_or_default();
+    if target_libdir.is_empty() || !Path::new(&target_libdir).is_dir() {
+        let hint = if rustup.is_none() {
+            "Rust here has no rustup, so nothing can add it: install rustup first (the `rustup` package, then `rustup default stable`). "
+        } else {
+            ""
+        };
+        let where_ = toolchain_name
+            .as_deref()
+            .map(|name| format!(" (the port uses {name})"))
+            .unwrap_or_default();
+        return Err(format!(
+            "This port is a Windows program, so it is cross-compiled and needs Rust's x86_64-pc-windows-gnu standard library, which this Rust does not have{where_}. {hint}In the port's folder run `rustup target add{} x86_64-pc-windows-gnu` and press Retry install. Ports that ship a release .exe need no Rust at all.",
+            toolchain_name
+                .as_deref()
+                .map(|name| format!(" --toolchain {name}"))
+                .unwrap_or_default()
+        ));
+    }
+    let toolchain_bin = Path::new(&rustc)
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
+    let mingw_bin = gcc.parent().map(Path::to_path_buf).unwrap_or_default();
+    let old_path = crate::proton::tool_path(None);
+    let parts: Vec<PathBuf> = [toolchain_bin, PathBuf::from(&old_path), mingw_bin]
+        .into_iter()
+        .filter(|part| !part.as_os_str().is_empty())
+        .collect();
+    let build_path = std::env::join_paths(&parts)
+        .map(|value| value.to_string_lossy().into_owned())
+        .unwrap_or(old_path);
+    let mut env = BTreeMap::new();
+    env.insert("PATH".to_owned(), build_path);
+    env.insert("RUSTC".to_owned(), rustc);
+    let gcc_text = gcc.to_string_lossy().into_owned();
+    env.insert(
+        "CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER".to_owned(),
+        gcc_text.clone(),
+    );
+    env.insert("CC_x86_64_pc_windows_gnu".to_owned(), gcc_text.clone());
+    env.insert(
+        "CXX_x86_64_pc_windows_gnu".to_owned(),
+        gcc_text.replace("-gcc", "-g++"),
+    );
+    env.insert(
+        "AR_x86_64_pc_windows_gnu".to_owned(),
+        gcc_text.replace("-gcc", "-ar"),
+    );
+    if let Some(tc) = &toolchain_name {
+        env.insert("RUSTUP_TOOLCHAIN".to_owned(), tc.clone());
+    }
+    log.line(format!(
+        "Cross-compiling for x86_64-pc-windows-gnu with {}.",
+        gcc.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "mingw gcc".to_owned())
+    ));
+    Ok((cargo, env))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn publish_windows_build(
+    target_root: &Path,
+    dest: &Path,
+    log: &mut InstallLog<'_>,
+) -> Result<usize, String> {
+    let built = target_root.join("x86_64-pc-windows-gnu").join("release");
+    fs::create_dir_all(dest).map_err(|error| format!("{}: {error}", dest.display()))?;
+    let mut copied = 0usize;
+    if let Ok(entries) = fs::read_dir(&built) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let extension = path
+                .extension()
+                .and_then(|value| value.to_str())
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default();
+            if extension != "exe" && extension != "dll" {
+                continue;
+            }
+            let Some(name) = path.file_name() else {
+                continue;
+            };
+            let target = dest.join(name);
+            if fs::symlink_metadata(&target).is_ok() {
+                let _ = fs::remove_file(&target);
+            }
+            if fs::copy(&path, &target).is_ok() {
+                copied += 1;
+            }
+        }
+    }
+    if copied > 0 {
+        log.line(format!(
+            "Installed {copied} Windows binar{} into {}.",
+            if copied == 1 { "y" } else { "ies" },
+            dest.display()
+        ));
+    }
+    Ok(copied)
+}
+
+/// Whether a build script of this source reads `DXC`, so it compiles shaders while building.
+/// Left alone, such a script takes whatever the newest Windows SDK has, however old that is.
+fn build_names_dxc(dir: &Path, depth: usize) -> bool {
+    if fs::read_to_string(dir.join("build.rs")).is_ok_and(|text| text.contains("\"DXC\"")) {
+        return true;
+    }
+    if depth == 0 {
+        return false;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        entry.file_type().is_ok_and(|kind| kind.is_dir())
+            && name != "target"
+            && !name.starts_with('.')
+            && build_names_dxc(&entry.path(), depth - 1)
+    })
+}
+
+/// A shader compiler that is new enough, fetched on Windows when this PC has none. Only a recipe
+/// that `requires` it stops here without one; other builds may still have a way of their own.
+fn shader_compiler(requires: bool, log: &mut InstallLog<'_>) -> Result<Option<PathBuf>, String> {
+    #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
+    let mut found = crate::deps::find_dxc();
+    #[cfg(target_os = "windows")]
+    if found.is_none() {
+        log.line("No recent enough DirectX Shader Compiler here, so the launcher gets one.");
+        match crate::deps::install("dxc", log.progress) {
+            Ok(done) => log.line(done),
+            Err(error) => log.line(format!("Could not get it: {error}")),
+        }
+        log.cancel.check()?;
+        found = crate::deps::find_dxc();
+    }
+    if found.is_none() {
+        let missing = "This port's build needs a recent DirectX Shader Compiler (dxc), and none could be found. Install it from Settings, or set DXC to its path.";
+        if requires {
+            return Err(missing.to_owned());
+        }
+        log.line(missing);
+    }
+    Ok(found)
 }
 
 fn prep_cargo(
@@ -1059,34 +2385,52 @@ fn prep_cargo(
     app: &Path,
     log: &mut InstallLog<'_>,
 ) -> Result<(), String> {
+    log.cancel.check()?;
+    log.next(0.1);
     log.progress(None, "Checking Rust");
-    let Some(cargo) = find_cargo() else {
+    #[allow(unused_mut)]
+    let Some(mut cargo) = find_cargo() else {
         return Err(
             "Rust is not installed. Install it from https://rustup.rs, then press Retry install."
                 .to_owned(),
         );
     };
-    let (mut env, _gnu) = prep_build_env("cargo", app, log);
+    let (mut env, _gnu) = prep_build_env("cargo", app, log)?;
+    #[cfg(not(target_os = "windows"))]
+    {
+        let path = crate::proton::tool_path(None);
+        if !path.is_empty() {
+            env.insert("PATH".to_owned(), path);
+        }
+    }
     if !command_succeeds(&cargo, &["--version"]) {
         return Err(
             "Rust's cargo could not be started. Install Rust from https://rustup.rs, then press Retry install."
                 .to_owned(),
         );
     }
-    if recipe.prep.dxc {
+    #[cfg(not(target_os = "windows"))]
+    let windows_build = {
+        let has_setup = app.join("setup.sh").is_file() || app.join("Setup.sh").is_file();
+        let windows = !has_setup && is_windows_target(app, &recipe.run.exe);
+        if windows {
+            let (win_cargo, win_env) = prepare_windows_target_linux(app, log)?;
+            cargo = win_cargo;
+            env.extend(win_env);
+        }
+        windows
+    };
+    let dxc = if recipe.prep.dxc || build_names_dxc(app, 4) {
         log.progress(None, "Checking the DirectX Shader Compiler");
-        let Some(dxc) = crate::deps::find_dxc() else {
-            return Err(
-                "This port's build needs the DirectX Shader Compiler (dxc.exe), and it could not be found. Install the Windows SDK, or set DXC to a dxc.exe path.".to_owned(),
-            );
-        };
+        shader_compiler(recipe.prep.dxc, log)?
+    } else {
+        None
+    };
+    if let Some(dxc) = dxc {
+        log.line(format!("Shader compiler: {}", dxc.display()));
         env.insert("DXC".to_owned(), dxc.to_string_lossy().into_owned());
         if let Some(dir) = dxc.parent() {
-            let old_path = env
-                .get("PATH")
-                .cloned()
-                .or_else(|| std::env::var("PATH").ok())
-                .unwrap_or_default();
+            let old_path = env.get("PATH").cloned().unwrap_or_else(base_path);
             let joined = std::env::join_paths(
                 std::iter::once(dir.to_path_buf()).chain(std::env::split_paths(&old_path)),
             )
@@ -1101,18 +2445,38 @@ fn prep_cargo(
     );
     let rig = crate::score::detect_rig(settings.string("gpuAdapter"));
     let jobs = cargo_jobs(rig.ram_gb);
-    let argv = cargo_build_argv(&recipe.prep.args, jobs);
+    #[allow(unused_mut)]
+    let mut argv = cargo_build_argv(&recipe.prep.args, jobs);
+    #[cfg(not(target_os = "windows"))]
+    if windows_build {
+        argv.push("--target".to_owned());
+        argv.push("x86_64-pc-windows-gnu".to_owned());
+    }
+    log.next(1.0);
     log.progress(None, "Building with cargo");
     log.line(format!("cargo {}", argv.join(" ")));
-    let code = run_argv_streaming(&cargo, &argv, app, &env, |line| {
-        let short: String = line.chars().take(90).collect();
-        if !short.trim().is_empty() {
-            log.progress(None, short);
-        }
-        log.line(line);
-    })?;
+    let mut why = BuildError::default();
+    let code = {
+        let cancel = log.cancel.clone();
+        run_argv_streaming_cancellable(&cargo, &argv, app, &env, Some(cancel.as_ref()), |line| {
+            why.read(&line);
+            let short: String = line.chars().take(90).collect();
+            if !short.trim().is_empty() && step_of(&line).is_none() {
+                log.progress(None, short);
+            }
+            log.line(line);
+        })?
+    };
     if code != 0 {
-        return Err(format!("cargo exited with {code}. See the log."));
+        return Err(why.message(code));
+    }
+    #[cfg(not(target_os = "windows"))]
+    if windows_build {
+        publish_windows_build(
+            &app.join("target"),
+            &app.join("target").join("release"),
+            log,
+        )?;
     }
     Ok(())
 }
@@ -1123,33 +2487,43 @@ fn prep_setup_cmd(
     game_dir: &Path,
     log: &mut InstallLog<'_>,
 ) -> Result<(), String> {
-    let setup = app.join("Setup.cmd");
-    if !setup.is_file() {
-        return Err("Setup.cmd is missing from the source.".to_owned());
-    }
-    let (env, _gnu) = prep_build_env("setup-cmd", app, log);
-    let game_exe = find_game_exe(game_dir)
-        .map(|path| path.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let port_dir = app.parent().unwrap_or(app);
-    let args = recipe
-        .prep
-        .args
-        .replace("{game}", &game_dir.to_string_lossy())
-        .replace("{gameExe}", &game_exe)
-        .replace("{port}", &port_dir.to_string_lossy());
-    log.progress(None, "Running Setup.cmd");
-    log.line(if args.trim().is_empty() {
-        "Setup.cmd".to_owned()
-    } else {
-        format!("Setup.cmd {args}")
-    });
+    log.cancel.check()?;
     #[cfg(target_os = "windows")]
     {
+        let setup = app.join("Setup.cmd");
+        if !setup.is_file() {
+            return Err("Setup.cmd is missing from the source.".to_owned());
+        }
+        let (env, _gnu) = prep_build_env("setup-cmd", app, log)?;
+        let game_exe = find_game_exe(game_dir)
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let port_dir = app.parent().unwrap_or(app);
+        let args = recipe
+            .prep
+            .args
+            .replace("{game}", &game_dir.to_string_lossy())
+            .replace("{gameExe}", &game_exe)
+            .replace("{port}", &port_dir.to_string_lossy());
+        log.next(1.0);
+        log.progress(None, "Running Setup.cmd");
+        log.line(if args.trim().is_empty() {
+            "Setup.cmd".to_owned()
+        } else {
+            format!("Setup.cmd {args}")
+        });
         let command_line = format!("/c \"Setup.cmd {args} < NUL\"");
-        let code = run_argv_streaming_raw("cmd.exe", &command_line, app, &env, |line| {
-            log.line(line);
-        })?;
+        let cancel = log.cancel.clone();
+        let code = run_argv_streaming_raw_cancellable(
+            "cmd.exe",
+            &command_line,
+            app,
+            &env,
+            Some(cancel.as_ref()),
+            |line| {
+                log.line(line);
+            },
+        )?;
         if code != 0 {
             return Err(format!("Setup.cmd exited with {code}. See the log."));
         }
@@ -1157,8 +2531,1174 @@ fn prep_setup_cmd(
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (&setup, &env);
-        Err("Setup.cmd builds require Windows.".to_owned())
+        let game_exe = find_game_exe(game_dir)
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let port_dir = app.parent().unwrap_or(app).to_path_buf();
+        let setup_sh = [app.join("setup.sh"), app.join("Setup.sh")]
+            .into_iter()
+            .find(|path| path.is_file());
+        if let Some(setup_sh) = setup_sh {
+            ensure_linux_setup_tools(recipe, log)?;
+            let mut env = BTreeMap::new();
+            let path = crate::proton::tool_path(None);
+            if !path.is_empty() {
+                env.insert("PATH".to_owned(), path);
+            }
+            let args: Vec<String> = split_command_line(&recipe.prep.args)
+                .into_iter()
+                .map(|token| {
+                    token
+                        .replace("{game}", &game_dir.to_string_lossy())
+                        .replace("{gameExe}", &game_exe)
+                        .replace("{port}", &port_dir.to_string_lossy())
+                })
+                .collect();
+            let mut argv = vec![setup_sh.to_string_lossy().into_owned()];
+            argv.extend(args.iter().cloned());
+            log.next(1.0);
+            log.progress(None, "Running setup.sh");
+            log.line(if args.is_empty() {
+                "setup.sh".to_owned()
+            } else {
+                format!("setup.sh {}", args.join(" "))
+            });
+            let mut seen: Vec<String> = Vec::new();
+            let cancel = log.cancel.clone();
+            let mut code = run_argv_streaming_cancellable(
+                "bash",
+                &argv,
+                app,
+                &env,
+                Some(cancel.as_ref()),
+                |line| {
+                    seen.push(line.clone());
+                    log.line(line);
+                },
+            )?;
+            if code != 0
+                && seen
+                    .iter()
+                    .any(|line| line.contains("has changes the patch does not"))
+            {
+                log.line(
+                    "The fetched sources in deps/ carry changes from an earlier attempt; fetching them again cleanly.",
+                );
+                let deps = app.join("deps");
+                if deps.exists() {
+                    let _ = remove_tree(&deps);
+                }
+                seen.clear();
+                code = run_argv_streaming_cancellable(
+                    "bash",
+                    &argv,
+                    app,
+                    &env,
+                    Some(cancel.as_ref()),
+                    |line| {
+                        seen.push(line.clone());
+                        log.line(line);
+                    },
+                )?;
+            }
+            if code != 0 {
+                return Err(format!("setup.sh exited with {code}. See the log."));
+            }
+            return Ok(());
+        }
+
+        if !app.join("Cargo.toml").is_file() {
+            return Err("Setup.cmd is Windows-only and this source has no setup.sh or Cargo.toml to build from on Linux.".to_owned());
+        }
+        log.progress(None, "Checking Rust");
+        let Some(mut cargo) = find_cargo() else {
+            return Err(
+                "Rust is not installed. Install it from https://rustup.rs, then press Retry install."
+                    .to_owned(),
+            );
+        };
+        let mut env = BTreeMap::new();
+        let path = crate::proton::tool_path(None);
+        if !path.is_empty() {
+            env.insert("PATH".to_owned(), path);
+        }
+        let windows_build = is_windows_target(app, &recipe.run.exe);
+        if windows_build {
+            let (win_cargo, win_env) = prepare_windows_target_linux(app, log)?;
+            cargo = win_cargo;
+            env.extend(win_env);
+        }
+        env.insert(
+            "CARGO_TARGET_DIR".to_owned(),
+            app.join("target").to_string_lossy().into_owned(),
+        );
+        log.next(1.0);
+        log.progress(None, "Building the runtime with cargo");
+        let attempts: [&[&str]; 3] = [
+            &[
+                "build",
+                "--locked",
+                "--release",
+                "-p",
+                "victory",
+                "--features",
+                "diagnostics",
+                "--bins",
+            ],
+            &["build", "--locked", "--release", "-p", "victory", "--bins"],
+            &["build", "--release", "--bins"],
+        ];
+        let mut why = BuildError::default();
+        let mut last_code = 1;
+        for (index, attempt) in attempts.iter().enumerate() {
+            let mut argv: Vec<String> = attempt.iter().map(|part| (*part).to_owned()).collect();
+            if windows_build {
+                argv.push("--target".to_owned());
+                argv.push("x86_64-pc-windows-gnu".to_owned());
+            }
+            log.line(format!("cargo {}", argv.join(" ")));
+            let cancel = log.cancel.clone();
+            why = BuildError::default();
+            last_code = run_argv_streaming_cancellable(
+                &cargo,
+                &argv,
+                app,
+                &env,
+                Some(cancel.as_ref()),
+                |line| {
+                    why.read(&line);
+                    let short: String = line.chars().take(90).collect();
+                    if !short.trim().is_empty() && step_of(&line).is_none() {
+                        log.progress(None, short);
+                    }
+                    log.line(line);
+                },
+            )?;
+            if last_code == 0 {
+                break;
+            }
+            if index + 1 < attempts.len() {
+                log.line("That build profile failed; trying a simpler one.");
+            }
+        }
+        if last_code != 0 {
+            return Err(why.message(last_code));
+        }
+        let runtime = port_dir.join("runtime");
+        fs::create_dir_all(&runtime).map_err(|error| format!("{}: {error}", runtime.display()))?;
+        let copied = if windows_build {
+            publish_windows_build(&app.join("target"), &runtime, log)?
+        } else {
+            let built = app.join("target").join("release");
+            let mut copied = 0usize;
+            if let Ok(entries) = fs::read_dir(&built) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if !path.is_file() {
+                        continue;
+                    }
+                    let Ok(mut file) = File::open(&path) else {
+                        continue;
+                    };
+                    let mut head = [0u8; 4];
+                    if file.read_exact(&mut head).is_err() || head != *b"\x7fELF" {
+                        continue;
+                    }
+                    let Some(name) = path.file_name() else {
+                        continue;
+                    };
+                    let target = runtime.join(name);
+                    if target == path || fs::copy(&path, &target).is_ok() {
+                        copied += 1;
+                    }
+                }
+            }
+            copied
+        };
+        if copied == 0 {
+            return Err("The build finished but produced no executables to install.".to_owned());
+        }
+        if !game_exe.is_empty() {
+            let path_text = crate::proton::to_wine_path(Path::new(&game_exe));
+            let _ = fs::write(runtime.join("game-path.txt"), format!("{path_text}\n"));
+            log.line(format!("Game path for the runtime: {path_text}"));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn which_in_tool_path(name: &str) -> Option<PathBuf> {
+    let path = crate::proton::tool_path(None);
+    std::env::split_paths(&path)
+        .map(|folder| folder.join(name))
+        .find(|candidate| candidate.is_file())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn linux_family() -> &'static str {
+    let mut id = String::new();
+    let mut like = String::new();
+    if let Ok(text) = fs::read_to_string("/etc/os-release") {
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let value = value.trim().trim_matches('"').to_ascii_lowercase();
+            if key == "ID" {
+                id = value;
+            } else if key == "ID_LIKE" {
+                like = value;
+            }
+        }
+    }
+    let ids = format!("{id} {like}");
+    if ["fedora", "rhel", "centos", "nobara", "bazzite"]
+        .iter()
+        .any(|needle| ids.contains(needle))
+    {
+        "fedora"
+    } else if ["debian", "ubuntu", "mint", "pop"]
+        .iter()
+        .any(|needle| ids.contains(needle))
+    {
+        "debian"
+    } else if ["arch", "manjaro", "endeavour", "cachyos", "steamos"]
+        .iter()
+        .any(|needle| ids.contains(needle))
+    {
+        "arch"
+    } else if ["suse", "opensuse"]
+        .iter()
+        .any(|needle| ids.contains(needle))
+    {
+        "suse"
+    } else {
+        "other"
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn linux_immutable() -> bool {
+    if Path::new("/run/ostree-booted").exists() {
+        return true;
+    }
+    let id = fs::read_to_string("/etc/os-release")
+        .ok()
+        .and_then(|text| {
+            text.lines().find_map(|line| {
+                line.strip_prefix("ID=")
+                    .map(|value| value.trim().trim_matches('"').to_ascii_lowercase())
+            })
+        })
+        .unwrap_or_default();
+    [
+        "bazzite",
+        "silverblue",
+        "kinoite",
+        "sericea",
+        "onyx",
+        "aurora",
+        "bluefin",
+        "ublue-os",
+        "fedora-atomic",
+        "steamos",
+    ]
+    .contains(&id.as_str())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn linux_tool_package(tool: &str, family: &str) -> Option<&'static str> {
+    let (fedora, debian, arch, suse) = match tool {
+        "cc" | "gcc" | "clang" => ("gcc", "gcc", "gcc", "gcc"),
+        "git" => ("git", "git", "git", "git"),
+        "c++" => ("gcc-c++", "g++", "gcc", "gcc-c++"),
+        "rustup" => ("rustup", "rustup", "rustup", "rustup"),
+        "glslangValidator" => ("glslang", "glslang-tools", "glslang", "glslang"),
+        "clang-cl" => ("clang", "clang", "clang", "clang"),
+        "lld-link" => ("lld", "lld", "lld", "lld"),
+        "llvm-lib" => ("llvm", "llvm", "llvm", "llvm"),
+        "x86_64-w64-mingw32-gcc" => (
+            "mingw64-gcc",
+            "gcc-mingw-w64-x86-64",
+            "mingw-w64-gcc",
+            "cross-x86_64-w64-mingw32-gcc",
+        ),
+        "x86_64-w64-mingw32-g++" => (
+            "mingw64-gcc-c++",
+            "g++-mingw-w64-x86-64",
+            "mingw-w64-gcc",
+            "cross-x86_64-w64-mingw32-gcc-c++",
+        ),
+        "pkg-config" => (
+            "pkgconf-pkg-config",
+            "pkg-config",
+            "pkgconf",
+            "pkgconf-pkg-config",
+        ),
+        "ninja" => ("ninja-build", "ninja-build", "ninja", "ninja"),
+        "make" => ("make", "make", "make", "make"),
+        "flex" => ("flex", "flex", "flex", "flex"),
+        "bison" => ("bison", "bison", "bison", "bison"),
+        "python3" => ("python3", "python3", "python", "python3"),
+        "widl" => (
+            "wine-devel",
+            "mingw-w64-tools",
+            "mingw-w64-tools",
+            "mingw64-tools",
+        ),
+        "wine" => ("wine", "wine", "wine", "wine"),
+        "bsdtar" => ("bsdtar", "libarchive-tools", "libarchive", "bsdtar"),
+        "cabextract" => ("cabextract", "cabextract", "cabextract", "cabextract"),
+        _ => return None,
+    };
+    Some(match family {
+        "fedora" => fedora,
+        "debian" => debian,
+        "arch" => arch,
+        "suse" => suse,
+        _ => return None,
+    })
+}
+
+#[cfg(not(target_os = "windows"))]
+fn linux_recipe_list(recipe: &Recipe, key: &str) -> Vec<String> {
+    recipe
+        .extra
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(|tool| tool.trim().to_owned())
+                .filter(|tool| !tool.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn linux_pkgconfig_cmd() -> Option<String> {
+    which_in_tool_path("pkg-config")
+        .or_else(|| which_in_tool_path("pkgconf"))
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn linux_pkg_package(module: &str, family: &str) -> Option<&'static str> {
+    let (fedora, debian, arch, suse) = match module {
+        "libdrm" | "libdrm_amdgpu" => ("libdrm-devel", "libdrm-dev", "libdrm", "libdrm-devel"),
+        "xcb" | "xcb-randr" => ("libxcb-devel", "libxcb1-dev", "libxcb", "libxcb-devel"),
+        "xcb-dri3" => ("libxcb-devel", "libxcb-dri3-dev", "libxcb", "libxcb-devel"),
+        "xcb-present" => (
+            "libxcb-devel",
+            "libxcb-present-dev",
+            "libxcb",
+            "libxcb-devel",
+        ),
+        "xcb-shm" => ("libxcb-devel", "libxcb-shm0-dev", "libxcb", "libxcb-devel"),
+        "xcb-sync" => ("libxcb-devel", "libxcb-sync-dev", "libxcb", "libxcb-devel"),
+        "xcb-xfixes" => (
+            "libxcb-devel",
+            "libxcb-xfixes0-dev",
+            "libxcb",
+            "libxcb-devel",
+        ),
+        "x11-xcb" => ("libX11-devel", "libx11-xcb-dev", "libx11", "libX11-devel"),
+        "xshmfence" => (
+            "libxshmfence-devel",
+            "libxshmfence-dev",
+            "libxshmfence",
+            "libxshmfence-devel",
+        ),
+        "xrandr" => (
+            "libXrandr-devel",
+            "libxrandr-dev",
+            "libxrandr",
+            "libXrandr-devel",
+        ),
+        "wayland-client" | "wayland-server" => (
+            "wayland-devel",
+            "libwayland-dev",
+            "wayland",
+            "wayland-devel",
+        ),
+        "wayland-protocols" => (
+            "wayland-protocols-devel",
+            "wayland-protocols",
+            "wayland-protocols",
+            "wayland-protocols-devel",
+        ),
+        _ => return None,
+    };
+    Some(match family {
+        "fedora" => fedora,
+        "debian" => debian,
+        "arch" => arch,
+        "suse" => suse,
+        _ => return None,
+    })
+}
+
+#[cfg(not(target_os = "windows"))]
+fn linux_pkgconfig_provider(family: &str) -> Option<&'static str> {
+    match family {
+        "fedora" => Some("pkgconf-pkg-config"),
+        "debian" => Some("pkg-config"),
+        "arch" => Some("pkgconf"),
+        "suse" => Some("pkgconf"),
+        _ => None,
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn linux_install_hint(family: &str, packages: &[String]) -> String {
+    let joined = packages.join(" ");
+    match family {
+        "fedora" => format!("sudo dnf install -y {joined}"),
+        "debian" => format!("sudo apt-get install -y {joined}"),
+        "arch" => format!("sudo pacman -S --noconfirm {joined}"),
+        "suse" => format!("sudo zypper --non-interactive install {joined}"),
+        _ => format!("your package manager's install for {joined}"),
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn immutable_install_hint(packages: &[String]) -> String {
+    let mut id = String::new();
+    let mut like = String::new();
+    let mut variant = String::new();
+    if let Ok(text) = fs::read_to_string("/etc/os-release") {
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let value = value.trim().trim_matches('"').to_ascii_lowercase();
+            match key {
+                "ID" => id = value,
+                "ID_LIKE" => like = value,
+                "VARIANT_ID" => variant = value,
+                _ => {}
+            }
+        }
+    }
+    let ident = format!("{id} {like} {variant}");
+    let joined = packages.join(" ");
+    if ident.contains("steamos") {
+        format!(
+            "sudo steamos-readonly disable && sudo pacman -S --noconfirm {joined} && sudo steamos-readonly enable"
+        )
+    } else if ident.contains("fedora") || ident.contains("bazzite") || ident.contains("bluefin") {
+        format!("sudo rpm-ostree install {joined}")
+    } else {
+        format!("the image's own layering command for {joined}")
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn immutable_setup_error(tools: &[String], modules: &[String]) -> Option<String> {
+    if !linux_immutable() {
+        return None;
+    }
+    let family = linux_family();
+    let mut packages = std::collections::BTreeSet::new();
+    for tool in tools {
+        if tool == "rustup" || tool == "cargo-xwin" {
+            continue;
+        }
+        if which_in_tool_path(tool).is_some() {
+            continue;
+        }
+        if matches!(tool.as_str(), "cc" | "gcc" | "clang") {
+            packages.insert("gcc".to_owned());
+            continue;
+        }
+        if let Some(package) = linux_tool_package(tool, family) {
+            packages.insert(package.to_owned());
+        }
+    }
+    let cmd = linux_pkgconfig_cmd();
+    for module in modules {
+        if cmd
+            .as_deref()
+            .is_some_and(|command| command_succeeds(command, &["--exists", module]))
+        {
+            continue;
+        }
+        if cmd.is_none()
+            && let Some(provider) = linux_pkgconfig_provider(family)
+        {
+            packages.insert(provider.to_owned());
+        }
+        if let Some(package) = linux_pkg_package(module, family) {
+            packages.insert(package.to_owned());
+        }
+    }
+    if packages.is_empty() {
+        return None;
+    }
+    let packages: Vec<String> = packages.into_iter().collect();
+    Some(format!(
+        "This system is an immutable image, so the packages have to be layered into it and the machine restarted. Run: {} then reboot, and press Retry install.",
+        immutable_install_hint(&packages)
+    ))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn pkexec_install_packages(
+    family: &str,
+    packages: &[String],
+    log: &mut InstallLog<'_>,
+) -> Result<i32, String> {
+    let manager = match family {
+        "fedora" => "dnf",
+        "debian" => "apt-get",
+        "arch" => "pacman",
+        "suse" => "zypper",
+        _ => return Err("unknown package manager".to_owned()),
+    };
+    let mut args: Vec<String> = match family {
+        "arch" => vec!["-S".to_owned(), "--noconfirm".to_owned()],
+        "suse" => vec!["--non-interactive".to_owned(), "install".to_owned()],
+        _ => vec!["install".to_owned(), "-y".to_owned()],
+    };
+    args.extend(packages.iter().cloned());
+    let mut pkexec_argv = vec![manager.to_owned()];
+    pkexec_argv.extend(args);
+    let mut env = BTreeMap::new();
+    let path = crate::proton::tool_path(None);
+    if !path.is_empty() {
+        env.insert("PATH".to_owned(), path);
+    }
+    let home = crate::proton::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+    let cancel = log.cancel.clone();
+    run_argv_streaming_cancellable(
+        "pkexec",
+        &pkexec_argv,
+        &home,
+        &env,
+        Some(cancel.as_ref()),
+        |line| log.line(line),
+    )
+}
+
+#[cfg(not(target_os = "windows"))]
+fn ensure_linux_pkgconfig(modules: &[String], log: &mut InstallLog<'_>) -> Result<(), String> {
+    if modules.is_empty() {
+        return Ok(());
+    }
+    let cmd = linux_pkgconfig_cmd();
+    let has = |module: &str| {
+        cmd.as_deref()
+            .is_some_and(|command| command_succeeds(command, &["--exists", module]))
+    };
+    let missing: Vec<String> = modules
+        .iter()
+        .filter(|module| !has(module))
+        .cloned()
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let family = linux_family();
+    let mut packages: Vec<String> = missing
+        .iter()
+        .filter_map(|module| linux_pkg_package(module, family).map(str::to_owned))
+        .collect();
+    packages.sort();
+    packages.dedup();
+    let provider = if cmd.is_none() {
+        linux_pkgconfig_provider(family).map(str::to_owned)
+    } else {
+        None
+    };
+    if let Some(provider) = &provider
+        && !packages.contains(provider)
+    {
+        packages.push(provider.clone());
+        packages.sort();
+    }
+    let install_hint = linux_install_hint(family, &packages);
+    if packages.is_empty() || !matches!(family, "fedora" | "debian" | "arch" | "suse") {
+        return Err(format!(
+            "Missing pkg-config modules: {}. Install their development packages, then press Retry install.",
+            missing.join(", ")
+        ));
+    }
+    if linux_immutable() {
+        return Err(format!(
+            "This system is an immutable image, so the packages have to be layered into it and the machine restarted. Run: {} then reboot, and press Retry install.",
+            immutable_install_hint(&packages)
+        ));
+    }
+    if which_in_tool_path("pkexec").is_none() {
+        return Err(format!(
+            "Missing pkg-config modules: {}. Install them with: {install_hint}",
+            missing.join(", ")
+        ));
+    }
+    if provider.is_some() {
+        log.line("pkg-config itself is not installed, so it is added to the same install.");
+    }
+    log.line(format!(
+        "Installing the development packages this build needs: {} (one password prompt).",
+        packages.join(" ")
+    ));
+    let code = pkexec_install_packages(family, &packages, log)?;
+    let cmd = linux_pkgconfig_cmd();
+    let Some(cmd) = cmd else {
+        return Err(format!(
+            "pkg-config could not be installed (exit {code}). Install {} by hand, then press Retry install.",
+            provider.unwrap_or_else(|| "pkg-config".to_owned())
+        ));
+    };
+    let still: Vec<String> = missing
+        .iter()
+        .filter(|module| !command_succeeds(&cmd, &["--exists", module]))
+        .cloned()
+        .collect();
+    if !still.is_empty() {
+        return Err(format!(
+            "Could not install the packages for {} (exit {code}; {cmd}). Install {install_hint}",
+            still.join(", ")
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn ensure_linux_setup_tools(recipe: &Recipe, log: &mut InstallLog<'_>) -> Result<(), String> {
+    let tools = linux_recipe_list(recipe, "setupTools");
+    let modules = linux_recipe_list(recipe, "setupPkgConfig");
+    if let Some(error) = immutable_setup_error(&tools, &modules) {
+        return Err(error);
+    }
+    ensure_linux_tools(&tools, log)?;
+    ensure_linux_pkgconfig(&modules, log)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn ensure_linux_tools(tools: &[String], log: &mut InstallLog<'_>) -> Result<(), String> {
+    if tools.is_empty() {
+        return Ok(());
+    }
+    if tools.iter().any(|tool| tool == "rustup") {
+        ensure_linux_rust(log)?;
+    }
+    let mut missing: Vec<String> = Vec::new();
+    for tool in tools {
+        if tool == "rustup" && find_cargo().is_some() {
+            continue;
+        }
+        let found = if tool == "cc" {
+            which_in_tool_path("cc")
+                .or_else(|| which_in_tool_path("gcc"))
+                .or_else(|| which_in_tool_path("clang"))
+        } else {
+            which_in_tool_path(tool)
+        };
+        if found.is_none() {
+            missing.push(tool.clone());
+        }
+    }
+    if missing.is_empty() {
+        link_glslang(log);
+        return Ok(());
+    }
+    let family = linux_family();
+    let mut packages: Vec<String> = missing
+        .iter()
+        .filter_map(|tool| linux_tool_package(tool, family).map(str::to_owned))
+        .collect();
+    packages.sort();
+    packages.dedup();
+    if packages.is_empty() {
+        return Err(format!(
+            "Missing tools: {}. Install them, then press Retry install.",
+            missing.join(", ")
+        ));
+    }
+    if !matches!(family, "fedora" | "debian" | "arch" | "suse") {
+        return Err(format!(
+            "Missing tools: {}. Install them with your package manager, then press Retry install.",
+            missing.join(", ")
+        ));
+    }
+    let install_hint = linux_install_hint(family, &packages);
+    if linux_immutable() {
+        return Err(format!(
+            "This system is an immutable image, so the packages have to be layered into it and the machine restarted. Run: {} then reboot, and press Retry install.",
+            immutable_install_hint(&packages)
+        ));
+    }
+    if which_in_tool_path("pkexec").is_none() {
+        return Err(format!(
+            "Missing tools: {}. Install them with: {install_hint}, then press Retry install.",
+            missing.join(", ")
+        ));
+    }
+    log.line(format!(
+        "Installing the tools this build needs: {} (one password prompt).",
+        packages.join(" ")
+    ));
+    let code = pkexec_install_packages(family, &packages, log)?;
+    if code != 0 {
+        return Err(format!(
+            "Could not install {} (exit {code}). Install them with: {install_hint}, then press Retry install.",
+            missing.join(", ")
+        ));
+    }
+    let still: Vec<String> = missing
+        .iter()
+        .filter(|tool| {
+            let found = if tool.as_str() == "cc" {
+                which_in_tool_path("cc")
+                    .or_else(|| which_in_tool_path("gcc"))
+                    .or_else(|| which_in_tool_path("clang"))
+            } else {
+                which_in_tool_path(tool)
+            };
+            found.is_none()
+        })
+        .cloned()
+        .collect();
+    if !still.is_empty() {
+        return Err(format!(
+            "Could not install {} (exit {code}). Install them with: {install_hint}, then press Retry install.",
+            still.join(", ")
+        ));
+    }
+    link_glslang(log);
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+const D3DCOMPILER_DLL_SHA256: &str =
+    "3e56c1a0867aa04cbca948b3664fcac5d51275865cd044a45a3fd6ce636ee914";
+#[cfg(not(target_os = "windows"))]
+const D3DCOMPILER_CAB_URL: &str = "https://download.microsoft.com/download/38ab8f6d-3676-4860-ae84-3361308b9d7f/KIT_BUNDLE_WINDOWSSDK_MEDIACREATION/Installers/61d57a7a82309cd161a854a6f4619e52.cab";
+#[cfg(not(target_os = "windows"))]
+const D3DCOMPILER_CAB_SHA256: &str =
+    "d951f1eefc051643ed28a0ba8bee804097bb9d6e7ee309d5c1be04f8272c0486";
+#[cfg(not(target_os = "windows"))]
+const D3DCOMPILER_CAB_MEMBER: &str = "fil3585cb2ea5db13cc0838f8d06b5c9679";
+
+/// Install Microsoft's verified x64 d3dcompiler_47.dll beside the port exe for ray tracing.
+#[cfg(not(target_os = "windows"))]
+const PENGVIN_GAME_NAMES: [&str; 8] = [
+    "game_scarlett_master.exe",
+    "shaders.rpf",
+    "msvcp140.dll",
+    "vcruntime140.dll",
+    "vcruntime140_1.dll",
+    "libHttpClient.GDK.dll",
+    "Bink2Scarlett.dll",
+    "amd_fidelityfx_upscaler_xbox.dll",
+];
+
+#[cfg(not(target_os = "windows"))]
+fn pengvin_data_home() -> PathBuf {
+    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|value| !value.is_empty()) {
+        return PathBuf::from(xdg);
+    }
+    crate::proton::home_dir()
+        .map(|home| home.join(".local").join("share"))
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn pengvin_radv_path() -> PathBuf {
+    pengvin_data_home()
+        .join("PengVIn")
+        .join("deps")
+        .join("mesa-inst")
+        .join("share")
+        .join("vulkan")
+        .join("icd.d")
+        .join("radeon_icd.x86_64.json")
+}
+
+#[cfg(not(target_os = "windows"))]
+fn link_game_exe_into(
+    game_dir: &Path,
+    exe_path: &Path,
+    log: &mut InstallLog<'_>,
+) -> Option<PathBuf> {
+    let target = game_dir.join("game_scarlett_master.exe");
+    if target.is_file() {
+        return Some(target);
+    }
+    if fs::create_dir_all(game_dir).is_err() {
+        return None;
+    }
+    if fs::symlink_metadata(&target).is_ok() {
+        let _ = fs::remove_file(&target);
+    }
+    let linked = fs::hard_link(exe_path, &target).is_ok()
+        || std::os::unix::fs::symlink(
+            fs::canonicalize(exe_path).unwrap_or_else(|_| exe_path.to_path_buf()),
+            &target,
+        )
+        .is_ok();
+    if linked {
+        log.line(format!(
+            "Auto-fix: linked game_scarlett_master.exe from {} into the port workspace.",
+            exe_path.display()
+        ));
+        Some(target)
+    } else {
+        log.line(format!(
+            "Could not link game_scarlett_master.exe from {}.",
+            exe_path.display()
+        ));
+        None
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn ensure_pengvin_game_names(game_dir: &Path, log: &mut InstallLog<'_>) {
+    if !game_dir.is_dir() {
+        return;
+    }
+    let files = all_files(game_dir);
+    let root = fs::canonicalize(game_dir).unwrap_or_else(|_| game_dir.to_path_buf());
+    for name in PENGVIN_GAME_NAMES {
+        let target = game_dir.join(name);
+        if target.is_file() {
+            continue;
+        }
+        let source: Option<PathBuf> = if name == "game_scarlett_master.exe" {
+            find_game_exe(game_dir)
+        } else {
+            let target_real = fs::canonicalize(&target).ok();
+            files
+                .iter()
+                .filter(|candidate| {
+                    candidate
+                        .file_name()
+                        .and_then(|file| file.to_str())
+                        .is_some_and(|file| file.eq_ignore_ascii_case(name))
+                        && fs::canonicalize(candidate).ok() != target_real
+                        && candidate.is_file()
+                })
+                .max_by_key(|candidate| {
+                    let in_root = candidate
+                        .parent()
+                        .and_then(|parent| fs::canonicalize(parent).ok())
+                        .is_some_and(|parent| parent == root);
+                    (
+                        in_root,
+                        fs::metadata(candidate).map(|meta| meta.len()).unwrap_or(0),
+                    )
+                })
+                .cloned()
+        };
+        let Some(source) = source else {
+            continue;
+        };
+        if fs::symlink_metadata(&target).is_ok() {
+            let _ = fs::remove_file(&target);
+        }
+        let link_target = source
+            .strip_prefix(game_dir)
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|_| fs::canonicalize(&source).unwrap_or_else(|_| source.clone()));
+        let made = std::os::unix::fs::symlink(&link_target, &target).is_ok()
+            || fs::hard_link(&source, &target).is_ok();
+        if made {
+            log.line(format!(
+                "PengVIn game file alias: {name} -> {}",
+                link_target.display()
+            ));
+        } else {
+            log.line(format!("Could not alias {name} for PengVIn."));
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn ensure_pengvin_runtime(
+    local_root: &Path,
+    settings: &Settings,
+    recipe: &Recipe,
+    exe: &Path,
+    work: &Path,
+    progress: &Reporter,
+) -> Result<(), String> {
+    let icd = pengvin_radv_path();
+    if icd.is_file() || !exe.is_file() {
+        return Ok(());
+    }
+    progress.log(
+        "PengVIn's patched RADV is missing; running pengvin setup (builds Mesa once, can take a while)…"
+            .to_owned(),
+    );
+    let tools = linux_recipe_list(recipe, "setupTools");
+    let modules = linux_recipe_list(recipe, "setupPkgConfig");
+    if let Some(error) = immutable_setup_error(&tools, &modules) {
+        return Err(error);
+    }
+    let log_path = crate::store::logs_dir(local_root, settings, "pengvin").join("launch.log");
+    let mut log = InstallLog::new(progress, &log_path);
+    ensure_linux_tools(&tools, &mut log)?;
+    ensure_linux_pkgconfig(&modules, &mut log)?;
+    let mut env = BTreeMap::new();
+    let path = crate::proton::tool_path(None);
+    if !path.is_empty() {
+        env.insert("PATH".to_owned(), path);
+    }
+    let argv = vec!["setup".to_owned()];
+    let cancel = log.cancel.clone();
+    let code = run_argv_streaming_cancellable(
+        &exe.to_string_lossy(),
+        &argv,
+        work,
+        &env,
+        Some(cancel.as_ref()),
+        |line| log.line(line),
+    )?;
+    if code != 0 {
+        return Err(format!(
+            "pengvin setup exited with {code}. It names the missing tool or package in the log; install that, then launch again."
+        ));
+    }
+    if !icd.is_file() {
+        return Err(format!(
+            "pengvin setup finished but left no patched RADV at {}",
+            icd.display()
+        ));
+    }
+    log.line("PengVIn's patched RADV is ready.");
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn ensure_linux_d3dcompiler(
+    app: &Path,
+    settings: &Settings,
+    log: &mut InstallLog<'_>,
+) -> Result<(), String> {
+    let target = fs::read_dir(app)
+        .ok()
+        .and_then(|entries| {
+            entries.flatten().find_map(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case("d3dcompiler_47.dll")
+                    .then(|| entry.path())
+            })
+        })
+        .unwrap_or_else(|| app.join("d3dcompiler_47.dll"));
+    if target.is_file() && digest_matches(&target, D3DCOMPILER_DLL_SHA256) {
+        return Ok(());
+    }
+    ensure_linux_tools(&["cabextract".to_owned()], log)?;
+    let Some(cabextract) = which_in_tool_path("cabextract") else {
+        return Err(
+            "cabextract is needed to unpack Microsoft's d3dcompiler_47.dll for VODKA's ray tracing. Install it with your package manager (apt install cabextract, dnf install -y cabextract, or pacman -S cabextract), then launch again."
+                .to_owned(),
+        );
+    };
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|span| span.as_nanos())
+        .unwrap_or(0);
+    let temp = std::env::temp_dir().join(format!("vl-d3dcompiler-{}-{nanos}", std::process::id()));
+    let result = (|| -> Result<(), String> {
+        fs::create_dir_all(&temp).map_err(|error| format!("{}: {error}", temp.display()))?;
+        let cab = temp.join("sdk.cab");
+        log.line("Downloading Microsoft's Windows SDK cabinet for the shader compiler…");
+        log.download(D3DCOMPILER_CAB_URL, &cab, settings, 0)?;
+        if !digest_matches(&cab, D3DCOMPILER_CAB_SHA256) {
+            return Err(
+                "Microsoft's SDK cabinet did not match its pinned SHA-256. Nothing was installed."
+                    .to_owned(),
+            );
+        }
+        let mut env = BTreeMap::new();
+        let path = crate::proton::tool_path(None);
+        if !path.is_empty() {
+            env.insert("PATH".to_owned(), path);
+        }
+        let argv: Vec<String> = vec![
+            "-q".to_owned(),
+            "-L".to_owned(),
+            "-F".to_owned(),
+            D3DCOMPILER_CAB_MEMBER.to_owned(),
+            "-d".to_owned(),
+            temp.to_string_lossy().into_owned(),
+            cab.to_string_lossy().into_owned(),
+        ];
+        let cancel = log.cancel.clone();
+        let code = run_argv_streaming_cancellable(
+            &cabextract.to_string_lossy(),
+            &argv,
+            &temp,
+            &env,
+            Some(cancel.as_ref()),
+            |line| log.line(line),
+        )?;
+        let member = temp.join(D3DCOMPILER_CAB_MEMBER);
+        if code != 0 || !member.is_file() {
+            return Err(format!(
+                "cabextract could not unpack Microsoft's d3dcompiler_47.dll (exit {code}). Nothing was installed."
+            ));
+        }
+        if !digest_matches(&member, D3DCOMPILER_DLL_SHA256) {
+            return Err(
+                "The unpacked d3dcompiler_47.dll did not match its pinned SHA-256. Nothing was installed."
+                    .to_owned(),
+            );
+        }
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+        }
+        let _ = fs::remove_file(&target);
+        fs::copy(&member, &target).map_err(|error| format!("{}: {error}", target.display()))?;
+        log.line("Installed Microsoft's verified d3dcompiler_47.dll beside the port executable.");
+        Ok(())
+    })();
+    let _ = remove_tree(&temp);
+    result
+}
+
+#[cfg(not(target_os = "windows"))]
+fn ensure_linux_rust(log: &mut InstallLog<'_>) -> Result<String, String> {
+    if let Some(cargo) = find_cargo() {
+        return Ok(cargo);
+    }
+    let home = crate::proton::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+    let mut env = BTreeMap::new();
+    let path = crate::proton::tool_path(None);
+    if !path.is_empty() {
+        env.insert("PATH".to_owned(), path);
+    }
+    if let Some(rustup) = which_in_tool_path("rustup") {
+        log.line("rustup is here but has no usable toolchain. Installing Rust stable (about 200 MB, once)…");
+        let argv: Vec<String> = ["toolchain", "install", "stable", "--profile", "minimal"]
+            .iter()
+            .map(|part| (*part).to_owned())
+            .collect();
+        let cancel = log.cancel.clone();
+        let code = run_argv_streaming_cancellable(
+            &rustup.to_string_lossy(),
+            &argv,
+            &home,
+            &env,
+            Some(cancel.as_ref()),
+            |line| log.line(line),
+        )?;
+        if code == 0 {
+            let defaults: Vec<String> = ["default", "stable"]
+                .iter()
+                .map(|part| (*part).to_owned())
+                .collect();
+            let _ = run_argv_streaming_cancellable(
+                &rustup.to_string_lossy(),
+                &defaults,
+                &home,
+                &env,
+                Some(cancel.as_ref()),
+                |line| log.line(line),
+            );
+        }
+        if let Some(cargo) = find_cargo() {
+            return Ok(cargo);
+        }
+    }
+    let target = if cfg!(target_arch = "aarch64") {
+        "aarch64-unknown-linux-gnu"
+    } else {
+        "x86_64-unknown-linux-gnu"
+    };
+    let url = format!("https://static.rust-lang.org/rustup/dist/{target}/rustup-init");
+    let work = std::env::temp_dir().join(format!("vl-rustup-{}", std::process::id()));
+    let exe = work.join("rustup-init");
+    let result = (|| -> Result<(), String> {
+        fs::create_dir_all(&work).map_err(|error| format!("{}: {error}", work.display()))?;
+        log.line(format!(
+            "Rust is needed for this build and is not installed. Fetching rustup for {target}…"
+        ));
+        let cancel = log.cancel.clone();
+        crate::net::download_to_with_cancel(&url, &exe, None, &mut |_, _| {}, &|| {
+            cancel.is_cancelled()
+        })?;
+        let published = crate::net::get_text(&format!("{url}.sha256"), None)?;
+        let expected = published.split_whitespace().next().unwrap_or("");
+        if expected.is_empty() || !digest_matches(&exe, expected) {
+            return Err(
+                "The rustup download did not match its published SHA-256, so it was not run."
+                    .to_owned(),
+            );
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = fs::metadata(&exe)
+                .map_err(|error| format!("{}: {error}", exe.display()))?
+                .permissions();
+            permissions.set_mode(0o755);
+            fs::set_permissions(&exe, permissions)
+                .map_err(|error| format!("{}: {error}", exe.display()))?;
+        }
+        log.line("Installing Rust stable (about 200 MB, once, into ~/.cargo)…");
+        let argv: Vec<String> = [
+            "-y",
+            "--profile",
+            "minimal",
+            "--default-toolchain",
+            "stable",
+            "--no-modify-path",
+        ]
+        .iter()
+        .map(|part| (*part).to_owned())
+        .collect();
+        let code = run_argv_streaming_cancellable(
+            &exe.to_string_lossy(),
+            &argv,
+            &home,
+            &env,
+            Some(cancel.as_ref()),
+            |line| log.line(line),
+        )?;
+        if code != 0 {
+            return Err(format!("the rustup installer exited with code {code}"));
+        }
+        Ok(())
+    })();
+    let _ = remove_tree(&work);
+    result?;
+    find_cargo().ok_or_else(|| {
+        "Rust could not be installed automatically. Install it from https://rustup.rs, then press Retry install."
+            .to_owned()
+    })
+}
+
+#[cfg(not(target_os = "windows"))]
+fn link_glslang(log: &mut InstallLog<'_>) {
+    if which_in_tool_path("glslang").is_some() {
+        return;
+    }
+    let Some(source) = which_in_tool_path("glslangValidator") else {
+        return;
+    };
+    let Some(home) = crate::proton::home_dir() else {
+        return;
+    };
+    let bin = home.join(".local").join("bin");
+    let _ = fs::create_dir_all(&bin);
+    let target = bin.join("glslang");
+    if target.exists() {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        if symlink(&source, &target).is_ok() {
+            log.line("Linked the glslang command to glslangValidator.");
+        }
     }
 }
 
@@ -1168,7 +3708,14 @@ fn fetch_prep_files(
     settings: &Settings,
     log: &mut InstallLog<'_>,
 ) -> Result<(), String> {
-    for file in &recipe.prep.files {
+    let (from, to) = log.range.get();
+    let share = (to - from) / recipe.prep.files.len().max(1) as f64;
+    for (index, file) in recipe.prep.files.iter().enumerate() {
+        log.cancel.check()?;
+        log.stage(
+            from + share * index as f64,
+            from + share * (index + 1) as f64,
+        );
         let rel = file.path.trim();
         if rel.is_empty() || file.url.trim().is_empty() {
             continue;
@@ -1211,6 +3758,7 @@ fn fetch_prep_files(
             }
             log.line("SHA-256 matches the published digest.");
         }
+        log.virus_check(&target, &name, settings)?;
     }
     Ok(())
 }
@@ -1224,7 +3772,104 @@ fn prep_file_windows_only(file: &PrepFile) -> bool {
 
 // ---------------------------------------------------------------------------------------- archive
 
+/// Archives the system's own tar reads.
+fn is_tar(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    [
+        ".rar", ".7z", ".tar", ".tar.gz", ".tgz", ".tar.xz", ".tar.zst",
+    ]
+    .iter()
+    .any(|ending| name.ends_with(ending))
+}
+
+pub(crate) fn is_archive(name: &str) -> bool {
+    is_zip(name) || is_tar(name)
+}
+
+/// Unpacks a .rar, .7z or .tar with libarchive's tar: part of Windows 10 and 11, one small package on Linux.
+fn unpack_tar(archive: &Path, temp: &Path, log: &mut InstallLog<'_>) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    let program = {
+        // Not the first tar on the path: Git brings one that cannot read these.
+        let windows = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
+        format!(r"{windows}\System32\tar.exe")
+    };
+    #[cfg(not(target_os = "windows"))]
+    let program = {
+        ensure_linux_tools(&["bsdtar".to_owned()], log)?;
+        which_in_tool_path("bsdtar").map_or_else(
+            || "bsdtar".to_owned(),
+            |path| path.to_string_lossy().into_owned(),
+        )
+    };
+    let args = [
+        "-xf".to_owned(),
+        archive.to_string_lossy().into_owned(),
+        "-C".to_owned(),
+        temp.to_string_lossy().into_owned(),
+    ];
+    let cancel = log.cancel.clone();
+    let mut last = String::new();
+    let code = run_argv_streaming_cancellable(
+        &program,
+        &args,
+        temp,
+        &BTreeMap::new(),
+        Some(&cancel),
+        |line| {
+            if !line.trim().is_empty() {
+                last = line;
+            }
+        },
+    )?;
+    if code != 0 {
+        return Err(format!(
+            "The .rar file could not be unpacked. It may be damaged. {last}"
+        ));
+    }
+    Ok(())
+}
+
+/// Unpacks a .7z, .rar or .tar.gz of a mod, without asking for anything.
+pub(crate) fn unpack_with_tar(archive: &Path, dest: &Path) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    let program = {
+        let windows = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
+        PathBuf::from(format!(r"{windows}\System32\tar.exe"))
+    };
+    #[cfg(not(target_os = "windows"))]
+    let program = {
+        let gzip = archive
+            .extension()
+            .is_some_and(|ext| ext == "gz" || ext == "tgz");
+        which_in_tool_path("bsdtar")
+            .or_else(|| gzip.then(|| PathBuf::from("tar")))
+            .ok_or("This mod is packed as .7z or .rar. Install bsdtar (libarchive) first.")?
+    };
+    let args = [
+        "-xf".to_owned(),
+        archive.to_string_lossy().into_owned(),
+        "-C".to_owned(),
+        dest.to_string_lossy().into_owned(),
+    ];
+    let mut last = String::new();
+    let code = run_argv_streaming_cancellable(
+        &program.to_string_lossy(),
+        &args,
+        dest,
+        &BTreeMap::new(),
+        None,
+        |line| last = line,
+    )?;
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(format!("The mod's archive could not be unpacked. {last}"))
+    }
+}
+
 fn extract_flat(zip_path: &Path, dest: &Path, log: &mut InstallLog<'_>) -> Result<(), String> {
+    log.cancel.check()?;
     let temp = PathBuf::from(format!(
         "{}.extract",
         dest.to_string_lossy().trim_end_matches(['/', '\\'])
@@ -1235,47 +3880,79 @@ fn extract_flat(zip_path: &Path, dest: &Path, log: &mut InstallLog<'_>) -> Resul
     fs::create_dir_all(&temp).map_err(|error| format!("{}: {error}", temp.display()))?;
 
     let result = (|| -> Result<(), String> {
-        let file =
-            File::open(zip_path).map_err(|error| format!("{}: {error}", zip_path.display()))?;
-        let mut archive =
-            ZipArchive::new(file).map_err(|error| format!("{}: {error}", zip_path.display()))?;
-        let mut skipped = 0usize;
-        for index in 0..archive.len() {
-            let mut entry = archive
-                .by_index(index)
+        if is_tar(&zip_path.to_string_lossy()) {
+            unpack_tar(zip_path, &temp, log)?;
+        } else {
+            let file =
+                File::open(zip_path).map_err(|error| format!("{}: {error}", zip_path.display()))?;
+            let mut archive = ZipArchive::new(file)
                 .map_err(|error| format!("{}: {error}", zip_path.display()))?;
-            let raw_name = entry.name().to_owned();
-            let Some(rel) = safe_zip_rel(&raw_name) else {
-                skipped += 1;
-                continue;
-            };
-            if is_junk_zip_entry(&rel, &raw_name) {
-                continue;
-            }
-            let target = temp.join(&rel);
-            if entry.is_dir() || raw_name.ends_with('/') || raw_name.ends_with('\\') {
-                fs::create_dir_all(&target)
-                    .map_err(|error| format!("{}: {error}", target.display()))?;
-                continue;
-            }
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)
-                    .map_err(|error| format!("{}: {error}", parent.display()))?;
-            }
-            let mut output =
-                File::create(&target).map_err(|error| format!("{}: {error}", target.display()))?;
-            io::copy(&mut entry, &mut output)
-                .map_err(|error| format!("{}: {error}", target.display()))?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                if let Some(mode) = entry.unix_mode() {
-                    let _ = fs::set_permissions(&target, fs::Permissions::from_mode(mode & 0o777));
+            let mut skipped = 0usize;
+            // Measured in packed bytes: one file can be most of the archive.
+            let packed = fs::metadata(zip_path).map_or(1, |meta| meta.len()).max(1) as f64;
+            let mut unpacked = 0.0f64;
+            let count = archive.len();
+            let mut buffer = vec![0u8; 256 * 1024];
+            let mut told = 0.0f64;
+            for index in 0..count {
+                log.cancel.check()?;
+                let mut entry = archive
+                    .by_index(index)
+                    .map_err(|error| format!("{}: {error}", zip_path.display()))?;
+                let raw_name = entry.name().to_owned();
+                let Some(rel) = safe_zip_rel(&raw_name) else {
+                    skipped += 1;
+                    continue;
+                };
+                if is_junk_zip_entry(&rel, &raw_name) {
+                    continue;
                 }
+                let target = temp.join(&rel);
+                if entry.is_dir() || raw_name.ends_with('/') || raw_name.ends_with('\\') {
+                    fs::create_dir_all(&target)
+                        .map_err(|error| format!("{}: {error}", target.display()))?;
+                    continue;
+                }
+                if let Some(parent) = target.parent() {
+                    fs::create_dir_all(parent)
+                        .map_err(|error| format!("{}: {error}", parent.display()))?;
+                }
+                let mut output = File::create(&target)
+                    .map_err(|error| format!("{}: {error}", target.display()))?;
+                let (size, weight) = (entry.size().max(1), entry.compressed_size());
+                let mut written = 0u64;
+                loop {
+                    log.cancel.check()?;
+                    let read = entry
+                        .read(&mut buffer)
+                        .map_err(|error| format!("{}: {error}", target.display()))?;
+                    if read == 0 {
+                        break;
+                    }
+                    output
+                        .write_all(&buffer[..read])
+                        .map_err(|error| format!("{}: {error}", target.display()))?;
+                    written += read as u64;
+                    let part = (written as f64 / size as f64).min(1.0) * weight as f64;
+                    let percent = (unpacked + part) * 100.0 / packed;
+                    if percent >= told + 1.0 {
+                        told = percent;
+                        log.progress(
+                            Some(percent),
+                            format!("Extracting file {} of {count}", index + 1),
+                        );
+                    }
+                }
+                unpacked += weight as f64;
+                #[cfg(unix)]
+                set_extracted_unix_mode(&target, entry.unix_mode());
             }
-        }
-        if skipped > 0 {
-            log.line(format!("Skipped {skipped} unsafe path(s) in the archive."));
+            if skipped > 0 {
+                log.line(format!(
+                    "Skipped {} in the archive.",
+                    count_text(skipped, "unsafe path")
+                ));
+            }
         }
 
         // A zip that wraps everything in one folder gets flattened, so exe paths in recipes stay true.
@@ -1329,6 +4006,25 @@ fn extract_flat(zip_path: &Path, dest: &Path, log: &mut InstallLog<'_>) -> Resul
         let _ = remove_path(&temp);
     }
     result
+}
+
+/// Keeps archive permissions but never leaves a script or ELF binary non-executable.
+#[cfg(unix)]
+fn set_extracted_unix_mode(path: &Path, archived: Option<u32>) {
+    use std::os::unix::fs::PermissionsExt;
+    let mut mode = archived
+        .map(|mode| mode & 0o777)
+        .filter(|mode| *mode != 0)
+        .unwrap_or(0o644);
+    let mut head = [0u8; 4];
+    let read = File::open(path)
+        .and_then(|mut file| file.read(&mut head))
+        .unwrap_or(0);
+    let head = &head[..read];
+    if head.starts_with(b"#!") || head.starts_with(b"\x7fELF") {
+        mode |= 0o111;
+    }
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode));
 }
 
 fn safe_zip_rel(raw: &str) -> Option<PathBuf> {
@@ -1443,26 +4139,51 @@ fn remove_path(path: &Path) -> Result<(), String> {
     remove_tree(path).map_err(|error| format!("{}: {error}", path.display()))
 }
 
-#[allow(clippy::permissions_set_readonly_false)]
 fn remove_tree(path: &Path) -> io::Result<()> {
     let meta = match fs::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error),
     };
-    if meta.is_dir() && !meta.file_type().is_symlink() {
-        let mut permissions = meta.permissions();
-        permissions.set_readonly(false);
-        let _ = fs::set_permissions(path, permissions);
+    let real_dir = meta.is_dir() && !meta.file_type().is_symlink();
+    make_deletable(path, &meta, real_dir);
+    if real_dir {
         for entry in fs::read_dir(path)? {
             remove_tree(&entry?.path())?;
         }
         fs::remove_dir(path)
     } else {
-        let mut permissions = meta.permissions();
+        fs::remove_file(path).or_else(|error| {
+            // Windows removes a link to a folder as a folder.
+            if cfg!(windows) && meta.file_type().is_symlink() {
+                fs::remove_dir(path)
+            } else {
+                Err(error)
+            }
+        })
+    }
+}
+
+/// Windows refuses to delete read-only files. The flag sits on the file itself, which hardlinked
+/// game files share, but clearing it there changes nothing the game or the user can notice.
+#[cfg(windows)]
+#[allow(clippy::permissions_set_readonly_false)]
+fn make_deletable(path: &Path, meta: &fs::Metadata, _real_dir: bool) {
+    let mut permissions = meta.permissions();
+    if permissions.readonly() && !meta.file_type().is_symlink() {
         permissions.set_readonly(false);
         let _ = fs::set_permissions(path, permissions);
-        fs::remove_file(path)
+    }
+}
+
+/// Deleting a file needs write access to its folder only. Touching the file's own mode would change
+/// the user's real game files, which the port's links share.
+#[cfg(unix)]
+fn make_deletable(path: &Path, meta: &fs::Metadata, real_dir: bool) {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = meta.permissions().mode();
+    if real_dir && mode & 0o700 != 0o700 {
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode | 0o700));
     }
 }
 
@@ -1484,73 +4205,89 @@ fn safe_join(base: &Path, raw: &str) -> Option<PathBuf> {
     Some(out)
 }
 
-fn glob_match(rel_path: &str, pattern: &str) -> bool {
-    let rel = rel_path.replace('\\', "/");
-    let pat = pattern.replace('\\', "/");
-    if let Some(prefix) = pat.strip_suffix("/**") {
-        let rel_lower = rel.to_ascii_lowercase();
-        let prefix_lower = prefix.to_ascii_lowercase();
-        return rel_lower.starts_with(&format!("{prefix_lower}/"));
-    }
-    let rel_chars: Vec<char> = rel.to_ascii_lowercase().chars().collect();
-    let pat_chars: Vec<char> = pat.to_ascii_lowercase().chars().collect();
-    if wildcard_match(&rel_chars, &pat_chars) {
-        return true;
-    }
-    let file_name = rel.rsplit('/').next().unwrap_or(&rel);
-    let file_chars: Vec<char> = file_name.to_ascii_lowercase().chars().collect();
-    wildcard_match(&file_chars, &pat_chars)
-}
-
-fn wildcard_match(text: &[char], pattern: &[char]) -> bool {
-    let n = text.len();
-    let m = pattern.len();
-    let mut dp = vec![vec![false; m + 1]; n + 1];
-    dp[n][m] = true;
-    for i in (0..=n).rev() {
-        for j in (0..=m).rev() {
-            if j == m {
-                dp[i][j] = i == n;
-                continue;
-            }
-            dp[i][j] = match pattern[j] {
-                '*' => {
-                    if j + 1 < m && pattern[j + 1] == '*' {
-                        dp[i][j + 2] || (i < n && dp[i + 1][j])
-                    } else {
-                        dp[i][j + 1] || (i < n && text[i] != '/' && dp[i + 1][j])
-                    }
-                }
-                '?' => i < n && dp[i + 1][j + 1],
-                ch => i < n && text[i] == ch && dp[i + 1][j + 1],
-            };
-        }
-    }
-    dp[0][0]
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct LinkResult {
     linked: u64,
     copied: u64,
+    symlinked: u64,
     total: u64,
     skipped: u64,
+}
+
+fn existing_ancestor(path: &Path) -> PathBuf {
+    let mut current = path.to_path_buf();
+    loop {
+        if fs::metadata(&current).is_ok() {
+            return current;
+        }
+        match current.parent() {
+            Some(parent) if parent != current && !parent.as_os_str().is_empty() => {
+                current = parent.to_path_buf();
+            }
+            _ => return current,
+        }
+    }
+}
+
+#[cfg(unix)]
+fn same_volume(first: &Path, second: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (
+        fs::metadata(existing_ancestor(first)),
+        fs::metadata(existing_ancestor(second)),
+    ) {
+        (Ok(a), Ok(b)) => a.dev() == b.dev(),
+        _ => true,
+    }
+}
+
+#[cfg(windows)]
+fn same_volume(first: &Path, second: &Path) -> bool {
+    let root = |path: &Path| {
+        let ancestor = existing_ancestor(path);
+        let resolved = fs::canonicalize(&ancestor).unwrap_or(ancestor);
+        resolved
+            .components()
+            .next()
+            .map(|part| part.as_os_str().to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default()
+    };
+    let left = root(first);
+    !left.is_empty() && left == root(second)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn same_volume(_first: &Path, _second: &Path) -> bool {
+    true
 }
 
 fn link_game_files(
     src_root: &Path,
     dst_root: &Path,
     writable: &[String],
-    progress: &mut dyn FnMut(u64),
+    cancel: &InstallCancel,
+    progress: &mut dyn FnMut(u64, u64),
 ) -> Result<LinkResult, String> {
+    if !same_volume(src_root, dst_root) {
+        return Err(format!(
+            "The workspace has to sit on the game's volume ({}), not {}.",
+            src_root.display(),
+            dst_root.display()
+        ));
+    }
     let files = all_files(src_root);
     let total = files.len() as u64;
     let mut linked = 0u64;
     let mut copied = 0u64;
+    #[allow(unused_mut)]
+    let mut symlinked = 0u64;
     let mut skipped = 0u64;
     let mut done = 0u64;
+    #[allow(unused_mut)]
+    let mut can_hardlink = true;
 
     for src in &files {
+        cancel.check()?;
         done += 1;
         let Ok(rel) = src.strip_prefix(src_root) else {
             skipped += 1;
@@ -1564,15 +4301,19 @@ fn link_game_files(
                 skipped += 1;
             }
             if done.is_multiple_of(20) {
-                progress(done);
+                progress(done, total);
             }
             continue;
         }
         if dst.exists() {
             if done.is_multiple_of(20) {
-                progress(done);
+                progress(done, total);
             }
             continue;
+        }
+        if fs::symlink_metadata(&dst).is_ok() {
+            // A link whose game file moved away: the name is taken, so clear it before linking.
+            let _ = fs::remove_file(&dst);
         }
         let rel_text = rel.to_string_lossy();
         let force_copy = writable
@@ -1589,9 +4330,71 @@ fn link_game_files(
                 }
             }
         } else {
-            match fs::hard_link(src, &dst) {
-                Ok(()) => linked += 1,
-                Err(_) => match fs::copy(src, &dst) {
+            let mut made = false;
+            if can_hardlink {
+                match fs::hard_link(src, &dst) {
+                    Ok(()) => {
+                        linked += 1;
+                        made = true;
+                    }
+                    Err(error) => {
+                        #[cfg(unix)]
+                        {
+                            // Filesystems like exFAT/FUSE refuse hardlinks: symlink so nothing is copied.
+                            let unsupported = matches!(
+                                error.raw_os_error(),
+                                Some(
+                                    libc::EPERM
+                                        | libc::EACCES
+                                        | libc::EXDEV
+                                        | libc::ENOTSUP
+                                        | libc::EMLINK
+                                )
+                            );
+                            if !unsupported {
+                                let _ = fs::remove_file(&dst);
+                                if !dst.exists() {
+                                    skipped += 1;
+                                }
+                                if done.is_multiple_of(20) {
+                                    progress(done, total);
+                                }
+                                continue;
+                            }
+                            can_hardlink = false;
+                            if std::os::unix::fs::symlink(
+                                fs::canonicalize(src).unwrap_or_else(|_| src.to_path_buf()),
+                                &dst,
+                            )
+                            .is_ok()
+                            {
+                                symlinked += 1;
+                                made = true;
+                            }
+                        }
+                        #[cfg(not(unix))]
+                        {
+                            let _ = error;
+                        }
+                    }
+                }
+            } else {
+                #[cfg(unix)]
+                {
+                    if std::os::unix::fs::symlink(
+                        fs::canonicalize(src).unwrap_or_else(|_| src.to_path_buf()),
+                        &dst,
+                    )
+                    .is_ok()
+                    {
+                        symlinked += 1;
+                        made = true;
+                    }
+                }
+            }
+            if !made && !dst.exists() {
+                // A filesystem refused the link on platforms without symlinks: copy as a last resort.
+                match fs::copy(src, &dst) {
                     Ok(_) => copied += 1,
                     Err(_) => {
                         let _ = fs::remove_file(&dst);
@@ -1599,28 +4402,73 @@ fn link_game_files(
                             skipped += 1;
                         }
                     }
-                },
+                }
             }
         }
         if done.is_multiple_of(20) {
-            progress(done);
+            progress(done, total);
         }
     }
-    progress(done);
+    progress(done, total);
     Ok(LinkResult {
         linked,
         copied,
+        symlinked,
         total,
         skipped,
     })
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, serde::Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct FileStamp {
     rel: String,
     size: u64,
     mtime: i64,
+}
+
+fn is_game_asset(relative: &str) -> bool {
+    let name = relative.replace('/', "\\").to_ascii_lowercase();
+    name.ends_with(".rpf") || name.ends_with(".exe")
+}
+
+fn verify_game_folder(game_root: &Path, snapshot: &[FileStamp]) -> Vec<String> {
+    let mut changed = Vec::new();
+    for stamp in snapshot {
+        let path = game_root.join(stamp.rel.replace('\\', "/"));
+        let Ok(meta) = fs::metadata(&path) else {
+            changed.push(stamp.rel.clone());
+            continue;
+        };
+        if meta.len() != stamp.size || (file_ticks(&meta) - stamp.mtime).abs() > 20_000_000 {
+            changed.push(stamp.rel.clone());
+        }
+    }
+    changed
+}
+
+/// Game files that differ from what they were when this port was installed.
+pub fn changed_game_files(local_root: &Path, settings: &Settings, port_id: &str) -> Vec<String> {
+    let state = crate::store::load_state(local_root, settings, port_id);
+    let stamps: Vec<FileStamp> = state
+        .get("snapshot")
+        .cloned()
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default();
+    match get_text(&state, "gameRoot") {
+        Some(root) if !root.is_empty() => verify_game_folder(Path::new(&root), &stamps),
+        _ => Vec::new(),
+    }
+}
+
+/// Free space on the drive that holds `path`, in GB.
+pub fn free_gb(path: &Path) -> Option<f64> {
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    disks
+        .iter()
+        .filter(|disk| path.starts_with(disk.mount_point()))
+        .max_by_key(|disk| disk.mount_point().as_os_str().len())
+        .map(|disk| disk.available_space() as f64 / f64::from(1u32 << 30))
 }
 
 fn file_ticks(meta: &fs::Metadata) -> i64 {
@@ -1833,41 +4681,6 @@ struct ReleaseAsset {
     html_url: String,
 }
 
-fn repo_parts(repo: &str) -> Option<(String, String, String)> {
-    let text = repo.trim();
-    if text.is_empty() {
-        return None;
-    }
-    let text = match text.find("://") {
-        Some(index) => &text[index + 3..],
-        None => text,
-    };
-    let text = text.trim_end_matches('/');
-    let parts: Vec<&str> = text.split('/').filter(|part| !part.is_empty()).collect();
-    let (host, owner, name) = match parts.len() {
-        2 => ("github.com".to_owned(), parts[0], parts[1]),
-        len if len >= 3 => (parts[0].to_ascii_lowercase(), parts[1], parts[2]),
-        _ => return None,
-    };
-    let name = strip_git_suffix(name);
-    if host.is_empty() || owner.is_empty() || name.is_empty() {
-        return None;
-    }
-    Some((host, owner.to_owned(), name.to_owned()))
-}
-
-fn strip_git_suffix(name: &str) -> String {
-    if name.len() >= 4 && name[name.len() - 4..].eq_ignore_ascii_case(".git") {
-        name[..name.len() - 4].to_owned()
-    } else {
-        name.to_owned()
-    }
-}
-
-fn is_gitea_host(host: &str) -> bool {
-    matches!(host, "git.gtahub.st" | "git.larpcity.xyz" | "codeberg.org")
-}
-
 fn resolve_release(
     repo: &str,
     glob: &str,
@@ -1875,129 +4688,19 @@ fn resolve_release(
     preferred: &str,
     settings: &Settings,
 ) -> Result<ReleaseAsset, String> {
-    let repo = repo.trim();
-    let (host, owner, name) = repo_parts(repo)
-        .ok_or_else(|| format!("Could not work out the release host for {repo}."))?;
-    if is_gitea_host(&host) {
-        return resolve_gitea_release(&host, &owner, &name, repo, glob, tag_glob, settings);
-    }
-    let wanted = tag_glob.trim();
-    let url = if wanted.is_empty() {
-        format!("https://api.github.com/repos/{owner}/{name}/releases/latest")
-    } else {
-        format!("https://api.github.com/repos/{owner}/{name}/releases?per_page=50")
-    };
-    let root = crate::net::get_json(&url, Some(settings)).map_err(|error| {
-        if error.contains("HTTP 404") {
-            "This project or its latest release is gone — repositories like these get taken down. Nothing was installed."
-                .to_owned()
-        } else {
-            error
-        }
-    })?;
-
-    let release: &Value = if wanted.is_empty() {
-        if !root.is_object() {
-            return Err(format!("GitHub did not return a release for {repo}."));
-        }
-        &root
-    } else {
-        let items = root
-            .as_array()
-            .ok_or_else(|| format!("GitHub did not return a release list for {repo}."))?;
-        let mut tags: Vec<String> = Vec::new();
-        let mut found: Option<&Value> = None;
-        for item in items {
-            if item.get("draft").and_then(Value::as_bool).unwrap_or(false) {
-                continue;
-            }
-            let tag = item.get("tag_name").and_then(Value::as_str).unwrap_or("");
-            if tag.is_empty() {
-                continue;
-            }
-            tags.push(tag.to_owned());
-            if found.is_some() {
-                continue;
-            }
-            if !glob_match(tag, wanted) {
-                continue;
-            }
-            let carries = item
-                .get("assets")
-                .and_then(Value::as_array)
-                .map(|assets| {
-                    assets.iter().any(|asset| {
-                        let name = asset.get("name").and_then(Value::as_str).unwrap_or("");
-                        let address = asset
-                            .get("browser_download_url")
-                            .and_then(Value::as_str)
-                            .unwrap_or("");
-                        !name.is_empty() && !address.is_empty() && glob_match(name, glob)
-                    })
-                })
-                .unwrap_or(false);
-            if !carries {
-                continue;
-            }
-            found = Some(item);
-        }
-        match found {
-            Some(item) => item,
-            None => {
-                return Err(if tags.is_empty() {
-                    format!("GitHub returned no releases for {repo}. Try again in a moment.")
-                } else {
-                    format!(
-                        "No release of {repo} matches \"{wanted}\". The newest are: {}.",
-                        tags.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
-                    )
-                });
-            }
-        }
-    };
-
-    let assets = release
-        .get("assets")
-        .and_then(Value::as_array)
-        .ok_or_else(|| "This release has no downloadable files.".to_owned())?;
-    let tag = release
-        .get("tag_name")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
-    let notes = release
-        .get("body")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
-    let page_url = release
-        .get("html_url")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
-    let candidates: Vec<ReleaseAsset> = assets
+    let release = crate::updater::release_to_install(repo.trim(), glob, tag_glob, settings)?;
+    let candidates: Vec<ReleaseAsset> = release
+        .assets
         .iter()
-        .filter_map(|asset| {
-            let name = asset.get("name").and_then(Value::as_str)?.to_owned();
-            let url = asset
-                .get("browser_download_url")
-                .and_then(Value::as_str)?
-                .to_owned();
-            if name.is_empty() || url.is_empty() {
-                return None;
-            }
-            Some(ReleaseAsset {
-                name,
-                url,
-                size: asset.get("size").and_then(Value::as_u64).unwrap_or(0),
-                tag: tag.clone(),
-                digest: asset
-                    .get("digest")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-                notes: notes.clone(),
-                html_url: page_url.clone(),
-            })
+        .filter(|asset| !asset.url.is_empty())
+        .map(|asset| ReleaseAsset {
+            name: asset.name.clone(),
+            url: asset.url.clone(),
+            size: asset.size,
+            tag: release.tag.clone(),
+            digest: asset.digest.clone(),
+            notes: release.notes.clone(),
+            html_url: release.url.clone(),
         })
         .collect();
     if candidates.is_empty() {
@@ -2005,7 +4708,8 @@ fn resolve_release(
     }
     choose_github_asset(&candidates, glob, preferred).ok_or_else(|| {
         format!(
-            "Release {tag} of {repo} has no asset matching \"{glob}\". It has: {}.",
+            "Release {} of {repo} has no file matching \"{glob}\". It has: {}.",
+            release.tag,
             candidates
                 .iter()
                 .map(|asset| asset.name.clone())
@@ -2020,30 +4724,40 @@ fn choose_github_asset(
     glob: &str,
     preferred: &str,
 ) -> Option<ReleaseAsset> {
-    let mut chosen: Option<&ReleaseAsset> = candidates
-        .iter()
-        .find(|asset| glob_match(&asset.name, glob));
-    if chosen.is_none() {
-        let zips: Vec<&ReleaseAsset> = candidates
-            .iter()
-            .filter(|asset| is_zip(&asset.name))
-            .collect();
-        if zips.len() == 1 {
-            chosen = Some(zips[0]);
-        }
-    }
-    if preferred.trim().is_empty() {
-        return chosen.cloned();
-    }
-    let chosen = chosen?;
-    let same: Vec<&ReleaseAsset> = candidates
+    let mut same: Vec<&ReleaseAsset> = candidates
         .iter()
         .filter(|asset| glob_match(&asset.name, glob))
         .collect();
-    if same.len() <= 1 {
+    // A drop-in update patch beside the full package is never the build to install from scratch.
+    let full: Vec<&ReleaseAsset> = same
+        .iter()
+        .copied()
+        .filter(|asset| !asset.name.to_ascii_lowercase().contains("dropin"))
+        .collect();
+    if !full.is_empty() {
+        same = full;
+    }
+    let mut chosen: Option<&ReleaseAsset> = same.first().copied();
+    if chosen.is_none() {
+        let names: Vec<String> = candidates.iter().map(|asset| asset.name.clone()).collect();
+        chosen = crate::updater::release_file(&names, glob)
+            .and_then(|name| candidates.iter().find(|asset| asset.name == *name))
+            .or_else(|| {
+                let mut archives = candidates.iter().filter(|asset| is_archive(&asset.name));
+                archives.next().filter(|_| archives.next().is_none())
+            });
+    }
+    let chosen = chosen?;
+    if preferred.trim().is_empty() || same.len() <= 1 {
         return Some(chosen.clone());
     }
     let preferred = preferred.trim();
+    if let Some(exact) = same
+        .iter()
+        .find(|asset| asset.name.eq_ignore_ascii_case(preferred))
+    {
+        return Some((*exact).clone());
+    }
     let kind = asset_kind(preferred);
     let mut sorted = same;
     sorted.sort_by(|a, b| {
@@ -2063,131 +4777,7 @@ fn choose_github_asset(
     sorted.first().map(|asset| (*asset).clone())
 }
 
-fn resolve_gitea_release(
-    host: &str,
-    owner: &str,
-    name: &str,
-    repo: &str,
-    glob: &str,
-    tag_glob: &str,
-    settings: &Settings,
-) -> Result<ReleaseAsset, String> {
-    let url = format!("https://{host}/api/v1/repos/{owner}/{name}/releases?limit=50");
-    let root = crate::net::get_json(&url, Some(settings)).map_err(|error| {
-        if error.contains("HTTP 404") {
-            "This project or its releases are gone. Nothing was installed.".to_owned()
-        } else {
-            error
-        }
-    })?;
-    let items = root
-        .as_array()
-        .ok_or_else(|| format!("This host did not return a release list for {repo}."))?;
-    let wanted = tag_glob.trim();
-    let mut tags: Vec<String> = Vec::new();
-    let mut stable: Option<ReleaseAsset> = None;
-    let mut fallback: Option<ReleaseAsset> = None;
-    let mut zip_stable: Option<ReleaseAsset> = None;
-    let mut zip_fallback: Option<ReleaseAsset> = None;
-
-    for item in items {
-        if item.get("draft").and_then(Value::as_bool).unwrap_or(false) {
-            continue;
-        }
-        let tag = item.get("tag_name").and_then(Value::as_str).unwrap_or("");
-        if tag.is_empty() {
-            continue;
-        }
-        tags.push(tag.to_owned());
-        let pre = item
-            .get("prerelease")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        if !wanted.is_empty() && !glob_match(tag, wanted) {
-            continue;
-        }
-        let Some(assets) = item.get("assets").and_then(Value::as_array) else {
-            continue;
-        };
-        let notes = item
-            .get("body")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        let page_url = item
-            .get("html_url")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        let mut zips: Vec<ReleaseAsset> = Vec::new();
-        let mut matched = false;
-        for asset in assets {
-            let Some(asset_name) = asset.get("name").and_then(Value::as_str) else {
-                continue;
-            };
-            let Some(address) = asset.get("browser_download_url").and_then(Value::as_str) else {
-                continue;
-            };
-            if asset_name.is_empty() || address.is_empty() {
-                continue;
-            }
-            let found = ReleaseAsset {
-                name: asset_name.to_owned(),
-                url: address.to_owned(),
-                size: asset.get("size").and_then(Value::as_u64).unwrap_or(0),
-                tag: tag.to_owned(),
-                digest: None,
-                notes: notes.clone(),
-                html_url: page_url.clone(),
-            };
-            if is_zip(&found.name) {
-                zips.push(found.clone());
-            }
-            if !glob_match(&found.name, glob) {
-                continue;
-            }
-            matched = true;
-            if !wanted.is_empty() {
-                return Ok(found);
-            }
-            if !pre && stable.is_none() {
-                stable = Some(found.clone());
-            }
-            if fallback.is_none() {
-                fallback = Some(found);
-            }
-            break;
-        }
-        if !matched && zips.len() == 1 {
-            if !pre && zip_stable.is_none() {
-                zip_stable = Some(zips[0].clone());
-            }
-            if zip_fallback.is_none() {
-                zip_fallback = Some(zips[0].clone());
-            }
-        }
-        if wanted.is_empty() && stable.is_some() {
-            break;
-        }
-    }
-
-    stable
-        .or(fallback)
-        .or(zip_stable)
-        .or(zip_fallback)
-        .ok_or_else(|| {
-            if tags.is_empty() {
-                format!("This host returned no releases for {repo}. Try again in a moment.")
-            } else {
-                format!(
-                    "No release of {repo} has a file matching \"{glob}\" on its channel. The newest are: {}.",
-                    tags.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
-                )
-            }
-        })
-}
-
-fn asset_kind(asset: &str) -> String {
+pub(crate) fn asset_kind(asset: &str) -> String {
     let name = asset.to_ascii_lowercase();
     let vendor = if name.contains("nvidia") {
         "nvidia"
@@ -2234,28 +4824,6 @@ fn normalize_sha256(raw: &str) -> Option<String> {
     Some(lower.strip_prefix("sha256:").unwrap_or(&lower).to_owned())
 }
 
-fn sha256_file(path: &Path) -> Result<String, String> {
-    let mut file = File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0u8; 1024 * 1024];
-    loop {
-        let read = file
-            .read(&mut buffer)
-            .map_err(|error| format!("{}: {error}", path.display()))?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-    }
-    let digest = hasher.finalize();
-    let mut out = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write as _;
-        let _ = write!(&mut out, "{byte:02x}");
-    }
-    Ok(out)
-}
-
 fn digest_matches(path: &Path, digest: &str) -> bool {
     let raw = digest.trim();
     if raw.is_empty() {
@@ -2273,43 +4841,23 @@ fn digest_matches(path: &Path, digest: &str) -> bool {
 
 // ---------------------------------------------------------------------------------------- uninstall
 
-/// Deletes the installed port files and marks it NotInstalled.
+/// Deletes the whole port workspace (files, links, downloads, saves and state), like the clients.
 pub fn uninstall(local_root: &Path, settings: &Settings, port_id: &str) -> Result<String, String> {
     let id = port_id.trim();
-    if is_running(id) {
+    if is_running_anywhere(local_root, settings, id) {
         return Err("Stop the port first, then uninstall it.".to_owned());
     }
-    let dir = crate::store::port_dir(local_root, settings, id);
-    if dir.exists() {
-        let entries = fs::read_dir(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
-        for entry in entries {
-            let entry = entry.map_err(|error| format!("{}: {error}", dir.display()))?;
-            if entry.file_name() == "state.json" {
-                continue;
-            }
-            remove_path(&entry.path())?;
-        }
+    if is_installing(id) {
+        return Err(
+            "This port is being installed. Cancel that first, then uninstall it.".to_owned(),
+        );
     }
-    update_state(
-        local_root,
-        settings,
-        id,
-        &[
-            ("phase", Value::String("NotInstalled".to_owned())),
-            ("lastError", Value::Null),
-            ("exe", Value::Null),
-            ("workDir", Value::Null),
-            ("installedRef", Value::Null),
-            ("installedAt", Value::Null),
-            ("refKind", Value::Null),
-            ("snapshot", json!([])),
-            ("pid", Value::Null),
-            ("shadersPreparedFor", Value::Null),
-            ("shadersPreparedAt", Value::Null),
-        ],
-    )?;
+    let dir = crate::store::port_dir(local_root, settings, id);
+    if dir.exists() || fs::symlink_metadata(&dir).is_ok() {
+        remove_path(&dir)?;
+    }
     Ok(format!(
-        "{id} uninstalled — its port files, links and downloads are gone."
+        "{id} was uninstalled. Its files, links and downloads are gone."
     ))
 }
 
@@ -2319,8 +4867,9 @@ pub fn uninstall(local_root: &Path, settings: &Settings, port_id: &str) -> Resul
 struct RunningEntry {
     pid: u32,
     alive: Arc<AtomicBool>,
-    local_root: PathBuf,
-    settings: Settings,
+    /// The user pressed Stop: the exit that follows is not a crash.
+    stopping: Arc<AtomicBool>,
+    proton_plan: Option<crate::proton::LaunchPlan>,
 }
 
 fn registry() -> &'static Mutex<HashMap<String, RunningEntry>> {
@@ -2351,9 +4900,8 @@ fn json_flag_text(value: &Value) -> Option<String> {
     }
 }
 
-fn resolve_flags(recipe: &Recipe, options: &Map<String, Value>) -> Vec<LaunchFlag> {
-    recipe
-        .flags
+fn resolve_flags(flags: &[FlagSpec], options: &Map<String, Value>) -> Vec<LaunchFlag> {
+    flags
         .iter()
         .map(|flag| resolve_flag(flag, options))
         .collect()
@@ -2369,7 +4917,11 @@ fn resolve_flag(flag: &FlagSpec, options: &Map<String, Value>) -> LaunchFlag {
     let default_text = json_flag_text(&flag.default);
     let checked = match options.get(&key).and_then(json_flag_text) {
         Some(stored) => stored == "1",
-        None => default_text.as_deref() == Some("1"),
+        None => default_text.as_deref().is_some_and(|text| {
+            text == "1"
+                || text.eq_ignore_ascii_case("true")
+                || (kind.eq_ignore_ascii_case("Env") && !text.trim().is_empty())
+        }),
     };
     let model_value = json_flag_text(&flag.value);
     let stored_value = options
@@ -2408,6 +4960,7 @@ fn resolve_flag(flag: &FlagSpec, options: &Map<String, Value>) -> LaunchFlag {
     }
 }
 
+#[cfg(any(not(target_os = "linux"), test))]
 fn quote_arg(value: &str) -> String {
     if !value.contains(' ') && !value.contains('"') && !value.ends_with('\\') {
         return value.to_owned();
@@ -2419,6 +4972,7 @@ fn quote_arg(value: &str) -> String {
     format!("\"{escaped}\"")
 }
 
+#[cfg(any(not(target_os = "linux"), test))]
 fn build_args(
     recipe: &Recipe,
     flags: &[LaunchFlag],
@@ -2466,6 +5020,72 @@ fn build_args(
         }
     }
     Ok(parts.join(" "))
+}
+
+/// Builds the launch argv token-by-token before substituting paths, so a path with spaces stays
+/// one argument. `map_path` converts `{game}` / `{gameExe}` paths (Z:\... under Proton).
+#[cfg(target_os = "linux")]
+fn build_argv(
+    recipe: &Recipe,
+    flags: &[LaunchFlag],
+    game_dir: &Path,
+    game_exe: Option<&str>,
+    map_path: &dyn Fn(&Path) -> String,
+) -> Result<Vec<String>, String> {
+    if recipe.run.args.contains("{gameExe}") && game_exe.is_none() {
+        return Err(
+            "Could not find the game executable in the folder you selected. Check that the folder holds the Xbox install."
+                .to_owned(),
+        );
+    }
+    let game = map_path(game_dir);
+    let game_exe = game_exe
+        .map(|path| map_path(Path::new(path)))
+        .unwrap_or_default();
+    let fill = |token: &str| {
+        token
+            .replace("{game}", &game)
+            .replace("{gameExe}", &game_exe)
+            .replace("{port}", "")
+    };
+    let mut argv: Vec<String> = split_command_line(&recipe.run.args)
+        .into_iter()
+        .map(|token| fill(&token))
+        .filter(|token| !token.is_empty())
+        .collect();
+    for flag in flags {
+        if flag.kind.eq_ignore_ascii_case("Env") {
+            continue;
+        }
+        if !flag.checked || !flag.key.starts_with('-') {
+            continue;
+        }
+        match flag.kind.to_ascii_lowercase().as_str() {
+            "value" => {
+                let Some(value) = flag
+                    .value
+                    .as_deref()
+                    .filter(|value| !value.trim().is_empty())
+                else {
+                    continue;
+                };
+                let tokens = split_command_line(&flag.key);
+                if flag.key.contains("{value}") {
+                    argv.extend(
+                        tokens
+                            .into_iter()
+                            .map(|token| token.replace("{value}", value)),
+                    );
+                } else {
+                    argv.extend(tokens);
+                    argv.push(value.to_owned());
+                }
+            }
+            "switch" => argv.extend(split_command_line(&flag.key)),
+            _ => {}
+        }
+    }
+    Ok(argv)
 }
 
 fn env_set(env: &mut BTreeMap<String, String>, key: &str, value: &str) {
@@ -2569,6 +5189,44 @@ fn launch_extra_args(prefs: &crate::store::PortPrefs, recipe: &Recipe) -> String
     args.to_owned()
 }
 
+/// What a port's own launcher tells its engine (recipe `launchEnv`) and the switches it keeps in
+/// a file beside it (`launchEnvFile`). Anything already set wins.
+fn add_port_env(
+    env: &mut BTreeMap<String, String>,
+    recipe: &Recipe,
+    folders: [(&str, &Path); 3],
+    map_path: &dyn Fn(&Path) -> String,
+) {
+    let fill = |text: &str, map: &dyn Fn(&Path) -> String| {
+        folders.iter().fold(text.to_owned(), |text, (token, dir)| {
+            text.replace(token, &map(dir))
+        })
+    };
+    if let Some(own) = recipe.extra.get("launchEnv").and_then(Value::as_object) {
+        for (key, value) in own {
+            if let Some(value) = value.as_str()
+                && !env_has(env, key)
+            {
+                env_set(env, key, &fill(value, map_path));
+            }
+        }
+    }
+    if let Some(file) = recipe.extra.get("launchEnvFile").and_then(Value::as_str) {
+        let path = fill(file, &|dir| dir.to_string_lossy().into_owned());
+        let path = if cfg!(windows) {
+            path
+        } else {
+            path.replace('\\', "/")
+        };
+        // Those files can only turn a switch off.
+        for (key, value) in parse_shader_env(&fs::read_to_string(path).unwrap_or_default()) {
+            if value == "0" && !env_has(env, &key) {
+                env_set(env, &key, &value);
+            }
+        }
+    }
+}
+
 fn launch_env(
     settings: &Settings,
     recipe: &Recipe,
@@ -2624,6 +5282,31 @@ fn launch_env(
         let cache = crate::store::expand_env(cache);
         let _ = fs::create_dir_all(&cache);
         env_set(&mut env, "LARP_CACHE_DIR", &cache);
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(linux_env) = recipe.extra.get("linuxEnv").and_then(Value::as_object) {
+        for (key, value) in linux_env {
+            let Some(text) = json_flag_text(value) else {
+                continue;
+            };
+            if key == "WINEDLLOVERRIDES" {
+                // Keep overrides exported before starting the launcher, and Proton's own ones.
+                let current = std::env::var("WINEDLLOVERRIDES").unwrap_or_default();
+                let mut parts: Vec<String> = current
+                    .split(';')
+                    .filter(|part| !part.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+                for token in text.split(';') {
+                    if !token.is_empty() && !parts.iter().any(|part| part == token) {
+                        parts.push(token.to_owned());
+                    }
+                }
+                env_set(&mut env, key, &parts.join(";"));
+            } else {
+                env_set(&mut env, key, &text);
+            }
+        }
     }
     env
 }
@@ -2809,20 +5492,57 @@ pub fn launch(
     if !is_ready_phase(&phase) {
         return Err(format!("{id} is not installed yet. Install it first."));
     }
-    if is_running(id) {
+    if is_running_anywhere(local_root, settings, id) {
         return Err(format!("{id} is already running."));
     }
+    if is_installing(id) {
+        return Err(format!(
+            "{id} is being installed. Try again when that is done."
+        ));
+    }
+    let session = SessionClaim::take(id)?;
+    // A session without mods may have been cut short; the mods belong back before anything runs.
+    crate::mods_actions::unpark_mods(local_root, settings, id)?;
     let recipe = crate::store::recipe_for_id(catalog, id)
         .ok_or_else(|| format!("No recipe for port '{id}' in this build."))?;
 
-    let exe = resolve_port_path(local_root, settings, id, &recipe.run.exe)
-        .filter(|path| path.is_file())
-        .or_else(|| {
-            get_text(&state, "exe")
-                .map(PathBuf::from)
-                .filter(|path| path.is_file())
-        })
-        .ok_or_else(|| format!("No executable for {id} yet. Install it first."))?;
+    #[cfg(target_os = "linux")]
+    if let Some(old) = recipe.extra.get("oldSavesLinux").and_then(Value::as_str) {
+        bring_old_saves(local_root, settings, &recipe, id, old, progress);
+    }
+
+    let exe_override =
+        resolve_port_path(local_root, settings, id, &recipe.run.exe).filter(|path| path.is_file());
+    let exe = if let Some(path) = exe_override {
+        path
+    } else {
+        // A port that declared its own Linux command needs the Linux package; the old state's
+        // executable is the Windows .cmd and would fail under Proton.
+        if cfg!(target_os = "linux") && recipe.extra.contains_key("runLinux") {
+            return Err(format!(
+                "{id} is missing its Linux launch files. Press Update to install the Linux package, then press Play."
+            ));
+        }
+        let from_state = get_text(&state, "exe")
+            .map(PathBuf::from)
+            .filter(|path| path.is_file());
+        match from_state {
+            Some(path) => path,
+            None => {
+                let port = crate::store::port_dir(local_root, settings, id);
+                let discovered = find_port_executable(&port, Path::new(&recipe.run.exe))
+                    .ok_or_else(|| format!("No executable for {id} yet. Install it first."))?;
+                progress.log(format!(
+                    "Auto-fix: the recipe path was missing, using {} from the port folder.",
+                    discovered
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or("an executable")
+                ));
+                discovered
+            }
+        }
+    };
     let work = resolve_port_path(local_root, settings, id, &recipe.run.working_dir)
         .or_else(|| {
             get_text(&state, "workDir")
@@ -2831,6 +5551,22 @@ pub fn launch(
         })
         .unwrap_or_else(|| crate::store::port_dir(local_root, settings, id));
     fs::create_dir_all(&work).map_err(|error| format!("{}: {error}", work.display()))?;
+    #[cfg(not(target_os = "windows"))]
+    if recipe
+        .extra
+        .get("linuxCompiler")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        let app_dir = crate::store::app_dir(local_root, settings, id);
+        let log_path = crate::store::logs_dir(local_root, settings, id).join("launch.log");
+        let mut install_log = InstallLog::new(progress, &log_path);
+        ensure_linux_d3dcompiler(&app_dir, settings, &mut install_log)?;
+    }
+    #[cfg(not(target_os = "windows"))]
+    if id.eq_ignore_ascii_case("pengvin") {
+        ensure_pengvin_runtime(local_root, settings, &recipe, &exe, &work, progress)?;
+    }
 
     let game_dir = crate::store::game_dir(local_root, settings, id);
     let mut game_exe = find_game_exe(&game_dir);
@@ -2890,8 +5626,35 @@ pub fn launch(
 
     let prefs = crate::store::load_prefs(local_root, settings, id);
     let options = crate::store::load_options(local_root, settings, id);
-    let flags = resolve_flags(&recipe, &options);
+    let cached_flags = crate::store::effective_flags(local_root, settings, id, &recipe);
+    let flags = resolve_flags(&cached_flags, &options);
+    #[cfg(not(target_os = "linux"))]
     let mut args = build_args(&recipe, &flags, &game_dir, game_exe_text.as_deref())?;
+    #[cfg(target_os = "linux")]
+    let use_proton = {
+        let mode = options
+            .get("@runtime")
+            .and_then(Value::as_str)
+            .unwrap_or("auto");
+        crate::proton::needs_proton(&exe, mode)
+    };
+    #[cfg(target_os = "linux")]
+    let mut argv = {
+        let map_path = |path: &Path| {
+            if use_proton {
+                crate::proton::to_wine_path(path)
+            } else {
+                path.to_string_lossy().into_owned()
+            }
+        };
+        build_argv(
+            &recipe,
+            &flags,
+            &game_dir,
+            game_exe_text.as_deref(),
+            &map_path,
+        )?
+    };
     let preset = active_preset(&prefs, &recipe);
     if let Some(preset) = &preset
         && !preset.name.trim().is_empty()
@@ -2899,6 +5662,11 @@ pub fn launch(
         progress.log(format!("Preset: {}", preset.name));
     }
     let extra = launch_extra_args(&prefs, &recipe);
+    #[cfg(target_os = "linux")]
+    if !extra.is_empty() {
+        argv.extend(split_command_line(&extra));
+    }
+    #[cfg(not(target_os = "linux"))]
     if !extra.is_empty() {
         args = if args.is_empty() {
             extra
@@ -2908,14 +5676,103 @@ pub fn launch(
     }
 
     let mut env = launch_env(settings, &recipe, &flags, &prefs);
+    // A controller the launcher stands in for would otherwise be there twice, and games tend to
+    // listen to the first one.
+    #[cfg(target_os = "linux")]
+    for (key, value) in crate::controllers::port_env() {
+        env.entry(key.to_owned()).or_insert(value);
+    }
     if without_mods {
         env_set(&mut env, "LARP_NO_MODS", "1");
+        for key in ["COROQ_MODS", "COROQ_LOAD_DLLS"] {
+            // Empty: nothing is loaded.
+            env_set(&mut env, key, "");
+        }
+    }
+    let logs = crate::store::logs_dir(local_root, settings, id);
+    // Figures left by a run that was cut short.
+    let _ = fs::remove_file(logs.join(crate::console::LIVE_FILE));
+    add_port_env(
+        &mut env,
+        &recipe,
+        [
+            ("{game}", &game_dir),
+            ("{app}", &crate::store::app_dir(local_root, settings, id)),
+            ("{logs}", &logs),
+        ],
+        &|path| {
+            #[cfg(target_os = "linux")]
+            if use_proton {
+                return crate::proton::to_wine_path(path);
+            }
+            path.to_string_lossy().into_owned()
+        },
+    );
+    #[cfg(not(target_os = "linux"))]
+    let command_line = format!(
+        "{}{}",
+        exe.display(),
+        if args.is_empty() {
+            String::new()
+        } else {
+            format!(" {args}")
+        }
+    );
+    #[cfg(target_os = "linux")]
+    let command_line = format!(
+        "{}{}",
+        exe.display(),
+        if argv.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", argv.join(" "))
+        }
+    );
+    let report_env: Vec<(String, String)> = env
+        .iter()
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+
+    #[allow(unused_mut)]
+    let mut proton_plan: Option<crate::proton::LaunchPlan> = None;
+    #[cfg(target_os = "linux")]
+    if use_proton {
+        let port_root = crate::store::port_dir(local_root, settings, id);
+        let workspace_root = port_root.parent().map(Path::to_path_buf);
+        let game_folder = settings.game_folder().map(crate::store::expand_env);
+        let game_folder = game_folder.as_deref().map(Path::new);
+        let plan = crate::proton::build_proton_command(
+            &exe,
+            &argv,
+            settings,
+            &port_root,
+            &work,
+            game_folder,
+            workspace_root.as_deref(),
+            &env,
+            None,
+            None,
+            None,
+        )?;
+        for note in &plan.notes {
+            progress.log(note);
+        }
+        proton_plan = Some(plan);
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(plan) = proton_plan.as_mut() {
+        let base_path = plan.env.get("PATH").map(String::as_str);
+        let path = crate::proton::tool_path(base_path);
+        if !path.is_empty() {
+            plan.env.insert("PATH".to_owned(), path);
+        }
+        progress.log(format!("Runtime: {}", plan.label()));
     }
 
     sync_shared_saves(local_root, settings, catalog, id, false, |line| {
         progress.log(line);
     });
-    if settings.boolean("autoSaveBackups", false) && settings.boolean("autoSaveBefore", false) {
+    if settings.boolean("autoSaveBackups", true) && settings.boolean("autoSaveBefore", true) {
         let keep = settings.integer("autoSaveKeep", 5).max(0) as usize;
         match crate::saves_ops::auto_backup(local_root, settings, catalog, id, "before play", keep)
         {
@@ -2927,7 +5784,6 @@ pub fn launch(
         }
     }
 
-    let logs = crate::store::logs_dir(local_root, settings, id);
     let _ = fs::create_dir_all(&logs);
     let log_path = logs.join("launch.log");
     let log_start = fs::metadata(&log_path).map(|meta| meta.len()).unwrap_or(0);
@@ -2936,7 +5792,9 @@ pub fn launch(
         .append(true)
         .open(&log_path)
         .map_err(|error| format!("{}: {error}", log_path.display()))?;
+    #[cfg(not(target_os = "linux"))]
     let (program, launch_args) = script_host(&exe.to_string_lossy(), &args);
+    #[cfg(not(target_os = "linux"))]
     let _ = writeln!(
         log_file,
         "\n> {}{}",
@@ -2947,6 +5805,17 @@ pub fn launch(
             format!(" {args}")
         }
     );
+    #[cfg(target_os = "linux")]
+    let _ = writeln!(
+        log_file,
+        "\n> {}{}",
+        exe.display(),
+        if argv.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", argv.join(" "))
+        }
+    );
 
     if without_mods {
         match crate::mods_actions::park_mods(local_root, settings, id) {
@@ -2954,7 +5823,7 @@ pub fn launch(
                 progress.log(format!("Starting without mods: {token}"));
             }
             Ok(_) => {}
-            Err(error) => progress.log(format!("Could not park mods: {error}")),
+            Err(error) => return Err(error),
         }
     }
 
@@ -2980,6 +5849,13 @@ pub fn launch(
             (!display.is_empty()).then(|| display.to_owned())
         })
         .unwrap_or_else(|| id.to_owned());
+    let port_gpu = catalog
+        .runners
+        .iter()
+        .find(|runner| runner.id.eq_ignore_ascii_case(id))
+        .map(|runner| runner.gpu.join("/"))
+        .filter(|gpu| !gpu.trim().is_empty())
+        .unwrap_or_else(|| machine_gpu.clone());
     crate::console::begin(
         local_root,
         settings,
@@ -2987,15 +5863,155 @@ pub fn launch(
         &port_name,
         &console_build,
         &machine_gpu,
+        &port_gpu,
         &cpu_display_name(),
         f64::from(rig.ram_gb),
         f64::from(rig.vram_gb),
     );
 
-    let mut command = command_for(&program, &launch_args);
+    // Record this launch in the Play screen's recent list.
+    let mut recent: Vec<String> = settings
+        .recent_ports()
+        .iter()
+        .map(|value| (*value).to_owned())
+        .collect();
+    recent.retain(|value| !value.eq_ignore_ascii_case(id));
+    recent.insert(0, id.to_owned());
+    recent.truncate(4);
+    let previous: Vec<String> = settings
+        .recent_ports()
+        .iter()
+        .map(|value| (*value).to_owned())
+        .collect();
+    if recent != previous {
+        let _ = crate::store::set_setting(local_root, "recentPorts", json!(recent));
+    }
+
+    #[cfg(target_os = "linux")]
+    if let Some(plan) = proton_plan.as_mut()
+        && let Some(setup) = plan.setup_argv.clone()
+        && let Some(program) = setup.first()
+    {
+        let proton_name = plan
+            .proton
+            .as_ref()
+            .map(|proton| proton.name.clone())
+            .unwrap_or_else(|| "Proton".to_owned());
+        progress.progress(
+            None,
+            format!("Preparing the Proton prefix with {proton_name} (once per Proton version)…"),
+        );
+        let mut old_prefix: Option<PathBuf> = None;
+        let mut code = match run_argv_streaming(program, &setup[1..], &work, &plan.env, |line| {
+            progress.log(line);
+        }) {
+            Ok(code) => code,
+            Err(error) => {
+                crate::console::finish(-1);
+                if without_mods {
+                    put_mods_back(local_root, settings, id, progress);
+                }
+                return Err(error);
+            }
+        };
+        if code != 0
+            && let Some(compatdata) = &plan.compatdata
+        {
+            let pfx = compatdata.join("pfx");
+            if pfx.is_dir() {
+                progress.log(
+                    "The Proton prefix could not be upgraded; resetting it and trying once more…",
+                );
+                old_prefix = Some(set_prefix_aside(&pfx).inspect_err(|_| {
+                    crate::console::finish(-1);
+                    if without_mods {
+                        put_mods_back(local_root, settings, id, progress);
+                    }
+                })?);
+                code = match run_argv_streaming(program, &setup[1..], &work, &plan.env, |line| {
+                    progress.log(line);
+                }) {
+                    Ok(code) => code,
+                    Err(error) => {
+                        let _ = remove_tree(&pfx);
+                        restore_prefix(old_prefix.take(), &pfx);
+                        crate::console::finish(-1);
+                        if without_mods {
+                            put_mods_back(local_root, settings, id, progress);
+                        }
+                        return Err(error);
+                    }
+                };
+            }
+        }
+        if code != 0 {
+            if let Some(compatdata) = &plan.compatdata {
+                let pfx = compatdata.join("pfx");
+                if pfx.is_dir() {
+                    let _ = remove_tree(&pfx);
+                }
+                restore_prefix(old_prefix.take(), &pfx);
+            }
+            let message = format!(
+                "{proton_name} could not create its prefix (exit code {code}). Its Proton files may be incomplete: verify or reinstall it in Steam, or pick another Proton in Settings, under Proton & compatibility. See the log."
+            );
+            progress.log(&message);
+            crate::console::finish(-1);
+            if without_mods {
+                put_mods_back(local_root, settings, id, progress);
+            }
+            return Err(message);
+        }
+        if let (Some(old), Some(compatdata)) = (&old_prefix, &plan.compatdata) {
+            let users = |prefix: &Path| prefix.join("drive_c").join("users");
+            match copy_prefix_users(&users(old), &users(&compatdata.join("pfx"))) {
+                Ok(()) => {
+                    let _ = remove_tree(old);
+                    progress.log("Saves and settings moved into the new Proton prefix.");
+                }
+                Err(error) => progress.log(format!(
+                    "Could not move everything into the new Proton prefix ({error}). The old one is kept at {}.",
+                    old.display()
+                )),
+            }
+        }
+        if !crate::proton::mark_prefix_ready(plan)
+            && let Some(classic) = plan.classic_argv.clone()
+        {
+            progress.log(
+                "Could not read Proton's DLL overrides; launching through steam.exe this time (the port's own output is not shown).",
+            );
+            plan.argv = classic;
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    let mut command = if let Some(plan) = &proton_plan
+        && let Some(program) = plan.argv.first()
+    {
+        let mut command = Command::new(program);
+        command.args(&plan.argv[1..]);
+        command.current_dir(&work).envs(&plan.env);
+        command
+    } else {
+        let mut command = Command::new(&exe);
+        command.args(&argv);
+        let mut native_env = env.clone();
+        let path = crate::proton::tool_path(None);
+        if !path.is_empty() {
+            native_env.insert("PATH".to_owned(), path);
+        }
+        command.current_dir(&work).envs(&native_env);
+        command
+    };
+    #[cfg(not(target_os = "linux"))]
+    let mut command = {
+        let mut command = command_for(&program, &launch_args);
+        command.current_dir(&work).envs(&env);
+        command
+    };
+    vl_platform::isolate_process_group(&mut command);
     command
-        .current_dir(&work)
-        .envs(&env)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -3005,7 +6021,7 @@ pub fn launch(
         Err(error) => {
             crate::console::finish(-1);
             if without_mods {
-                crate::mods_actions::unpark_mods(local_root, settings, id);
+                put_mods_back(local_root, settings, id, progress);
             }
             let message = format!("Could not start {}: {error}", exe.display());
             progress.log(&message);
@@ -3034,14 +6050,15 @@ pub fn launch(
     crate::console::attach(pid);
 
     let alive = Arc::new(AtomicBool::new(true));
+    let stopping = Arc::new(AtomicBool::new(false));
     if let Ok(mut map) = registry().lock() {
         map.insert(
             registry_key(id),
             RunningEntry {
                 pid,
                 alive: alive.clone(),
-                local_root: local_root.to_path_buf(),
-                settings: settings.clone(),
+                stopping: stopping.clone(),
+                proton_plan: proton_plan.clone(),
             },
         );
     }
@@ -3060,6 +6077,10 @@ pub fn launch(
             ("runs", json!(old_runs + 1)),
             ("lastRunUtc", Value::String(crate::store::now_iso())),
             ("pid", json!(pid)),
+            (
+                "pidStarted",
+                process_info(pid).map_or(Value::Null, |(started, _)| json!(started)),
+            ),
         ],
     ) {
         let _ = vl_platform::stop_process_tree(pid);
@@ -3077,48 +6098,113 @@ pub fn launch(
             map.remove(&registry_key(id));
         }
         if without_mods {
-            crate::mods_actions::unpark_mods(local_root, settings, id);
+            put_mods_back(local_root, settings, id, progress);
         }
         return Err(error);
     }
+
+    let _ = progress
+        .sender()
+        .send(crate::progress::AppEvent::LaunchStarted {
+            port: id.to_owned(),
+            pid,
+        });
+
+    crate::board::set_playing(Some(crate::board::Playing {
+        id: id.to_owned(),
+        name: port_name.clone(),
+        gpu: port_gpu.clone(),
+        playtime: state
+            .get("playtimeSeconds")
+            .and_then(Value::as_i64)
+            .unwrap_or(0),
+    }));
 
     let waiter = Waiter {
         local_root: local_root.to_path_buf(),
         settings: settings.clone(),
         catalog: catalog.clone(),
         port_id: id.to_owned(),
+        port_name: port_name.clone(),
+        port_gpu: port_gpu.clone(),
         key: registry_key(id),
         pid,
         started: Instant::now(),
         alive,
+        stopping,
+        _session: session,
         without_mods,
         progress: progress.clone(),
         readers,
         log_path,
         log_start,
+        proton_plan,
+        command: command_line,
+        env: report_env,
+        game_exe_for_retry: game_exe_text.clone(),
     };
     thread::spawn(move || waiter.wait_for(child));
 
-    Ok(format!("{id} started (pid {pid})."))
+    Ok(format!("{id} started."))
+}
+
+/// Puts parked mods back, or says where they are when that fails.
+fn put_mods_back(local_root: &Path, settings: &Settings, port_id: &str, progress: &Reporter) {
+    if let Err(error) = crate::mods_actions::unpark_mods(local_root, settings, port_id) {
+        progress.log(error);
+    }
+}
+
+/// The exit code, or the negative signal number for a game that Linux ended.
+fn exit_code_of(status: std::process::ExitStatus) -> i32 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            return -signal;
+        }
+    }
+    status.code().unwrap_or(-1)
+}
+
+/// Moves a Proton prefix out of the way instead of deleting it: most ports keep their saves inside.
+#[cfg(target_os = "linux")]
+fn set_prefix_aside(pfx: &Path) -> Result<PathBuf, String> {
+    let aside = pfx.with_file_name(format!("pfx.broken-{}", crate::store::now_unix()));
+    fs::rename(pfx, &aside).map_err(|error| format!("{}: {error}", pfx.display()))?;
+    Ok(aside)
+}
+
+#[cfg(target_os = "linux")]
+fn restore_prefix(aside: Option<PathBuf>, pfx: &Path) {
+    if let Some(aside) = aside {
+        let _ = fs::rename(aside, pfx);
+    }
+}
+
+/// Copies the user folders (saves, settings, mods in AppData) from a replaced prefix. Links are
+/// skipped: Proton makes its own to the real home folder.
+#[cfg(target_os = "linux")]
+fn copy_prefix_users(from: &Path, to: &Path) -> io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let target = to.join(entry.file_name());
+        if kind.is_dir() {
+            // Where the new prefix links this folder to the real home, the files are already there.
+            if !fs::symlink_metadata(&target).is_ok_and(|meta| meta.file_type().is_symlink()) {
+                copy_prefix_users(&entry.path(), &target)?;
+            }
+        } else if kind.is_file() {
+            fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
 }
 
 fn cpu_display_name() -> String {
-    #[cfg(target_os = "windows")]
-    {
-        std::env::var("PROCESSOR_IDENTIFIER").unwrap_or_default()
-    }
-    #[cfg(target_os = "linux")]
-    {
-        fs::read_to_string("/proc/cpuinfo")
-            .ok()
-            .and_then(|raw| {
-                raw.lines()
-                    .find(|line| line.starts_with("model name"))
-                    .and_then(|line| line.split_once(':'))
-                    .map(|(_, value)| value.trim().to_owned())
-            })
-            .unwrap_or_default()
-    }
+    crate::score::cpu_name()
 }
 
 struct Waiter {
@@ -3126,15 +6212,157 @@ struct Waiter {
     settings: Settings,
     catalog: Catalog,
     port_id: String,
+    port_name: String,
+    port_gpu: String,
     key: String,
     pid: u32,
     started: Instant,
     alive: Arc<AtomicBool>,
+    stopping: Arc<AtomicBool>,
+    /// Released when this waiter is done, after the reports and backups.
+    _session: SessionClaim,
     without_mods: bool,
     progress: Reporter,
     readers: Vec<thread::JoinHandle<()>>,
     log_path: PathBuf,
     log_start: u64,
+    proton_plan: Option<crate::proton::LaunchPlan>,
+    command: String,
+    env: Vec<(String, String)>,
+    game_exe_for_retry: Option<String>,
+}
+
+/// The port's program when it is not where the recipe says: the one whose name is most like
+/// `expected`, never the game's own.
+fn find_port_executable(port: &Path, expected: &Path) -> Option<PathBuf> {
+    if !port.is_dir() {
+        return None;
+    }
+    // Recipes write Windows paths, which Linux does not split.
+    let expected = expected.to_string_lossy().to_ascii_lowercase();
+    let expected = expected.rsplit(['/', '\\']).next().unwrap_or("");
+    let expected = expected.trim_end_matches(".exe");
+    const NOISE: [&str; 7] = [
+        "unins",
+        "vcredist",
+        "vc_redist",
+        "unitycrash",
+        "crashreport",
+        "dxsetup",
+        "dotnet",
+    ];
+    let mut best: Option<(i32, u64, PathBuf)> = None;
+    for path in all_files(port) {
+        if !path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+        {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if NOISE.iter().any(|noise| name.contains(noise))
+            || KNOWN_GAME_EXES
+                .iter()
+                .any(|game| name.eq_ignore_ascii_case(game))
+        {
+            continue;
+        }
+        let mut score = 0;
+        let stem = name.trim_end_matches(".exe");
+        if expected.len() > 2 && (stem.contains(expected) || expected.contains(stem)) {
+            score += 6;
+        }
+        if name.contains("engine") {
+            score += 4;
+        }
+        if name.contains("play") {
+            score += 3;
+        }
+        if name.contains("victory") || name.contains("kelvar") || name.contains("dexnom") {
+            score += 2;
+        }
+        if name == "kelvaroq.exe" || name == "setup.exe" {
+            score -= 3;
+        }
+        let size = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+        let better = match &best {
+            None => true,
+            Some((best_score, best_size, _)) => {
+                score > *best_score || (score == *best_score && size > *best_size)
+            }
+        };
+        if better {
+            best = Some((score, size, path));
+        }
+    }
+    best.map(|(_, _, path)| path)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_run_report(
+    local_root: &Path,
+    settings: &Settings,
+    id: &str,
+    name: &str,
+    exit_code: i32,
+    elapsed_secs: f64,
+    command: &str,
+    env: &[(String, String)],
+    classification: &str,
+    tail: &str,
+) -> String {
+    let dir = crate::store::reports_dir(local_root, settings);
+    if fs::create_dir_all(&dir).is_err() {
+        return String::new();
+    }
+    let safe: String = id
+        .chars()
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let iso = crate::store::now_iso();
+    let digits: String = iso.chars().filter(char::is_ascii_digit).collect();
+    let stamp = if digits.len() >= 14 {
+        format!("{}-{}", &digits[0..8], &digits[8..14])
+    } else {
+        crate::store::now_unix().to_string()
+    };
+    let path = dir.join(format!("{safe}-{stamp}.txt"));
+    let mut text = String::new();
+    text.push_str(&format!("{name} · run report\n"));
+    text.push_str(&format!(
+        "when:       {}\n",
+        iso.replace('T', " ").replace('Z', "")
+    ));
+    text.push_str(&format!("exit code:  {exit_code}\n"));
+    text.push_str(&format!("ran for:    {elapsed_secs:.0} s\n"));
+    text.push_str(&format!("result:     {classification}\n"));
+    text.push_str(&format!("command:    {command}\n"));
+    if !env.is_empty() {
+        text.push_str("environment (may contain values you typed into a preset):\n");
+        let mut sorted = env.to_vec();
+        sorted.sort_by_key(|pair| pair.0.to_ascii_lowercase());
+        for (key, value) in sorted {
+            text.push_str(&format!("  {key}={value}\n"));
+        }
+    }
+    text.push_str("\nlast output:\n");
+    text.push_str(tail);
+    if fs::write(&path, text).is_ok() {
+        path.to_string_lossy().into_owned()
+    } else {
+        String::new()
+    }
 }
 
 impl Waiter {
@@ -3144,16 +6372,20 @@ impl Waiter {
         for reader in self.readers {
             let _ = reader.join();
         }
-        let exit_code = status.ok().and_then(|status| status.code()).unwrap_or(-1);
+        if let Some(plan) = &self.proton_plan {
+            crate::proton::kill_wineserver(plan);
+        }
+        let exit_code = status.map_or(-1, exit_code_of);
         let elapsed = self.started.elapsed();
-        let user_stopped = !self.alive.load(Ordering::SeqCst);
+        let user_stopped = self.stopping.load(Ordering::SeqCst);
         let output = fs::File::open(&self.log_path)
             .ok()
             .and_then(|mut file| {
                 file.seek(SeekFrom::Start(self.log_start)).ok()?;
-                let mut text = String::new();
-                let _ = file.read_to_string(&mut text);
-                Some(text)
+                // Ports print paths and names in the PC's own code page as well as UTF-8.
+                let mut bytes = Vec::new();
+                let _ = file.read_to_end(&mut bytes);
+                Some(String::from_utf8_lossy(&bytes).into_owned())
             })
             .unwrap_or_default();
 
@@ -3179,8 +6411,20 @@ impl Waiter {
                 self.progress
                     .log(format!("Could not update the port state: {error}"));
             }
+            crate::board::report_playtime(
+                &self.local_root,
+                &self.settings,
+                crate::board::Playing {
+                    id: self.port_id.clone(),
+                    name: self.port_name.clone(),
+                    gpu: self.port_gpu.clone(),
+                    playtime: previous + played,
+                },
+                played,
+            );
         }
 
+        crate::board::set_playing(None);
         self.alive.store(false, Ordering::SeqCst);
         if let Ok(mut map) = registry().lock()
             && map
@@ -3191,6 +6435,74 @@ impl Waiter {
         }
         crate::console::finish(exit_code);
 
+        // A port that wrote through a hardlink changed the game folder: report it once and refresh.
+        let state_after = crate::store::load_state(&self.local_root, &self.settings, &self.port_id);
+        if let Some(game_root) = state_after
+            .get("gameRoot")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|root| !root.is_empty())
+        {
+            let stamps: Vec<FileStamp> = serde_json::from_value(
+                state_after
+                    .get("snapshot")
+                    .cloned()
+                    .unwrap_or_else(|| json!([])),
+            )
+            .unwrap_or_default();
+            if !stamps.is_empty() {
+                let changed = verify_game_folder(Path::new(game_root), &stamps);
+                if !changed.is_empty() {
+                    self.progress.log(format!(
+                        "WARNING: {} changed since the last check: {}",
+                        count_text(changed.len(), "game file"),
+                        changed
+                            .iter()
+                            .take(3)
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ));
+                    if let Ok(snapshot) = serde_json::to_value(snapshot_dir(Path::new(game_root))) {
+                        let _ = update_state(
+                            &self.local_root,
+                            &self.settings,
+                            &self.port_id,
+                            &[("snapshot", snapshot)],
+                        );
+                    }
+                }
+            }
+        }
+        let failure = if exit_code == 0 {
+            None
+        } else {
+            Some(crate::failure::classify(exit_code, &output))
+        };
+        let classification = if user_stopped {
+            "stopped by you".to_owned()
+        } else if let Some(failure) = &failure {
+            failure.reason.clone()
+        } else {
+            "exited normally".to_owned()
+        };
+        let report = write_run_report(
+            &self.local_root,
+            &self.settings,
+            &self.port_id,
+            &self.port_name,
+            exit_code,
+            elapsed.as_secs_f64(),
+            &self.command,
+            &self.env,
+            &classification,
+            &crate::failure::tail(&output, 300),
+        );
+        if !report.is_empty() {
+            self.progress.log(format!("Run report: {report}"));
+        }
+        let _ = &self.game_exe_for_retry;
+
         sync_shared_saves(
             &self.local_root,
             &self.settings,
@@ -3199,7 +6511,7 @@ impl Waiter {
             true,
             |line| self.progress.log(line),
         );
-        if self.settings.boolean("autoSaveBackups", false)
+        if self.settings.boolean("autoSaveBackups", true)
             && self.settings.boolean("autoSaveAfter", false)
         {
             let keep = self.settings.integer("autoSaveKeep", 5).max(0) as usize;
@@ -3221,8 +6533,20 @@ impl Waiter {
             }
         }
         if self.without_mods {
-            crate::mods_actions::unpark_mods(&self.local_root, &self.settings, &self.port_id);
+            put_mods_back(
+                &self.local_root,
+                &self.settings,
+                &self.port_id,
+                &self.progress,
+            );
         }
+        let _ = self
+            .progress
+            .sender()
+            .send(crate::progress::AppEvent::PortExited {
+                port: self.port_id.clone(),
+                elapsed_secs: elapsed.as_secs(),
+            });
         if exit_code != 0 && !user_stopped {
             let _ = self
                 .progress
@@ -3248,42 +6572,33 @@ pub fn stop(port_id: &str) -> Result<String, String> {
     };
     if let Some(entry) = entry {
         crate::console::mark_stopping(id);
-        if let Err(error) = vl_platform::stop_process_tree(entry.pid) {
+        // Set before the kill: the waiter wakes the moment the game dies and must already know that
+        // this was the user, not a crash. It also writes the port's final state.
+        entry.stopping.store(true, Ordering::SeqCst);
+        let mut pids = vec![entry.pid];
+        pids.extend(port_processes(&own_port_dir(id)));
+        if let Err(error) = vl_platform::stop_processes(&pids) {
+            entry.stopping.store(false, Ordering::SeqCst);
             crate::console::clear_stopping(id);
             return Err(error);
         }
-        entry.alive.store(false, Ordering::SeqCst);
-        if let Ok(mut map) = registry().lock()
-            && map
-                .get(&key)
-                .is_some_and(|current| current.pid == entry.pid)
-        {
-            map.remove(&key);
+        if let Some(plan) = &entry.proton_plan {
+            crate::proton::kill_wineserver(plan);
         }
-        let _ = update_state(
-            &entry.local_root,
-            &entry.settings,
-            id,
-            &[
-                ("phase", Value::String("Stopped".to_owned())),
-                ("pid", Value::Null),
-            ],
-        );
-        return Ok(format!("Stopped {id}."));
+        entry.alive.store(false, Ordering::SeqCst);
+        return Ok(format!("{id} was closed."));
     }
 
+    // Started by a desktop shortcut or by a launcher that has since closed.
     let local_root = vl_platform::app_local_root();
     let settings = crate::store::load_settings(&local_root);
     let state = crate::store::load_state(&local_root, &settings, id);
-    let pid = state
-        .get("pid")
-        .and_then(Value::as_u64)
-        .filter(|pid| *pid > 0 && *pid <= u32::MAX as u64)
-        .ok_or_else(|| format!("{id} is not running."))? as u32;
-    crate::console::mark_stopping(id);
-    if let Err(error) = vl_platform::stop_process_tree(pid) {
-        crate::console::clear_stopping(id);
-        return Err(error);
+    let port = crate::store::port_dir(&local_root, &settings, id);
+    let mut pids = port_processes(&port);
+    pids.extend(live_saved_pid(&state, &port));
+    let ran = !pids.is_empty();
+    if ran {
+        vl_platform::stop_processes(&pids)?;
     }
     let _ = update_state(
         &local_root,
@@ -3294,22 +6609,223 @@ pub fn stop(port_id: &str) -> Result<String, String> {
             ("pid", Value::Null),
         ],
     );
-    Ok(format!("Stopped {id}."))
+    Ok(if ran {
+        format!("{id} was closed.")
+    } else {
+        format!("{id} had already closed.")
+    })
+}
+
+fn own_port_dir(id: &str) -> PathBuf {
+    let local_root = vl_platform::app_local_root();
+    crate::store::port_dir(&local_root, &crate::store::load_settings(&local_root), id)
+}
+
+/// Processes that run a program out of this port's folder, or inside its Proton prefix. A port
+/// often starts the real game from a small program that ends right away, so the id the launcher
+/// started is not always the game.
+fn port_processes(port_dir: &Path) -> Vec<u32> {
+    if port_dir.as_os_str().is_empty() || !port_dir.is_dir() {
+        return Vec::new();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let real = fs::canonicalize(port_dir).unwrap_or_else(|_| port_dir.to_path_buf());
+        let prefix = port_dir.join("compatdata");
+        let prefix = prefix.as_os_str().as_bytes();
+        let Ok(entries) = fs::read_dir("/proc") else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .filter_map(|entry| {
+                let pid = entry.file_name().to_str()?.parse::<u32>().ok()?;
+                let ours = fs::read_link(entry.path().join("exe"))
+                    .is_ok_and(|exe| exe.starts_with(&real) || exe.starts_with(port_dir))
+                    || fs::read(entry.path().join("environ")).is_ok_and(|env| {
+                        env.split(|byte| *byte == 0).any(|pair| {
+                            [&b"STEAM_COMPAT_DATA_PATH="[..], &b"WINEPREFIX="[..]]
+                                .iter()
+                                .any(|key| {
+                                    pair.strip_prefix(*key)
+                                        .and_then(|value| value.strip_prefix(prefix))
+                                        .is_some_and(|rest| {
+                                            matches!(rest.first(), None | Some(b'/'))
+                                        })
+                                })
+                        })
+                    });
+                ours.then_some(pid)
+            })
+            .collect()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+        let lower = |path: &Path| {
+            PathBuf::from(
+                path.to_string_lossy()
+                    .trim_start_matches(r"\\?\")
+                    .to_ascii_lowercase(),
+            )
+        };
+        let folders = [
+            lower(port_dir),
+            fs::canonicalize(port_dir).map_or_else(|_| lower(port_dir), |path| lower(&path)),
+        ];
+        let mut system = System::new();
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            ProcessRefreshKind::new().with_exe(UpdateKind::Always),
+        );
+        system
+            .processes()
+            .iter()
+            .filter(|(_, process)| {
+                process.exe().is_some_and(|exe| {
+                    let exe = lower(exe);
+                    folders.iter().any(|folder| exe.starts_with(folder))
+                })
+            })
+            .map(|(pid, _)| pid.as_u32())
+            .collect()
+    }
+}
+
+/// The start time of a live process, or `None` when nothing has that id.
+fn process_info(pid: u32) -> Option<(u64, Option<PathBuf>)> {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    let pid = Pid::from_u32(pid);
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        ProcessRefreshKind::new().with_exe(UpdateKind::Always),
+    );
+    let process = system.process(pid)?;
+    Some((
+        process.start_time(),
+        process.exe().map(std::path::Path::to_path_buf),
+    ))
+}
+
+/// The game process recorded in state.json, if it is still that process. Ids are reused, above all
+/// after a restart, so the start time (or the program's folder, for older states) has to match.
+pub(crate) fn live_saved_pid(state: &Value, port_dir: &Path) -> Option<u32> {
+    let pid = state
+        .get("pid")
+        .and_then(Value::as_u64)
+        .and_then(|pid| u32::try_from(pid).ok())
+        .filter(|pid| *pid > 0)?;
+    let (started, exe) = process_info(pid)?;
+    let same = match state.get("pidStarted").and_then(Value::as_u64) {
+        Some(recorded) => recorded.abs_diff(started) <= 2,
+        None => {
+            let port = fs::canonicalize(port_dir).unwrap_or_else(|_| port_dir.to_path_buf());
+            exe.is_some_and(|exe| fs::canonicalize(&exe).unwrap_or(exe).starts_with(port))
+        }
+    };
+    same.then_some(pid)
+}
+
+/// True when this port runs, also when another ViceLauncher process started it.
+pub fn is_running_anywhere(local_root: &Path, settings: &Settings, port_id: &str) -> bool {
+    is_running(port_id) || {
+        let id = port_id.trim();
+        let state = crate::store::load_state(local_root, settings, id);
+        state_phase(&state) == "Running"
+            && live_saved_pid(&state, &crate::store::port_dir(local_root, settings, id)).is_some()
+    }
+}
+
+/// The one play session this process may have: from the start of a launch until the finished game's
+/// reports, shared saves and backup are written.
+struct SessionClaim;
+
+fn session_slot() -> &'static Mutex<Option<String>> {
+    static SLOT: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    SLOT.get_or_init(|| Mutex::new(None))
+}
+
+impl SessionClaim {
+    fn take(port_id: &str) -> Result<Self, String> {
+        let mut slot = session_slot()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(other) = slot.as_deref() {
+            return Err(if is_running(other) {
+                format!("{other} is already running. Stop it first.")
+            } else {
+                format!("{other} is still being started or closed. Try again in a moment.")
+            });
+        }
+        *slot = Some(port_id.trim().to_owned());
+        Ok(Self)
+    }
+}
+
+impl Drop for SessionClaim {
+    fn drop(&mut self) {
+        *session_slot()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = None;
+    }
+}
+
+/// True from the start of a launch until everything after the game's exit is written.
+pub fn session_open() -> bool {
+    session_slot()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .is_some()
+}
+
+/// Ends everything this process has going before the launcher closes: installs are cancelled, a
+/// running port is stopped, and both get up to `wait` to write their state, reports and backups.
+pub fn shutdown(wait: Duration) {
+    let installs: Vec<Arc<InstallCancel>> = install_cancels()
+        .lock()
+        .map(|map| map.values().cloned().collect())
+        .unwrap_or_default();
+    for install in &installs {
+        install.cancel();
+    }
+    let running: Vec<String> = registry()
+        .lock()
+        .map(|map| map.keys().cloned().collect())
+        .unwrap_or_default();
+    for id in running {
+        let _ = stop(&id);
+    }
+    let deadline = Instant::now() + wait;
+    while Instant::now() < deadline && (session_open() || any_installing()) {
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// True while an install or update of any port runs in this process.
+pub fn any_installing() -> bool {
+    install_cancels().lock().is_ok_and(|map| !map.is_empty())
+}
+
+fn is_installing(port_id: &str) -> bool {
+    install_cancels()
+        .lock()
+        .is_ok_and(|map| map.contains_key(&registry_key(port_id)))
 }
 
 pub fn is_running(port_id: &str) -> bool {
-    let key = registry_key(port_id);
-    let Ok(mut map) = registry().lock() else {
-        return false;
-    };
-    match map.get(&key) {
-        Some(entry) if entry.alive.load(Ordering::SeqCst) => true,
-        Some(_) => {
-            map.remove(&key);
-            false
-        }
-        None => false,
-    }
+    registry().lock().is_ok_and(|map| {
+        map.get(&registry_key(port_id))
+            .is_some_and(|entry| entry.alive.load(Ordering::SeqCst))
+    })
+}
+
+/// True while any port process started by this launcher is running.
+pub fn any_running() -> bool {
+    registry()
+        .lock()
+        .is_ok_and(|map| map.values().any(|entry| entry.alive.load(Ordering::SeqCst)))
 }
 
 // ---------------------------------------------------------------------------------------- repair
@@ -3334,9 +6850,18 @@ pub fn repair_links(
     }
     let game_dir = crate::store::game_dir(local_root, settings, id);
     fs::create_dir_all(&game_dir).map_err(|error| format!("{}: {error}", game_dir.display()))?;
-    let result = link_game_files(&game_root, &game_dir, &recipe.writable, &mut |done| {
-        progress.progress(None, format!("Linking game files · {done}"));
-    })?;
+    let result = link_game_files(
+        &game_root,
+        &game_dir,
+        &recipe.writable,
+        &InstallCancel::default(),
+        &mut |done, total| {
+            progress.progress(
+                Some(done as f64 * 100.0 / total.max(1) as f64),
+                format!("Linking game files, {done} of {total}"),
+            );
+        },
+    )?;
     let snapshot = serde_json::to_value(snapshot_dir(&game_root))
         .map_err(|error| format!("could not store the game snapshot: {error}"))?;
     update_state(
@@ -3349,17 +6874,26 @@ pub fn repair_links(
         ],
     )?;
     progress.log(format!(
-        "Repair: linked {} missing file(s), copied {}, skipped {}.",
-        result.linked, result.copied, result.skipped
+        "Repair: linked {}, copied {}, skipped {}.",
+        count_text(result.linked + result.symlinked, "missing file"),
+        result.copied,
+        result.skipped
     ));
-    let message = if result.linked == 0 && result.copied == 0 {
+    let relinked = result.linked + result.symlinked;
+    let mut message = if relinked == 0 && result.copied == 0 && result.skipped == 0 {
         "every game file for this port is already in place.".to_owned()
     } else {
         format!(
-            "re-linked {} and copied {} missing file(s).",
-            result.linked, result.copied
+            "re-linked {relinked} and copied {}.",
+            count_text(result.copied, "missing file")
         )
     };
+    if result.skipped > 0 {
+        message.push_str(&format!(
+            " {} could not be linked; check that nothing else is using them.",
+            count_text(result.skipped, "file")
+        ));
+    }
     progress.progress(Some(100.0), message.clone());
     Ok(message)
 }
@@ -3437,12 +6971,43 @@ pub fn prepare_shaders(
     let exe = resolve_port_path(local_root, settings, id, &exe_text)
         .filter(|path| path.is_file())
         .ok_or_else(|| "The shader warm-up program is missing from this install.".to_owned())?;
-    let game = settings.game_folder().map(str::trim).unwrap_or("");
+    let game = settings
+        .game_folder()
+        .map(crate::store::expand_env)
+        .unwrap_or_default();
     let port_root = crate::store::port_dir(local_root, settings, id);
     let args = args
-        .replace("{game}", game)
+        .replace("{game}", game.trim())
         .replace("{port}", &port_root.to_string_lossy());
-    let env = parse_shader_env(&env_text);
+    let mut env = parse_shader_env(&env_text);
+    let mut args = args;
+    if recipe.extra.contains_key("launchEnv") {
+        // The engine only finds these shaders again when it is started the same way.
+        let options = crate::store::load_options(local_root, settings, id);
+        let cached = crate::store::effective_flags(local_root, settings, id, recipe);
+        let flags = resolve_flags(&cached, &options);
+        if let Some(console) = flags
+            .iter()
+            .find(|flag| flag.key == "--console" && flag.checked)
+            .and_then(|flag| flag.value.as_deref())
+            .filter(|value| !value.trim().is_empty())
+        {
+            args = format!("{args} --console {console}");
+        }
+        for (key, value) in launch_env(settings, recipe, &flags, &prefs) {
+            env.entry(key).or_insert(value);
+        }
+        add_port_env(
+            &mut env,
+            recipe,
+            [
+                ("{game}", Path::new(game.trim())),
+                ("{app}", &crate::store::app_dir(local_root, settings, id)),
+                ("{logs}", &crate::store::logs_dir(local_root, settings, id)),
+            ],
+            &|path| path.to_string_lossy().into_owned(),
+        );
+    }
 
     let log_path = crate::store::logs_dir(local_root, settings, id).join("shaders.log");
     if let Some(parent) = log_path.parent() {
@@ -3529,6 +7094,34 @@ fn spawn_console_reader<R: Read + Send + 'static>(
     })
 }
 
+/// Takes the finished lines out of `pending`. A program that redraws one line ends it with a
+/// carriage return; those are only kept when they say how far it is.
+fn take_lines(pending: &mut Vec<u8>) -> Vec<String> {
+    let mut lines = Vec::new();
+    while let Some(at) = pending
+        .iter()
+        .position(|byte| matches!(byte, b'\n' | b'\r'))
+    {
+        let redraw = pending[at] == b'\r' && pending.get(at + 1) != Some(&b'\n');
+        let text = String::from_utf8_lossy(&pending[..at]).into_owned();
+        let step = redraw && step_of(&text).is_some();
+        if redraw && !step && at + 1 == pending.len() {
+            // Whether this is a redraw or half of a line end shows with the next byte.
+            break;
+        }
+        let end = if pending[at] == b'\r' && !redraw {
+            at + 2
+        } else {
+            at + 1
+        };
+        pending.drain(..end);
+        if !redraw || step {
+            lines.push(text.trim_start_matches("\u{1b}[K").to_owned());
+        }
+    }
+    lines
+}
+
 fn spawn_reader<R: Read + Send + 'static>(mut reader: R, tx: mpsc::Sender<String>) {
     thread::spawn(move || {
         let mut buf = [0u8; 8192];
@@ -3538,15 +7131,8 @@ fn spawn_reader<R: Read + Send + 'static>(mut reader: R, tx: mpsc::Sender<String
                 Ok(0) => break,
                 Ok(read) => {
                     pending.extend_from_slice(&buf[..read]);
-                    while let Some(pos) = pending.iter().position(|byte| *byte == b'\n') {
-                        let mut line: Vec<u8> = pending.drain(..=pos).collect();
-                        if line.last() == Some(&b'\n') {
-                            line.pop();
-                        }
-                        if line.last() == Some(&b'\r') {
-                            line.pop();
-                        }
-                        let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
+                    for line in take_lines(&mut pending) {
+                        let _ = tx.send(line);
                     }
                 }
                 Err(_) => break,
@@ -3566,15 +7152,32 @@ fn spawn_reader<R: Read + Send + 'static>(mut reader: R, tx: mpsc::Sender<String
 fn wait_with_streamed_output(
     mut command: Command,
     program: &str,
+    cancel: Option<&InstallCancel>,
     mut on_line: impl FnMut(String),
 ) -> Result<i32, String> {
+    if let Some(cancel) = cancel {
+        cancel.check()?;
+    }
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    command.envs(crate::net::proxy_env());
+    // cargo only says how far it is on a terminal, unless it is told to.
+    command
+        .env("CARGO_TERM_PROGRESS_WHEN", "always")
+        .env("CARGO_TERM_PROGRESS_WIDTH", "100");
+    vl_platform::isolate_process_group(&mut command);
     let mut child = command
         .spawn()
         .map_err(|error| format!("could not start {program}: {error}"))?;
+    let pid = child.id();
+    if let Some(cancel) = cancel {
+        cancel.set_child(pid);
+        if cancel.is_cancelled() {
+            let _ = vl_platform::stop_process_tree(pid);
+        }
+    }
     let (tx, rx) = mpsc::channel::<String>();
     if let Some(stdout) = child.stdout.take() {
         spawn_reader(stdout, tx.clone());
@@ -3586,12 +7189,18 @@ fn wait_with_streamed_output(
     for line in rx {
         on_line(line);
     }
-    let status = child
-        .wait()
-        .map_err(|error| format!("{program}: {error}"))?;
+    let status = child.wait();
+    if let Some(cancel) = cancel {
+        cancel.clear_child();
+        if cancel.is_cancelled() {
+            return Err(INSTALL_CANCELLED.to_owned());
+        }
+    }
+    let status = status.map_err(|error| format!("{program}: {error}"))?;
     Ok(status.code().unwrap_or(-1))
 }
 
+#[allow(dead_code)]
 fn run_argv_streaming(
     program: &str,
     argv: &[String],
@@ -3599,9 +7208,20 @@ fn run_argv_streaming(
     env: &BTreeMap<String, String>,
     on_line: impl FnMut(String),
 ) -> Result<i32, String> {
-    let mut command = Command::new(program);
+    run_argv_streaming_cancellable(program, argv, workdir, env, None, on_line)
+}
+
+fn run_argv_streaming_cancellable(
+    program: &str,
+    argv: &[String],
+    workdir: &Path,
+    env: &BTreeMap<String, String>,
+    cancel: Option<&InstallCancel>,
+    on_line: impl FnMut(String),
+) -> Result<i32, String> {
+    let mut command = vl_platform::command(program);
     command.args(argv).current_dir(workdir).envs(env);
-    wait_with_streamed_output(command, program, on_line)
+    wait_with_streamed_output(command, program, cancel, on_line)
 }
 
 fn run_argv_streaming_raw(
@@ -3611,12 +7231,21 @@ fn run_argv_streaming_raw(
     env: &BTreeMap<String, String>,
     on_line: impl FnMut(String),
 ) -> Result<i32, String> {
-    let mut command = command_for(program, args);
-    command.current_dir(workdir).envs(env);
-    wait_with_streamed_output(command, program, on_line)
+    run_argv_streaming_raw_cancellable(program, args, workdir, env, None, on_line)
 }
 
-pub fn _touch_catalog(_catalog: &Catalog) {}
+fn run_argv_streaming_raw_cancellable(
+    program: &str,
+    args: &str,
+    workdir: &Path,
+    env: &BTreeMap<String, String>,
+    cancel: Option<&InstallCancel>,
+    on_line: impl FnMut(String),
+) -> Result<i32, String> {
+    let mut command = command_for(program, args);
+    command.current_dir(workdir).envs(env);
+    wait_with_streamed_output(command, program, cancel, on_line)
+}
 
 #[cfg(test)]
 mod tests {
@@ -3630,6 +7259,132 @@ mod tests {
             default: Value::String(default.to_owned()),
             ..FlagSpec::default()
         }
+    }
+
+    #[test]
+    fn build_scripts_that_compile_shaders_are_found() {
+        let root = std::env::temp_dir().join(format!("vl-names-dxc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let script = "fn main() { std::env::var_os(\"DXC\"); }";
+        std::fs::create_dir_all(root.join("target/x")).unwrap();
+        std::fs::create_dir_all(root.join("apps/larp")).unwrap();
+        std::fs::write(root.join("build.rs"), "fn main() {}").unwrap();
+        std::fs::write(root.join("target/x/build.rs"), script).unwrap();
+        assert!(!super::build_names_dxc(&root, 4));
+        std::fs::write(root.join("apps/larp/build.rs"), script).unwrap();
+        assert!(super::build_names_dxc(&root, 4));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_copy_of_another_git_host_has_no_github_fallback() {
+        assert!(mirror_fallbacks("https://git.gtahub.st/github/git.vodka.build--skuza--vodka/releases/download/v0.9.2/vodka-win64.zip").is_empty());
+    }
+
+    #[test]
+    fn a_failed_build_names_its_error_and_not_the_warnings() {
+        let mut why = BuildError::default();
+        for line in [
+            "warning: unused dependency",
+            "error: linking with `gcc` failed: exit code: 1",
+            "  = note: x.o: undefined reference to `IID_IUnknown'",
+            "error: could not compile `vodka`",
+        ] {
+            why.read(line);
+        }
+        assert_eq!(
+            why.message(101),
+            "cargo exited with 101. See the log.\nerror: linking with `gcc` failed: exit code: 1\n= note: x.o: undefined reference to `IID_IUnknown'"
+        );
+    }
+
+    #[test]
+    fn gnu_link_adds_uuid_once() {
+        assert_eq!(gnu_rustflags(None), "-C link-arg=-luuid");
+        assert_eq!(gnu_rustflags(Some("")), "-C link-arg=-luuid");
+        assert_eq!(
+            gnu_rustflags(Some("-C opt-level=2")),
+            "-C opt-level=2 -C link-arg=-luuid"
+        );
+        assert_eq!(
+            gnu_rustflags(Some("-C link-arg=-luuid")),
+            "-C link-arg=-luuid"
+        );
+    }
+
+    #[test]
+    fn repo_override_replaces_recipe_repo_for_installs() {
+        let settings =
+            Settings::parse(r#"{"repoOverrides":{"gimzzy":"https://git.example.test/gimzzy/vi"}}"#)
+                .unwrap();
+        let recipe = Recipe {
+            id: "gimzzy".to_owned(),
+            repo: "old/gimzzy".to_owned(),
+            ..Recipe::default()
+        };
+        assert_eq!(
+            repo_overridden_recipe(&settings, "GIMZZY", &recipe).repo,
+            "https://git.example.test/gimzzy/vi"
+        );
+        assert_eq!(
+            repo_overridden_recipe(&settings, "other", &recipe).repo,
+            "old/gimzzy"
+        );
+    }
+
+    #[test]
+    fn progress_lines_of_cargo_and_git_are_read() {
+        let (percent, text) =
+            step_of("\u{1b}[K    Building [=====>          ] 50/200: gpui, serde").unwrap();
+        assert_eq!(percent, 25.0);
+        assert_eq!(text, "Building 50 of 200 gpui, serde");
+        let (percent, _) = step_of("Receiving objects:  50% (10/20), 1.00 MiB | 2 MiB/s").unwrap();
+        assert_eq!(percent, 40.0);
+        assert!(step_of("Resolving deltas: 100% (5/5), done.").unwrap().0 > 89.0);
+        assert!(step_of("   Compiling serde v1.0.0").is_none());
+        assert!(step_of("Building [the docs]").is_none());
+        assert!(step_of("error: 50% of things: failed").is_none());
+    }
+
+    #[test]
+    fn redrawn_lines_only_count_as_progress() {
+        let mut pending = b"one\r\n- spinner\r\\ spinner\rtwo\nBuilding [=>  ] 1/4: a\r".to_vec();
+        assert_eq!(
+            take_lines(&mut pending),
+            ["one", "two", "Building [=>  ] 1/4: a"]
+        );
+        assert!(pending.is_empty());
+        // Half of a Windows line end waits for the rest.
+        let mut pending = b"three\r".to_vec();
+        assert!(take_lines(&mut pending).is_empty());
+        pending.push(b'\n');
+        assert_eq!(take_lines(&mut pending), ["three"]);
+    }
+
+    #[test]
+    fn the_bar_fills_once_and_never_goes_back() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let reporter = Reporter::new(tx, "install:x", Some("x".to_owned()));
+        let log = InstallLog::new(
+            &reporter,
+            &std::env::temp_dir().join("vl-progress-test.log"),
+        );
+        log.stage(10.0, 60.0);
+        log.progress(Some(50.0), "half of the download");
+        log.progress(None, "a step of unknown length");
+        log.stage(60.0, 90.0);
+        log.progress(Some(0.0), "next step");
+        log.next(1.0);
+        log.progress(Some(100.0), "built");
+        drop(log);
+        let shown: Vec<f64> = rx
+            .try_iter()
+            .filter_map(|event| match event {
+                crate::progress::AppEvent::Progress { percent, .. } => percent,
+                _ => None,
+            })
+            .collect();
+        assert_eq!(shown, [35.0, 35.0, 60.0, 98.0]);
     }
 
     #[test]
@@ -3655,6 +7410,110 @@ mod tests {
         assert_eq!(quote_arg("two words"), "\"two words\"");
         assert_eq!(quote_arg("say \"hi\""), "\"say \\\"hi\\\"\"");
         assert_eq!(quote_arg("C:\\dir\\"), "\"C:\\dir\\\\\"");
+    }
+
+    #[test]
+    fn coroq_is_told_its_folders_and_what_the_player_set_wins() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let runners =
+            vl_core::runner::parse_runners(&fs::read_to_string(root.join("runners.json")).unwrap())
+                .unwrap();
+        let recipe = &runners
+            .iter()
+            .find(|runner| runner.id == "coroq")
+            .unwrap()
+            .recipe;
+        let dir = std::env::temp_dir().join(format!("vl-coroq-{}", std::process::id()));
+        fs::create_dir_all(dir.join("native")).unwrap();
+        fs::write(
+            dir.join("native").join("engine-switches.txt"),
+            "COROQ_VRAM_SPILL=0\r\nCOROQ_OTHER=1\r\n",
+        )
+        .unwrap();
+        let folders = [
+            ("{game}", Path::new("G")),
+            ("{app}", dir.as_path()),
+            ("{logs}", Path::new("L")),
+        ];
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        let mut env = BTreeMap::from([("COROQ_MODS".to_owned(), String::new())]);
+        add_port_env(&mut env, recipe, folders, &text);
+        assert_eq!(env["COROQ_GAME_DIR"], "G");
+        assert_eq!(env["COROQ_DLSS_PATH"], text(&dir) + "\\native\\streamline");
+        assert_eq!(env["COROQ_LIVE_FILE"], "L\\live.json");
+        assert_eq!(env["COROQ_MODS"], "", "no mods stays no mods");
+        assert_eq!(env["COROQ_VRAM_SPILL"], "0");
+        assert!(!env.contains_key("COROQ_OTHER"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn suspect_and_tequila_take_their_engine_and_know_the_game_folder() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let runners =
+            vl_core::runner::parse_runners(&fs::read_to_string(root.join("runners.json")).unwrap())
+                .unwrap();
+        for (id, prefix, files) in [
+            (
+                "suspect",
+                "SUSPECT_",
+                [
+                    "VIctory-Suspect-v2.4.0-source.zip",
+                    "VIctory-Suspect-Engine-2.4.0.zip",
+                ],
+            ),
+            (
+                "recompdev-tequila",
+                "LARP_",
+                ["SHA256SUMS.txt", "tequila-win64.zip"],
+            ),
+        ] {
+            let recipe = &runners
+                .iter()
+                .find(|runner| runner.id == id)
+                .unwrap()
+                .recipe;
+            let found = files.map(|name| glob_match(name, &recipe.source.asset));
+            assert_eq!(found, [false, true], "{id}");
+            let folders = [
+                ("{game}", Path::new("G")),
+                ("{app}", Path::new("A")),
+                ("{logs}", Path::new("L")),
+            ];
+            let mut env = BTreeMap::new();
+            add_port_env(&mut env, recipe, folders, &|path| {
+                path.to_string_lossy().into_owned()
+            });
+            assert_eq!(env[&format!("{prefix}GAME_DIR")], "G");
+            for flag in recipe
+                .flags
+                .iter()
+                .filter(|flag| !flag.key.starts_with('-'))
+            {
+                assert!(flag.key.starts_with(prefix), "{id}: {}", flag.key);
+            }
+        }
+    }
+
+    #[test]
+    fn shadder_takes_the_zip_and_the_rar_but_never_the_source() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let runners =
+            vl_core::runner::parse_runners(&fs::read_to_string(root.join("runners.json")).unwrap())
+                .unwrap();
+        let glob = &runners
+            .iter()
+            .find(|runner| runner.id == "shadder")
+            .unwrap()
+            .recipe
+            .source
+            .asset;
+        let names = ["SHADDER-v12.0-Source.rar", "SHADDER-v12.0-Windows.rar"];
+        let found: Vec<_> = names.iter().filter(|name| glob_match(name, glob)).collect();
+        assert_eq!(found, [&"SHADDER-v12.0-Windows.rar"]);
+        assert!(glob_match("SHADDER-v11.5-Windows.zip", glob));
+        assert!(is_archive("SHADDER-v12.0-Windows.RAR"));
+        assert!(!is_archive("darner.exe"));
     }
 
     #[test]
@@ -3733,7 +7592,7 @@ mod tests {
             "--quality:value".to_owned(),
             Value::String("ultra".to_owned()),
         );
-        let flags = resolve_flags(&recipe, &options);
+        let flags = resolve_flags(&recipe.flags, &options);
         assert!(flags[0].checked);
         assert_eq!(flags[0].value.as_deref(), Some("ultra"));
         assert!(!flags[1].checked);
@@ -3745,7 +7604,7 @@ mod tests {
         assert_eq!(args, "--quality ultra");
 
         options.insert("LARP_NO_MODS".to_owned(), Value::String("1".to_owned()));
-        let flags = resolve_flags(&recipe, &options);
+        let flags = resolve_flags(&recipe.flags, &options);
         let env = build_env(&flags);
         assert!(!env.contains_key("LARP_NO_MODS"));
         let mut settings = Settings::empty();
@@ -3796,6 +7655,12 @@ mod tests {
             choose_github_asset(&candidates, "port-*-win64-*.zip", "port-amd-win64-1.0.zip")
                 .unwrap();
         assert_eq!(chosen.name, "port-amd-win64-2.0.zip");
+        let close = vec![
+            asset("port-win-debug.zip", None),
+            asset("port-win.zip", None),
+        ];
+        let chosen = choose_github_asset(&close, "*.zip", "port-win.zip").unwrap();
+        assert_eq!(chosen.name, "port-win.zip");
         let single = vec![asset("renamed-stable.zip", None)];
         assert_eq!(
             choose_github_asset(&single, "old-name-*.zip", "")
@@ -3894,7 +7759,7 @@ mod tests {
         let reporter = Reporter::new(tx, "launch", Some(port_id.to_owned()));
         let message = launch(&root, &settings, &catalog, port_id, false, &reporter)
             .expect("launch should start the script");
-        assert!(message.contains("started (pid"), "{message}");
+        assert_eq!(message, "console-test started.");
 
         let snap = crate::console::snapshot().expect("console session exists");
         assert_eq!(snap.port_id, port_id);
@@ -4108,5 +7973,323 @@ mod tests {
         assert!(script.contains("larp-launcher.exe"));
         assert!(script.contains("--play"));
         assert!(!script.contains("bin\\launch.ps1"));
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn setup_cmd_on_linux_runs_the_recipes_setup_sh() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root =
+            std::env::temp_dir().join(format!("vl-setup-sh-{}-{unique}", std::process::id()));
+        let app = root.join("app");
+        let game = root.join("game");
+        fs::create_dir_all(&app).unwrap();
+        fs::create_dir_all(&game).unwrap();
+        let recipe = Recipe {
+            files: vec![vl_core::recipe::FileSpec {
+                path: "setup.sh".to_owned(),
+                text: "#!/usr/bin/env bash\nset -e\necho \"$1\" > setup-ran.txt\n".to_owned(),
+                extra: Default::default(),
+            }],
+            prep: vl_core::recipe::PrepSpec {
+                kind: "setup-cmd".to_owned(),
+                args: "\"{game}\"".to_owned(),
+                ..Default::default()
+            },
+            ..Recipe::default()
+        };
+        let (tx, _rx) = mpsc::channel();
+        let reporter = Reporter::new(tx, "test", None);
+        let mut log = InstallLog::new(&reporter, &root.join("install.log"));
+        for warning in write_recipe_files(&app, &recipe, &game, None) {
+            log.line(warning);
+        }
+        prep_setup_cmd(&recipe, &app, &game, &mut log).expect("setup.sh prep");
+        let ran = fs::read_to_string(app.join("setup-ran.txt")).unwrap();
+        assert_eq!(ran.trim(), game.to_string_lossy());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_update_stops_when_the_saves_cannot_be_backed_up() {
+        let root = std::env::temp_dir().join(format!("vl-nobackup-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let saves = root.join("ports/demo/app/saves");
+        fs::create_dir_all(&saves).unwrap();
+        fs::write(saves.join("slot"), "progress").unwrap();
+        // A file where the backup folder belongs.
+        fs::write(root.join("saves"), "").unwrap();
+        let settings = Settings::parse(
+            &json!({"workspaceRoot": root.join("ports"), "gameFolder": root}).to_string(),
+        )
+        .unwrap();
+        let recipe = Recipe {
+            id: "demo".to_owned(),
+            repo: "nobody/nothing".to_owned(),
+            saves: "app/saves".to_owned(),
+            ..Recipe::default()
+        };
+        let (tx, _rx) = mpsc::channel();
+        let reporter = Reporter::new(tx, "test", None);
+        let error = install(&root, None, &settings, "demo", &recipe, &reporter).unwrap_err();
+        assert!(error.starts_with("Nothing was changed"), "{error}");
+        assert!(saves.join("slot").is_file());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn release_2_6_4_recipes_carry_the_install_fixes() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let runners =
+            vl_core::runner::parse_runners(&fs::read_to_string(root.join("runners.json")).unwrap())
+                .unwrap();
+        let lmb = runners
+            .iter()
+            .find(|runner| runner.id == "larp-more-better")
+            .unwrap();
+        assert!(glob_match(
+            "LarpMoreBetter-0.8.1.zip",
+            &lmb.recipe.source.asset
+        ));
+        let pengvin = runners
+            .iter()
+            .find(|runner| runner.id == "pengvin")
+            .unwrap();
+        let pkgconfig = pengvin
+            .recipe
+            .extra
+            .get("setupPkgConfig")
+            .and_then(Value::as_array)
+            .unwrap();
+        assert!(
+            pkgconfig
+                .iter()
+                .any(|module| module.as_str() == Some("wayland-client"))
+        );
+        assert!(
+            pkgconfig
+                .iter()
+                .any(|module| module.as_str() == Some("xcb-dri3"))
+        );
+        let vodka = runners.iter().find(|runner| runner.id == "vodka").unwrap();
+        assert_eq!(
+            vodka
+                .recipe
+                .extra
+                .get("linuxCompiler")
+                .and_then(Value::as_bool),
+            Some(true)
+        );
+        assert_eq!(
+            vodka
+                .recipe
+                .extra
+                .get("linuxEnv")
+                .and_then(Value::as_object)
+                .and_then(|env| env.get("WINEDLLOVERRIDES"))
+                .and_then(Value::as_str),
+            Some("d3dcompiler_47=n")
+        );
+        let revive = vl_core::recipe::parse_recipe(
+            &fs::read_to_string(root.join("Recipes").join("victoryx.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(revive.source.kind, "release");
+        assert_eq!(
+            revive.source.extra.get("tag").and_then(Value::as_str),
+            Some("*")
+        );
+        assert!(glob_match(
+            "ReVIve-AMD-dev-2026.12.16-124-6372f99.zip",
+            &revive.source.asset
+        ));
+        assert!(!glob_match(
+            "ReVIve-AMD-diagnostic-dev-2026.12.16-124-6372f99.zip",
+            &revive.source.asset
+        ));
+        assert_eq!(revive.run.exe, "app\\revive-runtime.exe");
+        let vesper = vl_core::recipe::parse_recipe(
+            &fs::read_to_string(root.join("Recipes").join("vesper.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            vesper.extra.get("gpuEnv").and_then(Value::as_str),
+            Some("VESPER_D3D12_ADAPTER")
+        );
+        assert!(
+            vesper
+                .extra
+                .get("notice")
+                .and_then(Value::as_object)
+                .and_then(|notice| notice.get("text"))
+                .and_then(Value::as_str)
+                .is_some_and(|text| text.contains("Proton"))
+        );
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn linux_git_uses_noninteractive_package_install_hint() {
+        assert_eq!(linux_tool_package("git", "debian"), Some("git"));
+        assert_eq!(linux_tool_package("git", "fedora"), Some("git"));
+        assert_eq!(
+            linux_install_hint("debian", &["git".to_owned()]),
+            "sudo apt-get install -y git"
+        );
+        assert_eq!(
+            linux_install_hint("fedora", &["git".to_owned()]),
+            "sudo dnf install -y git"
+        );
+    }
+
+    #[test]
+    fn glob_patterns_accept_alternatives() {
+        assert!(glob_match("b.zip", "a.zip|b.zip"));
+        assert!(!glob_match("c.zip", "a.zip|b.zip"));
+        assert!(glob_match(
+            "ReVIve-AMD-dev-2026.12.16-124-6372f99.zip",
+            "ReVIve-AMD-dev-*.zip|ReVIve-AMD-[0-9]*.zip"
+        ));
+        assert!(glob_match(
+            "LarpMoreBetter-0.8.1.zip",
+            "larp-more-better-v*-universal.zip|LarpMoreBetter-*.zip"
+        ));
+    }
+
+    #[test]
+    fn env_flag_with_default_is_on_until_turned_off() {
+        let env_flag = flag("CNF_PROFILE", "Env", "x");
+        let mut options = Map::new();
+        let resolved = resolve_flag(&env_flag, &options);
+        assert!(resolved.checked);
+        assert_eq!(resolved.value.as_deref(), Some("x"));
+        options.insert("CNF_PROFILE".to_owned(), Value::String("0".to_owned()));
+        assert!(!resolve_flag(&env_flag, &options).checked);
+        let truthy = flag("LARP_TRUTHY", "Switch", "true");
+        assert!(resolve_flag(&truthy, &Map::new()).checked);
+    }
+
+    #[test]
+    fn an_update_that_renamed_its_program_does_not_start_the_old_one() {
+        let port = std::env::temp_dir().join(format!("vl-renamed-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&port);
+        let (app, game) = (port.join("app"), port.join("game"));
+        fs::create_dir_all(&app).unwrap();
+        fs::create_dir_all(&game).unwrap();
+        let program = app.join("larp.exe");
+        fs::write(&program, "old").unwrap();
+        fs::write(game.join("GTA6.exe"), "a much larger file than any other").unwrap();
+
+        // An unpack that fails, or brings no program, leaves the old one in place.
+        assert!(replacing_program(&port, Some(&program), || Err("no".to_owned())).is_err());
+        assert!(replacing_program(&port, Some(&program), || Ok(())).is_ok());
+        assert_eq!(fs::read_to_string(&program).unwrap(), "old");
+
+        let unpack = || {
+            fs::write(app.join("larp-engine.exe"), "new").unwrap();
+            fs::write(app.join("crashreporter.exe"), "helper file").unwrap();
+            Ok(())
+        };
+        replacing_program(&port, Some(&program), unpack).unwrap();
+        assert!(!program.exists());
+        assert_eq!(
+            find_port_executable(&port, Path::new("app\\larp.exe")),
+            Some(app.join("larp-engine.exe"))
+        );
+        fs::remove_dir_all(&port).unwrap();
+    }
+
+    #[test]
+    fn dropin_asset_is_never_chosen_over_the_full_package() {
+        let asset = |name: &str| ReleaseAsset {
+            name: name.to_owned(),
+            url: format!("https://example.test/{name}"),
+            size: 1,
+            tag: "v1".to_owned(),
+            digest: None,
+            notes: String::new(),
+            html_url: String::new(),
+        };
+        let candidates = vec![asset("port-v1-dropin.zip"), asset("port-v1-full.zip")];
+        let chosen = choose_github_asset(&candidates, "*.zip", "").unwrap();
+        assert_eq!(chosen.name, "port-v1-full.zip");
+        let only_dropin = vec![asset("port-v1-dropin.zip")];
+        assert_eq!(
+            choose_github_asset(&only_dropin, "*.zip", "").unwrap().name,
+            "port-v1-dropin.zip"
+        );
+    }
+
+    #[test]
+    fn uninstall_removes_the_whole_port_folder() {
+        let root = std::env::temp_dir().join(format!(
+            "vl-uninstall-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|span| span.as_nanos())
+                .unwrap_or(0)
+        ));
+        let settings = Settings::empty();
+        // Another test installs "demo" at the same time.
+        let dir = crate::store::port_dir(&root, &settings, "uninstall-demo");
+        fs::create_dir_all(dir.join("app")).unwrap();
+        fs::write(dir.join("app").join("port.exe"), "x").unwrap();
+        fs::write(dir.join("state.json"), r#"{"phase":"Ready"}"#).unwrap();
+        uninstall(&root, &settings, "uninstall-demo").unwrap();
+        assert!(!dir.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn linux_env_contains_recipe_env() {
+        let mut recipe = Recipe::default();
+        recipe.extra.insert(
+            "linuxEnv".to_owned(),
+            json!({"WINEDLLOVERRIDES": "d3dcompiler_47=n"}),
+        );
+        let settings = Settings::empty();
+        let prefs = crate::store::PortPrefs::default();
+        let env = launch_env(&settings, &recipe, &[], &prefs);
+        if cfg!(target_os = "linux") {
+            assert!(
+                env.get("WINEDLLOVERRIDES")
+                    .is_some_and(|value| value.contains("d3dcompiler_47=n"))
+            );
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn cancel_install_stops_the_running_setup_command() {
+        let cancel = Arc::new(InstallCancel::default());
+        let worker_cancel = cancel.clone();
+        let (done_tx, done_rx) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            let mut command = Command::new("sh");
+            command.args(["-c", "sleep 30"]);
+            let result = wait_with_streamed_output(command, "sh", Some(&worker_cancel), |_| {});
+            let _ = done_tx.send(result);
+        });
+        for _ in 0..50 {
+            if cancel
+                .child
+                .lock()
+                .ok()
+                .is_some_and(|guard| guard.is_some())
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        cancel.cancel();
+        let result = done_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("cancel should end the child promptly");
+        assert_eq!(result, Err(INSTALL_CANCELLED.to_owned()));
+        worker.join().unwrap();
     }
 }

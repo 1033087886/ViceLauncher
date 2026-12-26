@@ -7,6 +7,12 @@ pub fn season_active(month: u32, day: u32) -> bool {
     (month == 11 && day >= 15) || month == 12 || (month == 1 && day == 1)
 }
 
+/// Whether the decorations could show at all on this day.
+pub fn in_season_today() -> bool {
+    let (month, day) = local_date();
+    season_active(month, day)
+}
+
 pub fn active(settings: &Settings) -> bool {
     if !settings.christmas_decorations() {
         return false;

@@ -1,13 +1,15 @@
+use super::super::pad::PadFocusExt;
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, Context, Div, FontWeight, PathBuilder, Role,
-    SharedString, Stateful, canvas, div, linear_color_stop, linear_gradient, point, px, rgb, rgba,
-    svg,
+    Animation, AnimationExt as _, AnyElement, Context, Div, FontWeight, MouseButton, PathBuilder,
+    Role, SharedString, Stateful, canvas, div, linear_color_stop, linear_gradient, point, px, rgb,
+    rgba, svg,
 };
 use std::time::Duration;
 
 use super::super::actions::{
-    DialogAction, DialogState, PortProgress, PortsFilter, PortsSort, PrimaryAction, SearchTarget,
+    DialogAction, DialogState, PortProgress, PortsFilter, PortsSort, PrimaryAction, PrimaryDoes,
+    SearchTarget,
 };
 use super::super::app::LauncherApp;
 use super::super::palette::Palette;
@@ -15,6 +17,9 @@ use super::super::palette_extra::{ThemeExtra, extra};
 use super::super::state::Tab;
 use super::super::widgets;
 use vl_services::ports::PortRow;
+
+/// Rounding of a row in the list, and of the gold line around the best one.
+const ROW_RADIUS: f32 = 8.0;
 
 fn about_list(title: &'static str, items: &[String], color: u32, p: &Palette) -> Div {
     let mut col = div().flex_1().min_w(px(0.0)).flex().flex_col().child(
@@ -28,14 +33,14 @@ fn about_list(title: &'static str, items: &[String], color: u32, p: &Palette) ->
     for line in items.iter().take(4) {
         col = col.child(
             div()
-                .mb(px(6.0))
+                .mb(px(4.0))
                 .flex()
                 .items_start()
-                .gap(px(7.0))
+                .gap(px(8.0))
                 .child(
                     div()
                         .flex_none()
-                        .text_size(px(12.0))
+                        .text_size(px(13.0))
                         .line_height(px(18.0))
                         .text_color(rgb(color))
                         .child("–"),
@@ -45,7 +50,7 @@ fn about_list(title: &'static str, items: &[String], color: u32, p: &Palette) ->
                         .flex_1()
                         .min_w(px(0.0))
                         .whitespace_normal()
-                        .text_size(px(12.0))
+                        .text_size(px(13.0))
                         .line_height(px(18.0))
                         .text_color(rgb(p.text))
                         .child(line.clone()),
@@ -66,12 +71,13 @@ fn about_list(title: &'static str, items: &[String], color: u32, p: &Palette) ->
 
 fn mini_action(
     id: &'static str,
-    label: &'static str,
+    label: impl Into<SharedString>,
     p: &Palette,
     cx: &mut Context<LauncherApp>,
     f: impl Fn(&mut LauncherApp, &mut gpui::Window, &mut Context<LauncherApp>) + 'static,
 ) -> Stateful<Div> {
-    mini_ghost(label, p)
+    let label = label.into();
+    mini_ghost(label.clone(), p)
         .id(id)
         .role(Role::Button)
         .aria_label(label)
@@ -79,6 +85,37 @@ fn mini_action(
             f(this, window, cx);
             cx.notify();
         }))
+        .pad_focus()
+}
+
+/// A small button that is only a picture; what it does is in its tooltip.
+fn icon_action(
+    id: &'static str,
+    icon: &'static str,
+    label: &'static str,
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+    f: impl Fn(&mut LauncherApp, &mut gpui::Window, &mut Context<LauncherApp>) + 'static,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .cursor_pointer()
+        .flex_none()
+        .size(px(28.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(6.0))
+        .hover(|style| style.bg(rgb(p.panel2)))
+        .child(svg().path(icon).size(px(14.0)).text_color(rgb(p.text)))
+        .tooltip(tip(label, p))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            f(this, window, cx);
+            cx.notify();
+        }))
+        .pad_focus_ring(6.0)
 }
 
 fn install_bar(
@@ -87,37 +124,7 @@ fn install_bar(
     p: &Palette,
     theme: &ThemeExtra,
 ) -> Div {
-    let track = div()
-        .w_full()
-        .h(px(4.0))
-        .mt(px(4.0))
-        .rounded(px(2.0))
-        .overflow_hidden()
-        .bg(rgb(p.panel2));
-    match progress {
-        Some(progress) => {
-            let fraction = (progress / 100.0).clamp(0.0, 1.0) as f32;
-            track.child(
-                div()
-                    .relative()
-                    .h_full()
-                    .w(gpui::relative(fraction))
-                    .overflow_hidden()
-                    .child(widgets::gradient_strip_rounded(
-                        theme.progress,
-                        90.0,
-                        0.0,
-                        false,
-                        p,
-                    )),
-            )
-        }
-        None => track.child(widgets::indeterminate_progress_bar(
-            anim_id,
-            theme.progress,
-            p,
-        )),
-    }
+    widgets::progress_track(anim_id, progress, 4.0, theme.progress, p).mt(px(4.0))
 }
 
 fn launch_menu_item(
@@ -136,10 +143,10 @@ fn launch_menu_item(
         .cursor_pointer()
         .flex()
         .items_center()
-        .gap(px(9.0))
+        .gap(px(8.0))
         .px(px(8.0))
-        .py(px(7.0))
-        .rounded(px(8.0))
+        .py(px(8.0))
+        .rounded(px(10.0))
         .hover(|style| style.bg(rgb(p.panel2)))
         .active(|style| style.opacity(0.8))
         .child(
@@ -147,11 +154,16 @@ fn launch_menu_item(
                 .flex_none()
                 .size(px(24.0))
                 .rounded(px(6.0))
-                .bg(widgets::with_alpha(p.accent, 0x22))
+                .bg(widgets::with_alpha(widgets::chart_ink(p), 0x22))
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(svg().path(icon).size(px(12.0)).text_color(rgb(p.accent))),
+                .child(
+                    svg()
+                        .path(icon)
+                        .size(px(12.0))
+                        .text_color(rgb(widgets::chart_ink(p))),
+                ),
         )
         .child(
             div()
@@ -160,7 +172,7 @@ fn launch_menu_item(
                 .flex_col()
                 .child(
                     div()
-                        .text_size(px(12.0))
+                        .text_size(px(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
                         .child(label),
@@ -168,22 +180,26 @@ fn launch_menu_item(
                 .child(
                     div()
                         .mt(px(1.0))
-                        .text_size(px(10.5))
+                        .text_size(px(11.0))
                         .text_color(rgb(p.muted))
                         .child(hint),
                 ),
         )
-        .on_click(cx.listener(move |this, _, window, cx| {
-            f(this, window, cx);
-            cx.notify();
-        }))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, window, cx| {
+                f(this, window, cx);
+                cx.notify();
+            }),
+        )
+        .pad_menu_focus()
 }
 
 pub(super) fn launch_dropdown(
     row_id: &str,
     p: &Palette,
     cx: &mut Context<LauncherApp>,
-) -> Stateful<Div> {
+) -> AnyElement {
     let mods_id = row_id.to_owned();
     let bare_id = row_id.to_owned();
     div()
@@ -193,18 +209,18 @@ pub(super) fn launch_dropdown(
         .top(px(50.0))
         .left(px(0.0))
         .w(px(256.0))
-        .rounded(px(12.0))
+        .rounded(px(16.0))
         .bg(rgb(p.panel))
         .border_1()
         .border_color(widgets::with_alpha(p.accent, 0x55))
-        .p(px(5.0))
+        .p(px(4.0))
         .flex()
         .flex_col()
         .child(
             div()
                 .px(px(8.0))
-                .pt(px(3.0))
-                .pb(px(5.0))
+                .pt(px(4.0))
+                .pb(px(4.0))
                 .child(widgets::eyebrow("LAUNCH", p)),
         )
         .child(launch_menu_item(
@@ -229,10 +245,14 @@ pub(super) fn launch_dropdown(
                 this.launch_port(&bare_id, true, cx);
             },
         ))
-}
-
-fn gold_sweep(t: f32) -> f32 {
-    t.rem_euclid(1.0)
+        .with_animation(
+            "port-launch-dropdown-open",
+            Animation::new(Duration::from_millis(150))
+                .with_easing(|t| 1.0 - (1.0 - t).powi(3))
+                .with_max_fps(60.0),
+            |el, t| el.opacity(t).top(px(50.0 - 8.0 * (1.0 - t))),
+        )
+        .into_any_element()
 }
 
 /// Perimeter sampler for the rounded border, parameterised by arc length so the highlight
@@ -324,18 +344,39 @@ impl RingPath {
     }
 }
 
-fn shortest_wrap(delta: f32, total: f32) -> f32 {
-    let half = total / 2.0;
-    let mut d = delta % total;
-    if d > half {
-        d -= total;
-    } else if d < -half {
-        d += total;
-    }
-    d
+const GOLD_DEEP: u32 = 0xA8741A;
+const GOLD_MID: u32 = 0xF0B73F;
+const GOLD_LIGHT: u32 = 0xFFF1C2;
+const GOLD_STEPS: usize = 24;
+
+/// The gold at step 0 (deep) to `GOLD_STEPS` (light).
+fn gold_step(step: usize) -> u32 {
+    let t = step.min(GOLD_STEPS) as f32 / GOLD_STEPS as f32;
+    let (from, to, share) = if t < 0.5 {
+        (GOLD_DEEP, GOLD_MID, t * 2.0)
+    } else {
+        (GOLD_MID, GOLD_LIGHT, t * 2.0 - 1.0)
+    };
+    let channel = |shift: u32| {
+        let a = ((from >> shift) & 0xFF) as f32;
+        let b = ((to >> shift) & 0xFF) as f32;
+        ((a + (b - a) * share).round() as u32) << shift
+    };
+    channel(16) | channel(8) | channel(0)
 }
 
+/// How light the gold is at a spot on the way round: two soft highlights opposite each other that
+/// travel with `phase`. Both run from 0 to 1 and meet themselves again without a seam.
+fn gold_light(spot: f32, phase: f32) -> f32 {
+    let wave = 0.5 + 0.5 * (std::f32::consts::TAU * 2.0 * (spot - phase)).cos();
+    0.12 + 0.88 * wave * wave
+}
+
+/// The outline of the port that is furthest along: one gold line in which the light slowly walks
+/// round, with a faint glow.
 fn best_gold_ring(anim_id: SharedString) -> impl IntoElement {
+    const WIDTH: f32 = 2.0;
+    const PIECES: usize = 240;
     let clock = std::rc::Rc::new(std::cell::Cell::new(0.0f32));
     let paint_clock = clock.clone();
     let ring = canvas(
@@ -343,114 +384,54 @@ fn best_gold_ring(anim_id: SharedString) -> impl IntoElement {
         move |bounds, _, window, _| {
             let w = f32::from(bounds.size.width);
             let h = f32::from(bounds.size.height);
-            if w < 12.0 || h < 12.0 {
+            if w < 24.0 || h < 24.0 {
                 return;
             }
             let origin = bounds.origin;
-            let add_rect =
-                |builder: &mut PathBuilder, x0: f32, y0: f32, x1: f32, y1: f32, r: f32| {
-                    let r = r.min((x1 - x0) / 2.0).min((y1 - y0) / 2.0).max(0.0);
-                    let k = r * 0.552_284_8;
-                    let at = |x: f32, y: f32| origin + point(px(x), px(y));
-                    builder.move_to(at(x0 + r, y0));
-                    builder.line_to(at(x1 - r, y0));
-                    builder.cubic_bezier_to(at(x1, y0 + r), at(x1 - r + k, y0), at(x1, y0 + r - k));
-                    builder.line_to(at(x1, y1 - r));
-                    builder.cubic_bezier_to(at(x1 - r, y1), at(x1, y1 - r + k), at(x1 - r + k, y1));
-                    builder.line_to(at(x0 + r, y1));
-                    builder.cubic_bezier_to(at(x0, y1 - r), at(x0 + r - k, y1), at(x0, y1 - r + k));
-                    builder.line_to(at(x0, y0 + r));
-                    builder.cubic_bezier_to(at(x0 + r, y0), at(x0, y0 + r - k), at(x0 + r - k, y0));
-                    builder.close();
-                };
-            let build = || -> Option<gpui::Path> {
-                let mut builder = PathBuilder::fill();
-                add_rect(&mut builder, 0.6, 0.6, w - 0.6, h - 0.6, 5.4);
-                add_rect(&mut builder, 2.6, 2.6, w - 2.6, h - 2.6, 3.4);
-                builder.build().ok()
+            let ring = RingPath::new(w, h, WIDTH / 2.0, ROW_RADIUS - WIDTH / 2.0);
+            let points: Vec<(f32, f32)> = (0..PIECES)
+                .map(|piece| ring.point_at(ring.total * piece as f32 / PIECES as f32))
+                .collect();
+            let at = |piece: usize| {
+                let (x, y) = points[piece % PIECES];
+                origin + point(px(x), px(y))
             };
-            // Soft halo around the rounded border.
-            let build_halo = |width: f32| -> Option<gpui::Path> {
-                let style = gpui::PathStyle::Stroke(gpui::StrokeOptions {
+            let line = |width: f32| {
+                PathBuilder::fill().with_style(gpui::PathStyle::Stroke(gpui::StrokeOptions {
                     line_width: width,
                     line_cap: gpui::LineCap::Round,
                     line_join: gpui::LineJoin::Round,
                     miter_limit: 4.0,
-                });
-                let mut builder = PathBuilder::fill().with_style(style);
-                add_rect(&mut builder, 1.2, 1.2, w - 1.2, h - 1.2, 5.0);
-                builder.build().ok()
+                }))
             };
-            if let Some(path) = build_halo(10.0) {
-                window.paint_path(path, rgba(0xFFB73312));
-            }
-            if let Some(path) = build_halo(5.0) {
-                window.paint_path(path, rgba(0xFFC24D20));
-            }
-            // Base gold border with a diagonal warm gradient (dark corner to bright gold).
-            if let Some(path) = build() {
-                window.paint_path(
-                    path,
-                    linear_gradient(
-                        45.0,
-                        linear_color_stop(rgb(0x7A4E0E), 0.0),
-                        linear_color_stop(rgb(0xE2A132), 0.58),
-                    ),
-                );
-            }
-            // Specular glint travelling around the rounded border by arc length, so it spins
-            // smoothly in one direction through corners and straight edges.
-            const SAMPLES: usize = 160;
-            const BANDS: usize = 24;
-            let path = RingPath::new(w, h, 1.6, 4.4);
-            let phase = gold_sweep(paint_clock.get());
-            let head = phase * path.total;
-            let points: Vec<(f32, f32)> = (0..SAMPLES)
-                .map(|i| path.point_at(path.total * i as f32 / SAMPLES as f32))
-                .collect();
-            let at = |x: f32, y: f32| origin + point(px(x), px(y));
-            for (width, color, max_alpha, spread) in [
-                (2.2f32, 0xFFF8E2u32, 0.95f32, 0.11f32),
-                (4.8f32, 0xFFC24Du32, 0.28f32, 0.09f32),
-            ] {
-                let tail = (path.total * spread).max(8.0);
-                let mut buckets: Vec<PathBuilder> = (0..=BANDS)
-                    .map(|_| {
-                        PathBuilder::fill().with_style(gpui::PathStyle::Stroke(
-                            gpui::StrokeOptions {
-                                line_width: width,
-                                line_cap: gpui::LineCap::Round,
-                                line_join: gpui::LineJoin::Round,
-                                miter_limit: 4.0,
-                            },
-                        ))
-                    })
-                    .collect();
-                let mut previous = 0usize;
-                for (i, &(x0, y0)) in points.iter().enumerate() {
-                    let (x1, y1) = points[(i + 1) % SAMPLES];
-                    let mid = path.total * (i as f32 + 0.5) / SAMPLES as f32;
-                    let d = shortest_wrap(mid - head, path.total);
-                    let intensity = (-(d * d) / (tail * tail * 0.5)).exp();
-                    let band = ((intensity * BANDS as f32).ceil() as usize).min(BANDS);
-                    if band == 0 {
-                        previous = 0;
-                        continue;
-                    }
-                    let builder = &mut buckets[band];
-                    if band != previous || i == 0 {
-                        builder.move_to(at(x0, y0));
-                    }
-                    builder.line_to(at(x1, y1));
-                    previous = band;
+            for (width, alpha) in [(8.0f32, 0x14u32), (4.0, 0x22)] {
+                let mut glow = line(width);
+                glow.move_to(at(0));
+                for piece in 1..PIECES {
+                    glow.line_to(at(piece));
                 }
-                for (band, builder) in buckets.into_iter().enumerate().skip(1) {
-                    if let Ok(built) = builder.build() {
-                        let alpha = (band as f32 / BANDS as f32 * max_alpha * 255.0)
-                            .round()
-                            .clamp(0.0, 255.0) as u32;
-                        window.paint_path(built, rgba((color << 8) | alpha));
-                    }
+                glow.close();
+                if let Ok(path) = glow.build() {
+                    window.paint_path(path, rgba((GOLD_MID << 8) | alpha));
+                }
+            }
+            // One path for each shade, so a frame paints a handful of paths and not hundreds.
+            let phase = paint_clock.get();
+            let mut shades: Vec<Option<PathBuilder>> = (0..=GOLD_STEPS).map(|_| None).collect();
+            let mut previous = None;
+            for piece in 0..PIECES {
+                let light = gold_light((piece as f32 + 0.5) / PIECES as f32, phase);
+                let step = (light * GOLD_STEPS as f32).round() as usize;
+                let path = shades[step.min(GOLD_STEPS)].get_or_insert_with(|| line(WIDTH));
+                if previous != Some(step) {
+                    path.move_to(at(piece));
+                }
+                path.line_to(at(piece + 1));
+                previous = Some(step);
+            }
+            for (step, path) in shades.into_iter().enumerate() {
+                if let Some(Ok(path)) = path.map(PathBuilder::build) {
+                    window.paint_path(path, rgb(gold_step(step)));
                 }
             }
         },
@@ -460,40 +441,35 @@ fn best_gold_ring(anim_id: SharedString) -> impl IntoElement {
     .left(px(0.0))
     .w_full()
     .h_full();
-    let anim_clock = clock;
     ring.with_animation(
         anim_id,
-        Animation::new(Duration::from_millis(3800))
+        Animation::new(Duration::from_millis(9000))
             .repeat()
             .with_max_fps(60.0),
         move |el, t| {
-            anim_clock.set(t);
+            clock.set(t);
             el
         },
     )
 }
 
-pub(super) fn local_badge(p: &Palette) -> Div {
+pub(super) fn local_badge(row: &PortRow, p: &Palette) -> Div {
     div()
         .flex_none()
-        .px(px(5.0))
+        .px(px(4.0))
         .py(px(1.0))
-        .rounded(px(4.0))
+        .rounded(px(6.0))
         .bg(widgets::with_alpha(p.warn, 0x26))
         .border_1()
         .border_color(widgets::with_alpha(p.warn, 0x66))
-        .text_size(px(9.5))
+        .text_size(px(11.0))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(p.warn))
-        .child("LOCAL")
-}
-
-fn mono(text: impl Into<SharedString>, size: f32, color: u32) -> Div {
-    div()
-        .font_family(super::super::fonts::mono())
-        .text_size(px(size))
-        .text_color(rgb(color))
-        .child(text.into())
+        .child(if vl_services::ports::unmaintained(row) {
+            "NOT MAINTAINED"
+        } else {
+            "NOT ON PORTWATCH"
+        })
 }
 
 fn progress_ease(t: f32) -> f32 {
@@ -529,78 +505,107 @@ fn sheen_strip() -> Div {
         )))
 }
 
-/// A soft accent highlight that sweeps across the selected port row once.
-fn shimmer_sweep(p: &Palette) -> Div {
-    let clear = rgba(p.accent << 8);
-    let tint = rgba((p.accent << 8) | 0x26);
-    div()
-        .flex()
-        .w_full()
-        .h_full()
-        .child(div().w(px(72.0)).h_full().bg(linear_gradient(
-            90.0,
-            linear_color_stop(clear, 0.0),
-            linear_color_stop(tint, 1.0),
-        )))
-        .child(div().flex_1().h_full().bg(linear_gradient(
-            90.0,
-            linear_color_stop(tint, 0.0),
-            linear_color_stop(clear, 1.0),
-        )))
-}
-
-fn mini_ghost(label: &'static str, p: &Palette) -> Div {
+fn mini_ghost(label: impl Into<SharedString>, p: &Palette) -> Div {
     div()
         .px(px(4.0))
         .py(px(1.0))
-        .rounded(px(4.0))
+        .rounded(px(6.0))
         .text_size(px(11.0))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(p.muted))
         .cursor_pointer()
         .rounded(px(6.0))
         .px(px(8.0))
-        .py(px(3.0))
-        .hover(|style| style.bg(rgb(p.panel2)).opacity(0.9))
-        .child(label)
+        .py(px(4.0))
+        .hover(|style| style.bg(rgb(p.panel2)).text_color(rgb(p.text)))
+        .child(label.into())
 }
 
-fn segment(label: &'static str, active: bool, p: &Palette) -> Div {
-    let mut item = div()
-        .px(px(7.0))
-        .py(px(2.0))
-        .rounded(px(3.0))
-        .text_size(px(11.5))
-        .font_weight(if active {
-            FontWeight::SEMIBOLD
-        } else {
-            FontWeight::NORMAL
+/// Which graphics cards and systems a port runs on, in one sentence.
+fn runs_on(row: &PortRow) -> String {
+    let cards = if row.gpu_labels.is_empty() {
+        "any graphics card".to_owned()
+    } else {
+        row.gpu_labels.join(", ")
+    };
+    let system = if row.is_native_linux() {
+        "Linux only"
+    } else if row.linux_good {
+        "Windows and Linux"
+    } else {
+        "Windows"
+    };
+    format!("Runs on {cards} · {system}")
+}
+
+/// The cards and systems a port runs on, as short labels with their colours.
+fn row_labels(row: &PortRow, p: &Palette) -> Vec<(String, u32)> {
+    let theme = extra(p.id);
+    let ink = widgets::chart_ink(p);
+    let mut labels: Vec<(String, u32)> = row
+        .gpu_labels
+        .iter()
+        .map(|label| label.trim().to_ascii_uppercase())
+        // The system has a label of its own below.
+        .filter(|label| !label.is_empty() && !label.contains("LINUX"))
+        .map(|label| {
+            let color = match label.as_str() {
+                "NVIDIA" => theme.nvidia,
+                "AMD" => theme.amd,
+                "INTEL" => theme.intel,
+                _ => p.muted,
+            };
+            (label, color)
         })
-        .text_color(rgb(if active { p.text } else { p.tab }))
-        .child(label);
-    if active {
-        item = item.bg(rgb(p.panel2)).border_1().border_color(rgb(p.line));
+        .collect();
+    if labels.is_empty() {
+        labels.push(("Any card".to_owned(), p.muted));
     }
-    item
+    if row.is_native_linux() {
+        labels.push(("Linux only".to_owned(), ink));
+    } else if row.linux_good {
+        labels.push(("Linux".to_owned(), ink));
+    }
+    labels
 }
 
-fn gpu_color(label: &str, theme: &ThemeExtra, p: &Palette) -> u32 {
-    match label.to_ascii_uppercase().as_str() {
-        "NVIDIA" => theme.nvidia,
-        "AMD" => theme.amd,
-        "INTEL" => 0x7CC4FF,
-        "NATIVE LINUX" => p.accent,
-        _ => p.muted,
+pub(super) fn linux_badge(row: &PortRow, p: &Palette) -> Option<Div> {
+    if row.is_native_linux() {
+        Some(row_chip("LINUX ONLY", widgets::chart_ink(p), p))
+    } else if row.linux_good {
+        Some(row_chip("LINUX", widgets::chart_ink(p), p))
+    } else {
+        None
     }
 }
 
-struct VerifiedTip {
+/// A small themed tooltip.
+pub(in crate::ui) fn tip(
+    text: impl Into<SharedString>,
+    p: &Palette,
+) -> impl Fn(&mut gpui::Window, &mut gpui::App) -> gpui::AnyView + 'static {
+    let text = text.into();
+    let (bg, border, fg) = (p.panel2, p.line, p.text);
+    move |_, cx| {
+        let text = text.clone();
+        cx.new(|_| TipView {
+            text,
+            bg,
+            border,
+            fg,
+        })
+        .into()
+    }
+}
+
+struct TipView {
+    text: SharedString,
     bg: u32,
     border: u32,
     fg: u32,
 }
 
-impl gpui::Render for VerifiedTip {
+impl gpui::Render for TipView {
     fn render(&mut self, _window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .px(px(8.0))
@@ -611,7 +616,8 @@ impl gpui::Render for VerifiedTip {
             .border_color(rgb(self.border))
             .text_size(px(11.0))
             .text_color(rgb(self.fg))
-            .child("Verified by PortWatch")
+            .max_w(px(360.0))
+            .child(self.text.clone())
     }
 }
 
@@ -632,7 +638,15 @@ pub(super) fn portwatch_badge(id: SharedString, p: &Palette) -> Stateful<Div> {
                 .size(px(13.0))
                 .text_color(rgb(0xF472B6)),
         )
-        .tooltip(move |_, cx| cx.new(|_| VerifiedTip { bg, border, fg }).into())
+        .tooltip(move |_, cx| {
+            cx.new(|_| TipView {
+                text: "Verified by PortWatch".into(),
+                bg,
+                border,
+                fg,
+            })
+            .into()
+        })
 }
 
 fn row_chip(label: &str, color: u32, p: &Palette) -> Div {
@@ -647,236 +661,424 @@ fn row_chip(label: &str, color: u32, p: &Palette) -> Div {
         .child(SharedString::from(label.to_ascii_uppercase()))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn port_row(
+/// A port's main button in whatever state it is in.
+pub(super) fn primary_for(
+    app: &LauncherApp,
+    id: &'static str,
     row: &PortRow,
-    index: usize,
-    anim_seq: u64,
+    label: Option<String>,
+    (font_size, pad_x, pad_y, min_width): (f32, f32, f32, f32),
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> AnyElement {
+    let state = app.port_primary_state(row);
+    let icon = match state.does {
+        PrimaryDoes::Stop | PrimaryDoes::Cancel => "icons/stop.svg",
+        PrimaryDoes::Launch => "icons/play.svg",
+        PrimaryDoes::OpenRepo => "icons/github.svg",
+        PrimaryDoes::Install | PrimaryDoes::Update => "icons/download.svg",
+    };
+    let label = label.unwrap_or_else(|| state.label.clone());
+    if state.enabled {
+        return app.primary_button_ext(
+            id,
+            label,
+            Some(icon),
+            p,
+            font_size,
+            pad_x,
+            pad_y,
+            Some(min_width),
+            PrimaryAction::PortPrimary(row.id.clone()),
+            cx,
+        );
+    }
+    let button = div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .min_w(px(min_width))
+        .px(px(pad_x))
+        .py(px(pad_y))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(10.0))
+        .border_2()
+        .border_color(rgb(p.line))
+        .bg(rgb(p.panel))
+        .opacity(0.55)
+        .text_size(px(super::super::widgets::type_size(font_size)))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(p.text))
+        .child(label);
+    if state.tip.is_empty() {
+        button.into_any_element()
+    } else {
+        button.tooltip(tip(state.tip, p)).into_any_element()
+    }
+}
+
+/// The width of the number columns: frame rate, progress and fit.
+const FPS_WIDTH: f32 = 34.0;
+const DONE_WIDTH: f32 = 40.0;
+const FIT_WIDTH: f32 = 34.0;
+
+/// A number under its column heading; a gap is a dash.
+fn row_number(
+    id: String,
+    value: Option<String>,
+    width: f32,
+    about: String,
+    p: &Palette,
+) -> Stateful<Div> {
+    let known = value.is_some();
+    div()
+        .id(SharedString::from(id))
+        .flex_none()
+        .w(px(width))
+        .flex()
+        .justify_end()
+        .text_size(px(13.0))
+        .text_color(rgb(if known { p.tab } else { p.muted }))
+        .child(value.unwrap_or_else(|| "\u{2013}".to_owned()))
+        .tooltip(tip(about, p))
+}
+
+/// What a row knows about itself besides the port.
+struct RowState {
     selected: bool,
     best: bool,
     local: bool,
-    progress: Option<PortProgress>,
     queued: bool,
+    needs_update: bool,
+    /// The graphics card or system of this PC cannot run it.
+    blocked: bool,
+    progress: Option<PortProgress>,
+    /// Leaves the frame rate out on a small screen.
+    narrow: bool,
+    /// Counts up whenever the page opens, so the bars fill again.
+    page_seq: u64,
+}
+
+/// What is going on with a port right now, in a word or two. Nothing to say is the usual case.
+fn row_news(row: &PortRow, state: &RowState, p: &Palette) -> Option<(String, u32)> {
+    if state.queued {
+        Some(("In queue".to_owned(), p.warn))
+    } else if let Some(progress) = state.progress {
+        Some((
+            match progress {
+                PortProgress::Determinate(value) => format!("{}%", value.round() as i64),
+                PortProgress::Indeterminate => "Working\u{2026}".to_owned(),
+            },
+            p.text,
+        ))
+    } else if row.phase == "Running" || vl_services::install::is_running(&row.id) {
+        Some(("Running".to_owned(), p.success))
+    } else if state.needs_update {
+        Some(("Update ready".to_owned(), p.warn))
+    } else if state.blocked {
+        Some(("Won't run here".to_owned(), p.danger))
+    } else {
+        None
+    }
+}
+
+fn port_row(
+    row: &PortRow,
+    index: usize,
+    state: &RowState,
     p: &Palette,
     cx: &mut Context<LauncherApp>,
 ) -> Stateful<Div> {
     let theme = extra(p.id);
     let click_id = row.id.clone();
-    let mut outer = div()
+    let selected = state.selected;
+    let mark = |key: &str| SharedString::from(format!("port-{key}-{}", row.id));
+
+    let mut name_line = div().flex().items_center().gap(px(4.0)).child(
+        div()
+            .min_w(px(0.0))
+            .truncate()
+            .text_size(px(13.0))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(if state.blocked { p.muted } else { p.text }))
+            .child(row.name.clone()),
+    );
+    if !state.local {
+        name_line = name_line.child(portwatch_badge(mark("portwatch"), p));
+    }
+    if row.trend != 0 {
+        let up = row.trend > 0;
+        name_line = name_line.child(
+            div()
+                .id(mark("trend"))
+                .flex_none()
+                .text_size(px(11.0))
+                .text_color(rgb(if up { p.success } else { p.danger }))
+                .child(if up { "▲" } else { "▼" })
+                .tooltip(tip(
+                    if up {
+                        "PortWatch progress is up since yesterday"
+                    } else {
+                        "PortWatch progress is down since yesterday"
+                    },
+                    p,
+                )),
+        );
+    }
+    for (show, key, icon, color, about) in [
+        (
+            state.best,
+            "best",
+            "icons/star.svg",
+            GOLD_MID,
+            "Furthest along of all ports that run on this PC",
+        ),
+        (
+            row.recipe.is_none(),
+            "support",
+            "icons/alert.svg",
+            p.warn,
+            "Not fully supported yet, so expect issues",
+        ),
+    ] {
+        if show {
+            name_line = name_line.child(
+                div()
+                    .id(mark(key))
+                    .flex_none()
+                    .child(svg().path(icon).size(px(12.0)).text_color(rgb(color)))
+                    .tooltip(tip(about, p)),
+            );
+        }
+    }
+
+    // News first, then what it runs on: plain words in their own colour, no boxes around them.
+    let mut second = div()
+        .id(mark("labels"))
+        .mt(px(2.0))
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_size(px(11.0))
+        .tooltip(tip(runs_on(row), p));
+    if let Some((news, color)) = row_news(row, state, p) {
+        second = second.child(
+            div()
+                .flex_none()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(color))
+                .child(news),
+        );
+    }
+    for (label, color) in row_labels(row, p) {
+        second = second.child(div().flex_none().text_color(rgb(color)).child(label));
+    }
+    if state.local {
+        second = second.child(
+            div()
+                .flex_none()
+                .text_color(rgb(p.warn))
+                .child("Not on PortWatch"),
+        );
+    }
+
+    let mut names = div()
+        .flex_1()
+        .min_w(px(0.0))
+        .flex()
+        .flex_col()
+        .child(name_line)
+        .child(second);
+    if let Some(progress) = state.progress {
+        let value = match progress {
+            PortProgress::Determinate(value) => Some(value),
+            PortProgress::Indeterminate => None,
+        };
+        names = names.child(install_bar(value, mark("bar"), p, theme));
+    }
+
+    let fit = row
+        .has_build()
+        .then(|| row.score.unwrap_or(0).clamp(0, 100));
+    let fit_color = match fit {
+        Some(70..) => p.success,
+        Some(40..) => p.warn,
+        _ => p.danger,
+    };
+    let full = FIT_WIDTH * fit.unwrap_or(0) as f32 / 100.0;
+    let fit_cell = div()
+        .id(mark("fit"))
+        .flex_none()
+        .w(px(FIT_WIDTH))
+        .flex()
+        .flex_col()
+        .items_end()
+        .text_size(px(15.0))
+        .line_height(px(18.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(if fit.is_some() && !state.blocked {
+            p.text
+        } else {
+            p.muted
+        }))
+        .child(fit.map_or("\u{2013}".to_owned(), |fit| fit.to_string()))
+        .child(
+            div()
+                .mt(px(3.0))
+                .w_full()
+                .h(px(3.0))
+                .rounded(px(1.5))
+                .bg(rgb(p.line))
+                .child(
+                    div()
+                        .h_full()
+                        .rounded(px(1.5))
+                        .bg(rgb(fit_color))
+                        .with_animation(
+                            SharedString::from(format!(
+                                "port-fit-in-{}-{}",
+                                row.id, state.page_seq
+                            )),
+                            widgets::stagger_animation(index + 4),
+                            move |el, t| el.w(px(full * t)),
+                        ),
+                ),
+        )
+        .tooltip(tip(
+            match fit {
+                Some(fit) => format!("Fit for your PC: {fit} of 100"),
+                None => "No playable build yet, so no fit score".to_owned(),
+            },
+            p,
+        ));
+
+    let done = row.percent.round().clamp(0.0, 100.0) as i64;
+    let fps = row.fps.round() as i64;
+    let mut line = div()
         .id(SharedString::from(format!("port-row-{}", row.id)))
         .role(Role::Button)
         .aria_label(row.name.clone())
         .cursor_pointer()
         .relative()
+        .flex_none()
         .w_full()
-        .rounded(px(6.0))
-        .active(|style| style.opacity(0.85))
-        .hover(|style| style.bg(rgb(p.panel)));
-
-    let name_color = if row.installed { p.text } else { p.muted };
-    let mut name_line = div().flex().items_center().child(
-        div()
-            .max_w(px(196.0))
-            .truncate()
-            .text_size(px(12.5))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(name_color))
-            .child(row.name.clone()),
-    );
-    if row.trend > 0 {
-        name_line = name_line.child(
-            div()
-                .ml(px(5.0))
-                .text_size(px(11.0))
-                .text_color(rgb(p.success))
-                .child("▲"),
-        );
-    } else if row.trend < 0 {
-        name_line = name_line.child(
-            div()
-                .ml(px(5.0))
-                .text_size(px(11.0))
-                .text_color(rgb(p.danger))
-                .child("▼"),
-        );
-    }
-    name_line = name_line
-        .child(
-            div()
-                .ml(px(8.0))
-                .mr(px(4.0))
-                .font_family(super::super::fonts::mono())
-                .text_size(px(11.0))
-                .text_color(rgb(p.muted))
-                .child("FIT"),
-        )
-        .child(
-            div()
-                .font_family(super::super::fonts::mono())
-                .text_size(px(11.0))
-                .text_color(rgb(p.text))
-                .child(if row.has_build() {
-                    row.score.unwrap_or(0).to_string()
-                } else {
-                    "-".to_owned()
-                }),
-        );
-
-    let mut chips = div().mt(px(5.0)).flex().items_center();
-    let mut first_chip = true;
-    let mut labels = row.gpu_labels.clone();
-    if row.is_native_linux() && !labels.iter().any(|label| label == "NATIVE LINUX") {
-        labels.push("NATIVE LINUX".to_owned());
-    }
-    for label in &labels {
-        let mut chip = row_chip(label, gpu_color(label, theme, p), p)
-            .px(px(4.0))
-            .py(px(0.0));
-        if !first_chip {
-            chip = chip.ml(px(4.0));
-        }
-        first_chip = false;
-        chips = chips.child(chip);
-    }
-    if local {
-        chips = chips.child(local_badge(p).ml(px(5.0)));
-    }
-    chips = chips.child(
-        div()
-            .ml(px(5.0))
-            .font_family(super::super::fonts::mono())
-            .text_size(px(11.0))
-            .text_color(rgb(p.muted))
-            .child(vl_services::score::percent_text(row.percent)),
-    );
-    if let Some(PortProgress::Determinate(progress)) = progress {
-        chips = chips.child(
-            div()
-                .ml(px(6.0))
-                .font_family(super::super::fonts::mono())
-                .text_size(px(10.5))
-                .text_color(rgb(p.accent))
-                .child(format!("{}%", progress.round() as i64)),
-        );
-    }
-    if queued {
-        chips = chips.child(div().ml(px(5.0)).child(widgets::status_chip(
-            "Waiting in Queue",
-            widgets::Tone::Warning,
-            p,
-        )));
-    }
-
-    let rank = div()
-        .w(px(26.0))
-        .pt(px(7.0))
-        .self_start()
-        .font_family(super::super::fonts::mono())
-        .text_size(px(11.0))
-        .text_color(rgb(p.muted))
-        .child(format!("{:02}", index + 1));
-
-    let mut inner = div()
-        .relative()
-        .w_full()
-        .min_h(px(54.0))
-        .pl(px(16.0))
-        .pr(px(10.0))
+        .min_h(px(50.0))
+        .py(px(6.0))
+        .px(px(12.0))
         .flex()
         .items_center()
-        .rounded(px(5.0))
-        .overflow_hidden()
-        .border_1()
-        .border_color(if selected {
-            rgb(p.line)
-        } else {
-            rgba(0x00000000)
+        .gap(px(8.0))
+        .rounded(px(ROW_RADIUS))
+        .when(selected, |line| line.bg(rgb(p.panel2)))
+        .when(!selected, |line| {
+            line.hover(|style| style.bg(widgets::with_alpha(p.panel2, 0x99)))
         })
-        .bg(if selected {
-            rgb(p.panel2)
-        } else {
-            rgba(0x00000000)
-        });
+        .active(|style| style.opacity(0.85))
+        .child(names);
+    if !state.narrow {
+        line = line.child(row_number(
+            format!("port-fps-{}", row.id),
+            (fps > 0).then(|| fps.to_string()),
+            FPS_WIDTH,
+            if fps > 0 {
+                format!("About {fps} frames per second in community tests")
+            } else {
+                "Nobody has measured its frame rate yet".to_owned()
+            },
+            p,
+        ));
+    }
+    line = line
+        .child(row_number(
+            format!("port-done-{}", row.id),
+            (done > 0).then(|| format!("{done}%")),
+            DONE_WIDTH,
+            if done > 0 {
+                format!("PortWatch puts this port at {done}% of a finished game")
+            } else {
+                "PortWatch has not tested it yet".to_owned()
+            },
+            p,
+        ))
+        .child(fit_cell);
     if selected {
-        inner = inner.child(
+        line = line.child(
             div()
                 .absolute()
-                .top(px(0.0))
                 .left(px(0.0))
-                .w_full()
-                .h_full()
-                .overflow_hidden()
-                .child(
-                    div()
-                        .absolute()
-                        .top(px(0.0))
-                        .bottom(px(0.0))
-                        .left(px(-150.0))
-                        .w(px(150.0))
-                        .child(shimmer_sweep(p))
-                        .with_animation(
-                            SharedString::from(format!("port-shimmer-{}-{}", row.id, anim_seq)),
-                            Animation::new(Duration::from_millis(720))
-                                .with_easing(|t| 1.0 - (1.0 - t).powi(3))
-                                .with_max_fps(60.0),
-                            |el, t| el.left(px(-150.0 + 480.0 * t)),
-                        ),
+                .w(px(3.0))
+                .rounded(px(1.5))
+                .bg(rgb(p.accent))
+                .with_animation(
+                    mark("chosen"),
+                    Animation::new(Duration::from_millis(200))
+                        .with_easing(|t| 1.0 - (1.0 - t).powi(3))
+                        .with_max_fps(60.0),
+                    // Grows out of the middle of the row.
+                    |el, t| el.top(px(25.0 - 15.0 * t)).bottom(px(25.0 - 15.0 * t)),
                 ),
         );
     }
-    let mut info_col = div()
-        .flex_1()
-        .min_w(px(0.0))
-        .flex()
-        .flex_col()
-        .py(px(4.0))
-        .child(name_line)
-        .child(chips);
-    if let Some(progress) = progress {
-        let value = match progress {
-            PortProgress::Determinate(value) => Some(value),
-            PortProgress::Indeterminate => None,
-        };
-        info_col = info_col.child(install_bar(
-            value,
-            SharedString::from(format!("port-row-bar-{}", row.id)),
-            p,
-            theme,
-        ));
+    if state.best {
+        line = line.my(px(4.0)).child(best_gold_ring(mark("best-ring")));
     }
-    inner = inner.child(rank).child(info_col);
-    if !local {
-        inner = inner.child(div().flex_none().pr(px(4.0)).child(portwatch_badge(
-            SharedString::from(format!("portwatch-row-{}", row.id)),
-            p,
-        )));
-    }
-    if selected {
-        inner = inner.child(
-            div()
-                .absolute()
-                .left(px(0.0))
-                .top(px(7.0))
-                .bottom(px(7.0))
-                .w(px(3.0))
-                .rounded(px(1.5))
-                .overflow_hidden()
-                .child(widgets::gradient_strip_rounded(
-                    theme.rail, 180.0, 1.5, true, p,
-                )),
-        );
-    }
-    outer = outer.child(inner);
-    if best {
-        outer = outer.child(best_gold_ring(SharedString::from(format!(
-            "port-best-ring-{}",
-            row.id
-        ))));
-    }
-    outer.on_click(cx.listener(move |this, _, _, cx| {
+    line.on_click(cx.listener(move |this, _, _, cx| {
         this.shell.select_port(&click_id);
+        this.remember_selected_port(&click_id, cx);
         cx.notify();
     }))
+    .pad_focus_ring(ROW_RADIUS)
+}
+
+/// The heading over a number column. A click sorts by it, a second one turns the order round.
+fn sort_heading(
+    app: &LauncherApp,
+    sort: PortsSort,
+    label: &'static str,
+    width: f32,
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> Stateful<Div> {
+    let active = app.ports_sort == sort;
+    div()
+        .id(SharedString::from(format!("ports-sort-{label}")))
+        .role(Role::Button)
+        .aria_label(format!("Sort by {label}"))
+        .cursor_pointer()
+        .relative()
+        .flex_none()
+        .w(px(width))
+        .py(px(4.0))
+        .flex()
+        .justify_end()
+        .text_color(rgb(if active { p.text } else { p.muted }))
+        .when(active, |head| {
+            head.font_weight(FontWeight::SEMIBOLD).child(
+                svg()
+                    .flex_none()
+                    .path("icons/chevron-down.svg")
+                    .size(px(10.0))
+                    .mt(px(3.0))
+                    .mr(px(1.0))
+                    .text_color(rgb(p.text))
+                    .when(app.ports_sort_up, |arrow| {
+                        arrow.with_transformation(gpui::Transformation::rotate(gpui::percentage(
+                            0.5,
+                        )))
+                    }),
+            )
+        })
+        .hover(|style| style.text_color(rgb(p.text)))
+        .child(label)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.sort_ports_by(sort);
+            cx.notify();
+        }))
+        .pad_focus_ring(4.0)
 }
 
 fn field_label(text: &'static str, p: &Palette) -> Div {
@@ -891,7 +1093,7 @@ fn field_label(text: &'static str, p: &Palette) -> Div {
 fn side_divider(p: &Palette) -> Div {
     div()
         .mt(px(12.0))
-        .mb(px(10.0))
+        .mb(px(8.0))
         .w_full()
         .h(px(1.0))
         .bg(rgb(p.line))
@@ -905,35 +1107,116 @@ fn metric_cell(
     first: bool,
     p: &Palette,
 ) -> Div {
-    let mut cell = div().flex_1().min_w(px(0.0)).flex().flex_col();
+    let mut cell = div()
+        .flex_1()
+        .min_w(px(108.0))
+        .mb(px(4.0))
+        .flex()
+        .flex_col();
     if first {
-        cell = cell.pr(px(18.0));
+        cell = cell.pr(px(12.0));
     } else {
-        cell = cell.border_l_1().border_color(rgb(p.line)).px(px(18.0));
+        cell = cell.border_l_1().border_color(rgb(p.line)).px(px(12.0));
     }
     cell.child(field_label(label, p))
         .child(
             div()
                 .font_family(super::super::fonts::mono())
-                .text_size(px(24.0))
+                .text_size(px(22.0))
+                .line_height(px(40.0))
+                .whitespace_nowrap()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(if strong { p.text } else { p.muted }))
                 .child(value.into()),
         )
         .child(
             div()
-                .mt(px(2.0))
+                .mt(px(4.0))
                 .text_size(px(11.0))
                 .text_color(rgb(p.muted))
                 .child(sub.into()),
         )
 }
 
+/// A quiet bordered line for facts that need no answer.
+fn plain_notice(text: &'static str, p: &Palette) -> Div {
+    div()
+        .mb(px(12.0))
+        .max_w(px(1200.0))
+        .px(px(12.0))
+        .py(px(8.0))
+        .rounded(px(6.0))
+        .border_1()
+        .border_color(rgb(p.line))
+        .text_size(px(13.0))
+        .text_color(rgb(p.text))
+        .child(text)
+}
+
+/// The box a warning about a port sits in, with its icon.
+fn warning_box(p: &Palette) -> Div {
+    div()
+        .mb(px(12.0))
+        .max_w(px(1200.0))
+        .rounded(px(10.0))
+        .border_1()
+        .border_color(widgets::with_alpha(p.warn, 0x66))
+        .bg(widgets::with_alpha(p.warn, 0x16))
+        .px(px(16.0))
+        .py(px(12.0))
+        .flex()
+        .items_start()
+        .child(
+            div()
+                .flex_none()
+                .size(px(24.0))
+                .mr(px(12.0))
+                .rounded(px(6.0))
+                .bg(widgets::with_alpha(p.warn, 0x30))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    svg()
+                        .path("icons/alert.svg")
+                        .size(px(14.0))
+                        .text_color(rgb(p.warn)),
+                ),
+        )
+}
+
+/// For a port PortWatch lists that has no recipe here yet.
+fn support_warning(local: bool, p: &Palette) -> Div {
+    warning_box(p).child(
+        div()
+            .flex_1()
+            .min_w(px(0.0))
+            .child(
+                div()
+                    .text_size(px(13.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(p.text))
+                    .child("Not fully supported yet"),
+            )
+            .child(
+                div()
+                    .mt(px(4.0))
+                    .text_size(px(13.0))
+                    .text_color(rgb(p.muted))
+                    .child(if local {
+                        "This port has not yet been fully supported by this launcher, so expect issues."
+                    } else {
+                        "This port has not yet been fully supported by this launcher, so expect issues. A launcher update will add it."
+                    }),
+            ),
+    )
+}
+
 fn version_line(label: &'static str, value: impl Into<SharedString>, p: &Palette) -> Div {
     div()
         .flex()
         .items_center()
-        .mb(px(3.0))
+        .mb(px(4.0))
         .child(
             div()
                 .mr(px(8.0))
@@ -943,6 +1226,9 @@ fn version_line(label: &'static str, value: impl Into<SharedString>, p: &Palette
         )
         .child(
             div()
+                .flex_1()
+                .min_w(px(0.0))
+                .truncate()
                 .font_family(super::super::fonts::mono())
                 .text_size(px(11.0))
                 .text_color(rgb(p.text))
@@ -985,35 +1271,233 @@ fn state_line(row: &PortRow) -> String {
     line
 }
 
-fn playtime_text(seconds: f64) -> String {
-    let seconds = seconds.max(0.0) as u64;
-    if seconds < 60 {
-        "—".to_owned()
-    } else if seconds < 3600 {
-        format!("{} min", seconds / 60)
-    } else {
-        let hours = seconds as f64 / 3600.0;
-        if hours < 10.0 {
-            format!("{hours:.1} h")
-        } else {
-            format!("{hours:.0} h")
-        }
+/// C# `UpdateText()`: the UPDATES line in the detail side card.
+fn updates_text(
+    pinned: &str,
+    checking: bool,
+    needs_update: bool,
+    installed: bool,
+    info: Option<&vl_services::updater::PortUpdateInfo>,
+) -> String {
+    if !pinned.is_empty() {
+        return format!("Pinned to {pinned} · Latest follows releases");
+    }
+    if checking {
+        return "Checking this port's repository…".to_owned();
+    }
+    if needs_update {
+        return "A newer build is available above.".to_owned();
+    }
+    if !installed && info.is_some() {
+        return "Installing takes the latest version.".to_owned();
+    }
+    match info {
+        Some(info) if info.version_detail.trim().is_empty() => "Up to date".to_owned(),
+        Some(info) => info.version_detail.trim().to_owned(),
+        None => "Not checked yet.".to_owned(),
     }
 }
 
-fn counts(n: usize, word: &str) -> String {
-    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+/// This port next to another one, with the better number of each pair picked out.
+fn compare_card(
+    app: &LauncherApp,
+    row: &PortRow,
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> Div {
+    let others: Vec<&PortRow> = app
+        .ports
+        .rows
+        .iter()
+        .filter(|other| !other.id.eq_ignore_ascii_case(&row.id))
+        .collect();
+    let other = app
+        .compare_with
+        .as_deref()
+        .and_then(|id| {
+            others
+                .iter()
+                .find(|other| other.id.eq_ignore_ascii_case(id))
+        })
+        .copied();
+    let ids: Vec<String> = others.iter().map(|other| other.id.clone()).collect();
+    let options = std::iter::once(("Nothing".to_owned(), other.is_none()))
+        .chain(others.iter().map(|candidate| {
+            (
+                candidate.name.clone(),
+                other.is_some_and(|other| other.id == candidate.id),
+            )
+        }))
+        .collect();
+    let mut card = widgets::panel_card(p, 16.0)
+        .mb(px(16.0))
+        .max_w(px(1200.0))
+        .p(px(16.0))
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(widgets::eyebrow("COMPARE WITH", p))
+                .child(super::super::dropdown::choice(
+                    app,
+                    "port-compare",
+                    220.0,
+                    other.map_or("Pick a port".to_owned(), |other| other.name.clone()),
+                    "Compare with another port",
+                    options,
+                    p,
+                    cx,
+                    move |this, index, cx| {
+                        this.compare_with = index
+                            .checked_sub(1)
+                            .and_then(|index| ids.get(index).cloned());
+                        cx.notify();
+                    },
+                )),
+        );
+    let Some(other) = other else {
+        return card;
+    };
+    let line = |label: &'static str, left: String, right: String, winner: Winner| {
+        let cell = |text: String, best: bool| {
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .text_size(px(13.0))
+                .font_weight(if best {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(rgb(if best { p.text } else { p.muted }))
+                .child(div().min_w(px(0.0)).truncate().child(text))
+                .when(best, |this| {
+                    this.child(
+                        svg()
+                            .flex_none()
+                            .path("icons/check.svg")
+                            .size(px(12.0))
+                            .text_color(rgb(p.success)),
+                    )
+                })
+        };
+        div()
+            .py(px(8.0))
+            .border_t_1()
+            .border_color(rgb(p.line))
+            .flex()
+            .items_center()
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(110.0))
+                    .text_size(px(11.0))
+                    .text_color(rgb(p.muted))
+                    .child(label),
+            )
+            .child(cell(left, winner == Winner::Left))
+            .child(cell(right, winner == Winner::Right))
+    };
+    let number = |value: f64, unit: &str| {
+        if value > 0.0 {
+            format!("{value:.0}{unit}")
+        } else {
+            "\u{2014}".to_owned()
+        }
+    };
+    let memory = |value: f64| {
+        if value > 0.0 {
+            format!("{} GB", vl_services::score::gb_text(value))
+        } else {
+            "\u{2014}".to_owned()
+        }
+    };
+    let cards = |row: &PortRow| {
+        if row.gpu_labels.is_empty() {
+            "Any card".to_owned()
+        } else {
+            row.gpu_labels.join(", ")
+        }
+    };
+    let fit = |row: &PortRow| f64::from(row.score.filter(|_| row.has_build()).unwrap_or(0));
+    card = card
+        .child(
+            line("", row.name.clone(), other.name.clone(), Winner::Nobody)
+                .border_t_0()
+                .mt(px(8.0)),
+        )
+        .child(line(
+            "Fit for this PC",
+            number(fit(row), ""),
+            number(fit(other), ""),
+            higher(fit(row), fit(other)),
+        ))
+        .child(line(
+            "Speed",
+            number(row.fps, " fps"),
+            number(other.fps, " fps"),
+            higher(row.fps, other.fps),
+        ))
+        .child(line(
+            "Finished",
+            number(row.percent, "%"),
+            number(other.percent, "%"),
+            higher(row.percent, other.percent),
+        ))
+        .child(line(
+            "Video memory",
+            memory(row.vram_gb),
+            memory(other.vram_gb),
+            higher(other.vram_gb, row.vram_gb),
+        ))
+        .child(line(
+            "Memory",
+            memory(row.ram_gb),
+            memory(other.ram_gb),
+            higher(other.ram_gb, row.ram_gb),
+        ))
+        .child(line(
+            "Graphics cards",
+            cards(row),
+            cards(other),
+            Winner::Nobody,
+        ));
+    card
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Winner {
+    Left,
+    Right,
+    Nobody,
+}
+
+/// Which side has the higher number; give the sides the other way round where less is better. A side that was never measured makes it no contest.
+fn higher(left: f64, right: f64) -> Winner {
+    if left <= 0.0 || right <= 0.0 || (left - right).abs() < 0.05 {
+        Winner::Nobody
+    } else if left > right {
+        Winner::Left
+    } else {
+        Winner::Right
+    }
 }
 
 fn render_detail(
     app: &LauncherApp,
     row: &PortRow,
-    index: usize,
     anim_seq: u64,
     p: &Palette,
     cx: &mut Context<LauncherApp>,
-) -> AnyElement {
+) -> (Div, Div) {
     let theme = extra(p.id);
+    let reduce_motion = cx.reduce_motion();
     let local = app
         .ports
         .installed_only
@@ -1023,7 +1507,7 @@ fn render_detail(
 
     // ---- header (BuildHeader) ----
     let mut meta_bits = vec![if row.gpu_labels.is_empty() {
-        "any GPU".to_owned()
+        "Any card".to_owned()
     } else {
         row.gpu_labels.join("/")
     }];
@@ -1033,104 +1517,71 @@ fn render_detail(
     if !row.repo.trim().is_empty() {
         meta_bits.push(row.repo.trim().to_owned());
     }
-    content = content.child(
+    let mut head = div().relative().flex().flex_col().child(
         div()
-            .mb(px(10.0))
+            .mb(px(12.0))
+            .pr(px(110.0))
             .flex()
             .flex_col()
             .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .justify_between()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(10.0))
-                            .child(
-                                div()
-                                    .text_size(px(24.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(p.text))
-                                    .child(row.name.clone()),
-                            )
-                            .child(widgets::status_chip(
-                                phase_chip(row).0,
-                                phase_chip(row).1,
+                div().flex().items_end().justify_between().child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .min_w(px(0.0))
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .text_size(px(24.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(p.text))
+                                .child(row.name.clone()),
+                        )
+                        .child(widgets::status_chip(
+                            phase_chip(row).0,
+                            phase_chip(row).1,
+                            p,
+                        ))
+                        .when(queue_pos.is_some(), |this| {
+                            this.child(widgets::status_chip("In queue", widgets::Tone::Warning, p))
+                        })
+                        .when(local, |this| this.child(local_badge(row, p)))
+                        .when(!local, |this| {
+                            this.child(div().ml(px(4.0)).child(portwatch_badge(
+                                SharedString::from(format!("portwatch-detail-{}", row.id)),
                                 p,
-                            ))
-                            .when(queue_pos.is_some(), |this| {
-                                this.child(widgets::status_chip(
-                                    "Waiting in Queue",
-                                    widgets::Tone::Warning,
-                                    p,
-                                ))
-                            })
-                            .when(local, |this| this.child(local_badge(p)))
-                            .when(!local, |this| {
-                                this.child(div().ml(px(5.0)).child(portwatch_badge(
-                                    SharedString::from(format!("portwatch-detail-{}", row.id)),
-                                    p,
-                                )))
-                            }),
-                    )
-                    .child(
-                        div()
-                            .pb(px(4.0))
-                            .font_family(super::super::fonts::mono())
-                            .text_size(px(11.0))
-                            .text_color(rgb(p.muted))
-                            .child(format!("{:02}", index + 1)),
-                    ),
+                            )))
+                        })
+                        .when_some(linux_badge(row, p), |this, chip| this.child(chip)),
+                ),
             )
             .child(
                 div()
-                    .mt(px(7.0))
+                    .mt(px(8.0))
                     .max_w(px(900.0))
-                    .text_size(px(11.5))
+                    .text_size(px(11.0))
                     .text_color(rgb(p.muted))
                     .child(meta_bits.join("   ·   ")),
             )
             .child(
                 div()
                     .mt(px(4.0))
-                    .text_size(px(11.5))
+                    .text_size(px(11.0))
                     .text_color(rgb(p.muted))
-                    .child("reading the board."),
+                    .child(app.play.live_line(&row.id)),
             ),
+    );
+    head = head.child(
+        super::super::art::fit_gauge(row.score.filter(|_| row.has_build()), 92.0, p)
+            .absolute()
+            .top(px(20.0))
+            .right(px(28.0)),
     );
 
     // ---- notices (BuildNotice) ----
     if let Some(notice) = &row.notice {
-        let warning = div()
-            .mb(px(14.0))
-            .max_w(px(720.0))
-            .rounded(px(10.0))
-            .border_1()
-            .border_color(widgets::with_alpha(p.warn, 0x66))
-            .bg(widgets::with_alpha(p.warn, 0x16))
-            .px(px(14.0))
-            .py(px(12.0))
-            .flex()
-            .items_start()
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(24.0))
-                    .mr(px(11.0))
-                    .rounded(px(7.0))
-                    .bg(widgets::with_alpha(p.warn, 0x30))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        svg()
-                            .path("icons/alert.svg")
-                            .size(px(14.0))
-                            .text_color(rgb(p.warn)),
-                    ),
-            )
+        let warning = warning_box(p)
             .child(
                 div()
                     .flex_1()
@@ -1139,30 +1590,45 @@ fn render_detail(
                     .flex_col()
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(px(13.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(p.text))
                             .child(notice.title.clone()),
                     )
                     .child(
                         div()
-                            .mt(px(2.0))
-                            .text_size(px(11.5))
+                            .mt(px(4.0))
+                            .text_size(px(11.0))
                             .text_color(rgb(p.muted))
                             .child(notice.text.clone()),
                     )
-                    .when(!notice.link.is_empty(), |this| {
+                    .when(!notice.link.is_empty() && !notice.url.is_empty(), |this| {
                         this.child(
                             div()
-                                .mt(px(3.0))
-                                .text_size(px(11.5))
+                                .mt(px(4.0))
+                                .text_size(px(11.0))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(p.accent))
-                                .child(notice.link.clone()),
+                                .text_color(rgb(p.text))
+                                .id("port-notice-link")
+                                .role(Role::Button)
+                                .aria_label(notice.link.clone())
+                                .cursor_pointer()
+                                .hover(|style| style.opacity(0.8))
+                                .on_click(cx.listener({
+                                    let url = notice.url.clone();
+                                    move |this, _, _, cx| {
+                                        if let Err(error) = vl_platform::open_url(&url) {
+                                            this.show_info("Could not open the link", error);
+                                            cx.notify();
+                                        }
+                                    }
+                                }))
+                                .child(notice.link.clone())
+                                .pad_focus(),
                         )
                     }),
             )
-            .child(div().flex_none().ml(px(10.0)).child(mini_action(
+            .child(div().flex_none().ml(px(8.0)).child(mini_action(
                 "port-notice-dismiss",
                 "Dismiss",
                 p,
@@ -1176,56 +1642,39 @@ fn render_detail(
         content = content.child(warning);
     }
 
+    if cfg!(target_os = "windows") && row.platform.eq_ignore_ascii_case("linux") {
+        content = content.child(plain_notice(
+            "NATIVE LINUX: this build runs on Linux only. It is listed here so you can see it, but it cannot be installed or launched from Windows.",
+            p,
+        ));
+    }
+    if row.recipe.is_none() {
+        content = content.child(support_warning(local, p));
+    }
+
     // ---- actions (BuildActions) ----
     let running = vl_services::install::is_running(&row.id) || row.phase == "Running";
-    let mut installed_mods = 0usize;
-    for installed in &app.mods.installed {
-        if installed.port_id.eq_ignore_ascii_case(&row.id) {
-            installed_mods += 1;
-        }
-    }
-    let primary_label = if running {
-        "Stop".to_owned()
-    } else if queue_pos.is_some() {
-        "Waiting in Queue".to_owned()
-    } else if row.installed {
-        if installed_mods > 0 {
-            format!(
-                "Launch ({} {})",
-                installed_mods,
-                if installed_mods == 1 { "mod" } else { "mods" }
-            )
-        } else {
-            "Launch".to_owned()
-        }
-    } else {
-        "Install".to_owned()
-    };
+    let installing = app.is_installing_port(&row.id);
+    let primary = app.port_primary_state(row);
     let pinned = app
         .snapshot
         .settings
         .favorite_port()
         .is_some_and(|id| id.eq_ignore_ascii_case(&row.id));
     let launch_menu_open = app.launch_menu.as_deref() == Some(row.id.as_str());
-    let launch_button = app.primary_button_ext(
+    let launch_button = primary_for(
+        app,
         "port-launch",
-        primary_label,
-        Some(if row.installed && !running {
-            "icons/play.svg"
-        } else {
-            "icons/download.svg"
-        }),
+        row,
+        None,
+        (13.5, 24.0, 10.0, 138.0),
         p,
-        13.5,
-        24.0,
-        10.0,
-        Some(138.0),
-        PrimaryAction::PortPrimary(row.id.clone()),
         cx,
     );
     let mut launch_group = div().relative().flex().items_center().child(launch_button);
-    if row.installed && !running {
+    if primary.does == PrimaryDoes::Launch {
         let toggle_id = row.id.clone();
+        let out_id = row.id.clone();
         launch_group = launch_group.child(
             div()
                 .id("port-launch-menu")
@@ -1239,7 +1688,7 @@ fn render_detail(
                 .ml(px(4.0))
                 .w(px(30.0))
                 .min_h(px(42.0))
-                .rounded(px(8.0))
+                .rounded(px(10.0))
                 .bg(rgb(p.panel2))
                 .border_1()
                 .border_color(if launch_menu_open {
@@ -1250,9 +1699,14 @@ fn render_detail(
                 .text_size(px(13.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.text))
-                .hover(|style| style.border_color(rgb(p.accent)).bg(rgb(p.panel)))
+                .hover(|style| style.border_color(rgb(p.muted)).bg(rgb(p.panel)))
                 .active(|style| style.opacity(0.75))
-                .child("▾")
+                .child(
+                    svg()
+                        .path("icons/chevron-down.svg")
+                        .size(px(12.0))
+                        .text_color(rgb(p.text)),
+                )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.launch_menu = if this.launch_menu.as_deref() == Some(toggle_id.as_str()) {
                         None
@@ -1260,7 +1714,14 @@ fn render_detail(
                         Some(toggle_id.clone())
                     };
                     cx.notify();
-                })),
+                }))
+                .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
+                    if this.launch_menu.as_deref() == Some(out_id.as_str()) {
+                        this.launch_menu = None;
+                        cx.notify();
+                    }
+                }))
+                .pad_focus(),
         );
     }
     let mut primary_row = div()
@@ -1271,34 +1732,36 @@ fn render_detail(
         .items_center()
         .child(launch_group)
         .child(
-            widgets::secondary_icon_button("port-options", "icons/wrench.svg", "Options", p)
+            widgets::secondary_icon_button("port-options", "icons/sliders.svg", "Options", p)
                 .ml(px(8.0))
                 .on_click({
                     let id = row.id.clone();
                     cx.listener(move |this, _, _, cx| {
                         this.launch_menu = None;
-                        this.options_view = Some(super::super::options::OptionsView {
-                            port_id: id.clone(),
-                        });
+                        this.search_target = None;
+                        this.open_options(&id, cx);
+                        super::super::pad::reset_focus();
                         cx.notify();
                     })
-                }),
+                })
+                .pad_focus(),
         )
-        .child(
-            widgets::secondary_icon_button("port-mods", "icons/mods.svg", "Mods", p)
-                .ml(px(8.0))
-                .on_click({
-                    let id = row.id.clone();
-                    cx.listener(move |this, _, _, cx| {
-                        this.launch_menu = None;
-                        this.mods_chosen_port = Some(id.clone());
-                        this.mods_detail = None;
-                        this.shell.select_tab(Tab::Mods);
-                        this.reload_mods();
-                        cx.notify();
+        .when(row.installed, |this| {
+            this.child(
+                widgets::secondary_icon_button("port-mods", "icons/mods.svg", "Mods", p)
+                    .ml(px(8.0))
+                    .on_click({
+                        let id = row.id.clone();
+                        cx.listener(move |this, _, _, cx| {
+                            this.launch_menu = None;
+                            this.mods_chosen_port = Some(id.clone());
+                            this.mods_detail = None;
+                            this.select_app_tab(Tab::Mods, cx);
+                        })
                     })
-                }),
-        );
+                    .pad_focus(),
+            )
+        });
     if row.installed {
         primary_row = primary_row.child(
             widgets::secondary_icon_button("port-saves", "icons/save.svg", "Save manager", p)
@@ -1309,7 +1772,8 @@ fn render_detail(
                         this.open_save_manager(&id);
                         cx.notify();
                     })
-                }),
+                })
+                .pad_focus(),
         );
     }
     primary_row = primary_row
@@ -1329,7 +1793,8 @@ fn render_detail(
                 cx.listener(move |this, _, _, cx| {
                     this.toggle_pin(&id, cx);
                 })
-            }),
+            })
+            .pad_focus(),
         )
         .child(
             widgets::ghost_icon_button("port-tools", "icons/wrench.svg", "Tools", p)
@@ -1339,43 +1804,43 @@ fn render_detail(
                     cx.listener(move |this, _, _, cx| {
                         this.open_tools(&id, cx);
                     })
-                }),
+                })
+                .pad_focus(),
         );
     if launch_menu_open {
-        primary_row = primary_row.child(launch_dropdown(&row.id, p, cx));
+        // Deferred so later siblings in the detail panel cannot paint over the menu.
+        primary_row = primary_row.child(gpui::deferred(launch_dropdown(&row.id, p, cx)));
     }
-    content = content.child(primary_row);
+    head = head.child(primary_row);
     if let Some(position) = queue_pos {
-        content = content.child(
+        head = head.child(
             div()
                 .mb(px(8.0))
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .child(widgets::status_chip(
-                    "Waiting in Queue",
-                    widgets::Tone::Warning,
-                    p,
-                ))
-                .child(div().text_size(px(11.5)).text_color(rgb(p.muted)).child(
-                    if position == 1 {
-                        "Starts as soon as the current download finishes.".to_owned()
-                    } else {
-                        format!("Position {position} in the install queue.")
-                    },
-                )),
+                .text_size(px(11.0))
+                .text_color(rgb(p.muted))
+                .child(if position == 1 {
+                    "Starts as soon as the current download finishes.".to_owned()
+                } else {
+                    format!("Position {position} in the install queue.")
+                }),
         );
     } else if let Some(progress) = app.port_progress(&row.id) {
         let detail = app
             .tasks
             .iter()
             .find(|(task, _)| task.ends_with(&format!(":{}", row.id)))
-            .map(|(_, task)| format!("{} · {}", task.label, task.detail))
+            .map(|(_, task)| {
+                if task.detail.trim().is_empty() {
+                    task.label.to_string()
+                } else {
+                    format!("{} · {}", task.label, task.detail)
+                }
+            })
             .unwrap_or_else(|| "Working…".to_owned());
         let bar_id = SharedString::from(format!("port-detail-bar-{}", row.id));
         let line = match progress {
             PortProgress::Determinate(value) => {
-                format!("{}% — {detail}", value.round() as i64)
+                format!("{}% · {detail}", value.round() as i64)
             }
             PortProgress::Indeterminate => detail,
         };
@@ -1388,48 +1853,80 @@ fn render_detail(
             p,
             theme,
         );
-        content = content.child(
+        head = head.child(
             div()
                 .mb(px(8.0))
                 .flex()
                 .flex_col()
                 .child(
                     div()
-                        .text_size(px(11.5))
-                        .text_color(rgb(p.accent))
+                        .text_size(px(11.0))
+                        .text_color(rgb(p.text))
                         .child(line),
                 )
                 .child(bar),
         );
     }
-    content = content.child(
-        div()
-            .mb(px(10.0))
-            .w_full()
-            .h(px(1.0))
-            .bg(rgb(p.line))
-            .opacity(0.6),
-    );
 
+    // A failed or stopped install leaves a folder worth looking at.
+    let has_folder = row.installed || matches!(row.phase.as_str(), "Failed" | "Cancelled");
     let mut secondary_row = div()
         .flex()
         .flex_wrap()
+        .gap(px(8.0))
+        .mt(px(4.0))
+        .mb(px(16.0))
         .items_center()
-        .child(
-            widgets::ghost_icon_button("port-open-folder", "icons/folder.svg", "Open folder", p)
-                .on_click({
-                    let id = row.id.clone();
-                    cx.listener(move |this, _, _, cx| this.open_port_folder(&id, cx))
-                }),
-        )
-        .child(
-            widgets::ghost_icon_button("port-shortcut", "icons/monitor.svg", "Desktop shortcut", p)
-                .ml(px(8.0))
-                .on_click({
-                    let id = row.id.clone();
-                    cx.listener(move |this, _, _, cx| this.open_desktop_shortcut(&id, cx))
-                }),
-        );
+        .when(has_folder, |bar| {
+            let id = row.id.clone();
+            bar.child(
+                widgets::ghost_icon_button(
+                    "port-open-folder",
+                    "icons/folder.svg",
+                    "Open folder",
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.open_port_folder(&id, cx)))
+                .pad_focus(),
+            )
+        })
+        .when(row.installed, |bar| {
+            let id = row.id.clone();
+            bar.child(
+                widgets::ghost_icon_button(
+                    "port-shortcut",
+                    "icons/monitor.svg",
+                    "Desktop shortcut",
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.open_desktop_shortcut(&id, cx)))
+                .pad_focus(),
+            )
+        })
+        .when(row.installed || app.steam.has(Some(&row.id)), |bar| {
+            let added = app.steam.has(Some(&row.id));
+            let id = row.id.clone();
+            bar.child(
+                widgets::ghost_icon_button(
+                    "port-steam",
+                    if added {
+                        "icons/check.svg"
+                    } else {
+                        "icons/plus.svg"
+                    },
+                    if added {
+                        "In Steam \u{00b7} take out"
+                    } else {
+                        "Add to Steam"
+                    },
+                    p,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.toggle_steam(Some(&id), cx);
+                }))
+                .pad_focus(),
+            )
+        });
     if !row.repo.trim().is_empty()
         || row
             .recipe
@@ -1438,11 +1935,11 @@ fn render_detail(
     {
         secondary_row = secondary_row.child(
             widgets::secondary_icon_button("port-github", "icons/github.svg", "GitHub", p)
-                .ml(px(8.0))
                 .on_click({
                     let id = row.id.clone();
                     cx.listener(move |this, _, _, cx| this.open_repo(&id, cx))
-                }),
+                })
+                .pad_focus(),
         );
     }
     let share = app
@@ -1453,8 +1950,7 @@ fn render_detail(
         .unwrap_or(false);
     if share && row.installed {
         secondary_row = secondary_row.child(
-            widgets::ghost_icon_button("port-review", "icons/star.svg", "Review", p)
-                .ml(px(8.0))
+            widgets::ghost_icon_button("port-review", "icons/plus.svg", "Write a review", p)
                 .on_click({
                     let id = row.id.clone();
                     let name = row.name.clone();
@@ -1462,25 +1958,38 @@ fn render_detail(
                     cx.listener(move |this, _, _, cx| {
                         this.open_review_view(&id, &name, &build, cx);
                     })
-                }),
+                })
+                .pad_focus(),
         );
     }
-    if row.installed {
+    if row.installed && (running || installing) {
+        secondary_row = secondary_row.child(
+            widgets::disabled(widgets::danger_icon_button(
+                "port-uninstall",
+                "icons/trash.svg",
+                "Uninstall",
+                p,
+            ))
+            .tooltip(tip("Stop the port, or wait for its install, first.", p)),
+        );
+    } else if row.installed {
         secondary_row = secondary_row.child(
             widgets::danger_icon_button("port-uninstall", "icons/trash.svg", "Uninstall", p)
-                .ml(px(8.0))
                 .on_click({
                     let id = row.id.clone();
                     let name = row.name.clone();
-                    let installed_only = app
-                        .ports
-                        .installed_only
-                        .contains(&row.id.trim().to_lowercase());
+                    // A runner the player added, or one we list ourselves, stays in the list.
+                    let installed_only = local
+                        && row.approach != "Custom runner"
+                        && !row
+                            .recipe
+                            .as_ref()
+                            .is_some_and(vl_services::ports::always_listed);
                     cx.listener(move |this, _, window, cx| {
                         let body = if installed_only {
-                            "This removes the port's installed files and links. Your GTA VI folder and keepsakes stay untouched. Warning: this port is not on PortWatch's list — once uninstalled, it disappears from the list and cannot be installed again from this launcher unless PortWatch lists it later."
+                            "This removes the port's installed files and links. Its saves are kept in the save library first, so they can be restored after a reinstall. Your GTA VI folder and keepsakes stay untouched. Warning: this port is not on PortWatch's list. Once uninstalled, it disappears from the list and cannot be installed again from this launcher unless PortWatch lists it later."
                         } else {
-                            "This removes the port's installed files and links. Your GTA VI folder and keepsakes stay untouched."
+                            "This removes the port's installed files and links. Its saves are kept in the save library first, so they can be restored after a reinstall. Your GTA VI folder and keepsakes stay untouched."
                         };
                         this.open_dialog(
                             DialogState::confirm(
@@ -1494,7 +2003,7 @@ fn render_detail(
                             cx,
                         );
                     })
-                }),
+                }).pad_focus(),
         );
     }
     content = content.child(secondary_row);
@@ -1502,40 +2011,81 @@ fn render_detail(
     if row.playtime_seconds >= 60.0 {
         content = content.child(
             div()
-                .mt(px(10.0))
-                .mb(px(12.0))
-                .text_size(px(11.5))
+                .mb(px(4.0))
+                .text_size(px(11.0))
                 .text_color(rgb(p.muted))
                 .child(format!(
                     "{} played  ·  {}",
-                    playtime_text(row.playtime_seconds),
-                    counts(row.runs.max(0) as usize, "run")
+                    vl_services::sessions::duration_text(row.playtime_seconds),
+                    vl_core::count_text(row.runs.max(0) as usize, "run")
                 )),
         );
     }
 
-    let shader = if row.shaders_prepared {
-        "Shaders are prepared for this build."
+    if let Some((text, progress, title)) = &row.save_story {
+        content = content.child(
+            div()
+                .mb(px(12.0))
+                .max_w(px(420.0))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.0))
+                        .text_size(px(11.0))
+                        .text_color(rgb(p.muted))
+                        .child(
+                            div()
+                                .flex_none()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(p.text))
+                                .child(format!("Your story: {text}")),
+                        )
+                        .child(div().min_w(px(0.0)).truncate().child(title.clone())),
+                )
+                .child(
+                    widgets::progress_track(
+                        "port-story".into(),
+                        Some(progress * 100.0),
+                        4.0,
+                        super::super::palette_extra::extra(p.id).progress,
+                        p,
+                    )
+                    .mt(px(4.0)),
+                ),
+        );
+    }
+
+    let shader = if !row.installed {
+        None
+    } else if row.shaders_prepared {
+        Some("Shaders are prepared for this build.")
     } else {
-        "Shaders are not prepared for this build. The first launch compiles them as it plays; Prepare shaders does it in one go."
+        Some(
+            "Shaders are not prepared for this build. The first launch compiles them as it plays; Prepare shaders does it in one go.",
+        )
     };
-    content = content.child(
+    content = content.children(shader.map(|line| {
         div()
-            .mt(px(8.0))
-            .text_size(px(11.5))
+            .mb(px(12.0))
+            .text_size(px(11.0))
             .text_color(rgb(p.muted))
-            .child(shader),
-    );
+            .child(line)
+    }));
+
+    content = content.children(super::super::reviews::hardware_box(
+        app, &row.id, &row.name, p, cx,
+    ));
 
     // ---- metrics band (BuildStatusBand) ----
     let has_build = row.has_build();
     let fit = row.score.unwrap_or(0);
     let progress_cell = {
-        let target = (120.0 * row.percent.clamp(0.0, 100.0) / 100.0) as f32;
+        let target = (96.0 * row.percent.clamp(0.0, 100.0) / 100.0) as f32;
         div()
             .flex_1()
-            .min_w(px(0.0))
-            .px(px(18.0))
+            .min_w(px(108.0))
+            .mb(px(4.0))
+            .px(px(12.0))
             .border_l_1()
             .border_color(rgb(p.line))
             .flex()
@@ -1544,7 +2094,9 @@ fn render_detail(
             .child(if row.percent > 0.0 {
                 let percent = row.percent;
                 div()
-                    .text_size(px(26.0))
+                    .font_family(super::super::fonts::mono())
+                    .text_size(px(22.0))
+                    .line_height(px(32.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(p.text))
                     .with_animation(
@@ -1557,17 +2109,19 @@ fn render_detail(
                     .into_any_element()
             } else {
                 div()
-                    .text_size(px(26.0))
+                    .font_family(super::super::fonts::mono())
+                    .text_size(px(22.0))
+                    .line_height(px(32.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(p.muted))
-                    .child("-")
+                    .child("—")
                     .into_any_element()
             })
             .child(
                 div()
-                    .w(px(120.0))
+                    .w(px(96.0))
                     .h(px(4.0))
-                    .mt(px(6.0))
+                    .mt(px(4.0))
                     .mb(px(4.0))
                     .rounded(px(2.0))
                     .overflow_hidden()
@@ -1586,25 +2140,27 @@ fn render_detail(
                                 false,
                                 p,
                             ))
-                            .child(
-                                div()
-                                    .absolute()
-                                    .top(px(0.0))
-                                    .bottom(px(0.0))
-                                    .left(px(-36.0))
-                                    .w(px(36.0))
-                                    .child(sheen_strip())
-                                    .with_animation(
-                                        SharedString::from(format!(
-                                            "port-progress-glint-{}-{}",
-                                            row.id, anim_seq
-                                        )),
-                                        Animation::new(Duration::from_millis(620))
-                                            .with_easing(progress_ease)
-                                            .with_max_fps(60.0),
-                                        |el, t| el.left(px(-36.0 + 150.0 * t)),
-                                    ),
-                            )
+                            .when(!reduce_motion, |this| {
+                                this.child(
+                                    div()
+                                        .absolute()
+                                        .top(px(0.0))
+                                        .bottom(px(0.0))
+                                        .left(px(-36.0))
+                                        .w(px(36.0))
+                                        .child(sheen_strip())
+                                        .with_animation(
+                                            SharedString::from(format!(
+                                                "port-progress-glint-{}-{}",
+                                                row.id, anim_seq
+                                            )),
+                                            Animation::new(Duration::from_millis(620))
+                                                .with_easing(progress_ease)
+                                                .with_max_fps(60.0),
+                                            |el, t| el.left(px(-36.0 + 150.0 * t)),
+                                        ),
+                                )
+                            })
                             .with_animation(
                                 SharedString::from(format!(
                                     "port-progress-{}-{}",
@@ -1641,18 +2197,19 @@ fn render_detail(
             true,
         )
     } else {
-        ("-".to_owned(), "not measured".to_owned(), false)
+        ("—".to_owned(), "not measured".to_owned(), false)
     };
     let metrics = div()
         .w_full()
         .max_w(px(1200.0))
         .flex()
+        .flex_wrap()
         .child(metric_cell(
             "FIT FOR THIS PC",
             if has_build {
                 fit.to_string()
             } else {
-                "-".to_owned()
+                "—".to_owned()
             },
             if has_build {
                 vl_services::score::fit_label(fit)
@@ -1667,16 +2224,22 @@ fn render_detail(
         .child(metric_cell(
             "SPEED",
             if has_build {
-                format!("{:.0} fps", row.fps)
+                if row.fps > 0.0 {
+                    format!("{:.0} fps", row.fps)
+                } else {
+                    "—".to_owned()
+                }
             } else {
-                "-".to_owned()
+                "—".to_owned()
             },
-            if has_build {
+            if !has_build {
+                "no playable build"
+            } else if row.fps > 0.0 {
                 "on the test rig"
             } else {
-                "no playable build"
+                "not measured"
             },
-            false,
+            has_build && row.fps > 0.0,
             false,
             p,
         ))
@@ -1685,14 +2248,14 @@ fn render_detail(
             if has_build && row.render > 0.0 {
                 format!("{:.0}%", row.render * 100.0)
             } else {
-                "-".to_owned()
+                "—".to_owned()
             },
             if has_build {
                 vl_services::score::render_label(row.render)
             } else {
                 "no playable build"
             },
-            false,
+            has_build,
             false,
             p,
         ))
@@ -1710,20 +2273,22 @@ fn render_detail(
             .border_t_1()
             .border_b_1()
             .border_color(rgb(p.line))
-            .py(px(14.0))
+            .py(px(12.0))
             .mb(px(16.0))
             .flex()
             .flex_col()
             .child(metrics)
             .child(
                 div()
-                    .mt(px(10.0))
+                    .mt(px(8.0))
                     .max_w(px(720.0))
-                    .text_size(px(11.5))
+                    .text_size(px(11.0))
                     .text_color(rgb(p.muted))
                     .child(vl_services::score::fit_reason(row, &app.ports.rig, fit)),
             ),
     );
+
+    content = content.child(compare_card(app, row, p, cx));
 
     // ---- about this build (BuildBody / BuildAbout / BuildSideCard) ----
     let update_info = app
@@ -1731,58 +2296,123 @@ fn render_detail(
         .iter()
         .find(|(id, _)| id.eq_ignore_ascii_case(&row.id))
         .map(|(_, info)| info.clone());
+    let pinned = super::super::actions::pinned_tag(&app.snapshot.settings, &row.id);
+    let needs_update = app.port_needs_update(row);
+    let checking = app.port_checking(row);
+
+    // C# BuildUpdateBox: an installed, unpinned port whose check found a newer build.
+    if needs_update && let Some(info) = update_info.as_ref() {
+        let url_source = row
+            .recipe
+            .as_ref()
+            .is_some_and(|recipe| recipe.source.kind.eq_ignore_ascii_case("url"));
+        let subtitle = if url_source {
+            "this build is a download the launcher keeps; the recipe now names a different file"
+                .to_owned()
+        } else {
+            let installed = if row.installed_ref.trim().is_empty() {
+                "an older release".to_owned()
+            } else {
+                vl_services::updater::short(row.installed_ref.trim())
+            };
+            format!(
+                "installed {installed} · latest {}",
+                vl_services::updater::short(&info.latest)
+            )
+        };
+        let open_id = row.id.clone();
+        let update_card = widgets::panel_card(p, 16.0)
+            .mb(px(16.0))
+            .max_w(px(900.0))
+            .px(px(16.0))
+            .py(px(12.0))
+            .border_color(rgb(p.warn))
+            .flex()
+            .flex_col()
+            .items_start()
+            .child(
+                div()
+                    .text_size(px(13.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(p.text))
+                    .child("An update is available"),
+            )
+            .child(
+                div()
+                    .mt(px(4.0))
+                    .mb(px(8.0))
+                    .text_size(px(11.0))
+                    .text_color(rgb(p.muted))
+                    .child(subtitle),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .child(
+                        widgets::secondary_button("port-open-release", "Open release", p)
+                            .mr(px(8.0))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.open_port_release(&open_id, cx);
+                            }))
+                            .pad_focus(),
+                    )
+                    .child(app.primary_button_ext(
+                        "port-update-now",
+                        "Update now",
+                        None,
+                        p,
+                        13.0,
+                        18.0,
+                        7.0,
+                        None,
+                        PrimaryAction::PortUpdateNow(row.id.clone()),
+                        cx,
+                    )),
+            );
+        content = content.child(update_card);
+    }
+
     let latest_text = update_info
         .as_ref()
         .map(|info| {
             if info.latest.trim().is_empty() {
-                "no releases".to_owned()
+                "not checked yet".to_owned()
             } else {
-                info.latest.clone()
+                vl_services::updater::short(&info.latest)
             }
         })
         .unwrap_or_else(|| "not checked yet".to_owned());
-    let update_text = match &update_info {
-        Some(info) if info.update_available => format!(
-            "Update available: {} · Latest follows releases",
-            info.latest
-        ),
-        Some(info) => format!("Up to date (latest {})", info.latest),
-        None if pinned => "Pinned · Latest follows releases".to_owned(),
-        None => "Not checked yet. Click Latest to check.".to_owned(),
-    };
+    let update_text = updates_text(
+        &pinned,
+        checking,
+        needs_update,
+        row.installed,
+        update_info.as_ref(),
+    );
     let side = {
-        let mut side = widgets::panel_card(p, 10.0)
+        let mut side = widgets::panel_card(p, 16.0)
             .flex_none()
             .w(px(300.0))
             .px(px(16.0))
-            .py(px(14.0))
+            .py(px(12.0))
             .flex()
             .flex_col()
             .child(field_label("VERSION", p))
             .child(version_line(
                 "Installed",
-                if row.installed {
-                    if row.installed_ref.trim().is_empty() {
-                        "installed".to_owned()
-                    } else {
-                        row.installed_ref.trim().to_owned()
-                    }
-                } else {
+                if !row.installed {
                     "not installed".to_owned()
+                } else if row.installed_ref.trim().is_empty() {
+                    "version unknown".to_owned()
+                } else {
+                    vl_services::updater::short(row.installed_ref.trim())
                 },
                 p,
             ))
             .child(version_line("Latest", latest_text.clone(), p));
-        let pinned = app
-            .snapshot
-            .settings
-            .raw("portVersions")
-            .and_then(|map| map.get(row.id.as_str()))
-            .and_then(|value| value.as_str())
-            .map(str::trim)
-            .filter(|value| !value.is_empty());
-        if let Some(pinned) = pinned {
-            side = side.child(version_line("Pinned", pinned.to_owned(), p));
+        if !pinned.is_empty() {
+            side = side.child(version_line("Pinned", pinned.clone(), p));
         }
         if row
             .recipe
@@ -1791,8 +2421,45 @@ fn render_detail(
         {
             let id = row.id.clone();
             side = side
-                .child(
-                    div()
+                .child(match update_info.as_ref().filter(|info| !info.releases.is_empty()) {
+                    Some(info) => {
+                        let tags: Vec<String> = info
+                            .releases
+                            .iter()
+                            .map(|release| release.tag.clone())
+                            .collect();
+                        let options = std::iter::once((
+                            format!("Latest ({latest_text})"),
+                            pinned.is_empty(),
+                        ))
+                        .chain(tags.iter().map(|tag| (tag.clone(), *tag == pinned)))
+                        .collect();
+                        super::super::dropdown::choice(
+                            app,
+                            "port-version",
+                            268.0,
+                            if pinned.is_empty() {
+                                format!("Latest ({latest_text})")
+                            } else {
+                                pinned.clone()
+                            },
+                            "Choose the release to install",
+                            options,
+                            p,
+                            cx,
+                            move |this, index, cx| {
+                                let tag = index
+                                    .checked_sub(1)
+                                    .and_then(|index| tags.get(index))
+                                    .cloned()
+                                    .unwrap_or_default();
+                                this.pin_port_version(&id, &tag, cx);
+                            },
+                        )
+                        .mt(px(8.0))
+                        .into_any_element()
+                    }
+                    None => div()
                         .id("port-check-update")
                         .role(Role::Button)
                         .aria_label("Check for a newer release")
@@ -1811,11 +2478,12 @@ fn render_detail(
                         ))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.check_port_update_action(&id, cx);
-                        })),
-                )
+                        })).pad_focus()
+                        .into_any_element(),
+                })
                 .child(
                     div()
-                        .mt(px(6.0))
+                        .mt(px(4.0))
                         .text_size(px(11.0))
                         .text_color(rgb(p.muted))
                         .child("The next install takes the newest stable release and its default build. Changing versions can break saves or settings."),
@@ -1823,7 +2491,7 @@ fn render_detail(
         } else {
             side = side.child(
                 div()
-                    .mt(px(6.0))
+                    .mt(px(4.0))
                     .text_size(px(11.0))
                     .text_color(rgb(p.muted))
                     .child(if row.recipe.is_none() {
@@ -1839,12 +2507,12 @@ fn render_detail(
             .settings
             .game_folder()
             .map(str::to_owned)
-            .unwrap_or_else(|| "not set — open Settings and pick it".to_owned());
+            .unwrap_or_else(|| "not set, open Settings and pick it".to_owned());
         side = side
             .child(field_label("GAME FOLDER", p))
             .child(
                 div()
-                    .mb(px(2.0))
+                    .mb(px(4.0))
                     .font_family(super::super::fonts::mono())
                     .text_size(px(11.0))
                     .text_color(rgb(if app.snapshot.settings.game_folder().is_some() {
@@ -1852,13 +2520,16 @@ fn render_detail(
                     } else {
                         p.warn
                     }))
+                    .id("port-game-folder")
+                    .truncate()
+                    .tooltip(tip(game.clone(), p))
                     .child(game),
             )
             .child(side_divider(p))
             .child(field_label("UPDATES", p))
             .child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(11.0))
                     .text_color(rgb(p.muted))
                     .child(update_text),
             )
@@ -1906,7 +2577,7 @@ fn render_detail(
                                     {
                                         release.tag.clone()
                                     } else {
-                                        format!("{} — {}", release.tag, release.name.trim())
+                                        format!("{} · {}", release.tag, release.name.trim())
                                     };
                                     choices.push((label, release.tag.clone()));
                                 }
@@ -1925,7 +2596,7 @@ fn render_detail(
                                 .with_choices(choices);
                                 this.open_dialog(dialog, window, cx);
                             }
-                        })),
+                        })).pad_focus(),
                     )
                     .child(
                         widgets::ghost_button_sized(
@@ -2001,14 +2672,14 @@ fn render_detail(
                                 .with_choices(choices);
                                 this.open_dialog(dialog, window, cx);
                             }
-                        })),
+                        })).pad_focus(),
                     ),
             )
             .child(side_divider(p))
             .child(field_label("STATE", p))
             .child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(11.0))
                     .text_color(rgb(p.muted))
                     .child(state_line(row)),
             )
@@ -2016,19 +2687,31 @@ fn render_detail(
             .child(field_label("MALWARE CHECK", p))
             .child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(11.0))
                     .text_color(rgb(p.muted))
-                    .child("Not checked yet. Windows Defender scans the port's own programs."),
+                    .child(match row.scanned_at.as_deref().map(vl_services::ports::ago_text) {
+                        Some(ago) => format!("No threats found · checked {ago}"),
+                        None if row.installed && !row.scan_note.is_empty() => {
+                            format!("Not checked, because {}.", row.scan_note)
+                        }
+                        None if row.installed => "Not checked yet.".to_owned(),
+                        None if cfg!(target_os = "windows") => {
+                            "Microsoft Defender checks every download before it is installed."
+                                .to_owned()
+                        }
+                        None => "ClamAV checks every download before it is installed, if you have it."
+                            .to_owned(),
+                    }),
             )
-            .child(
+            .when(row.installed, |side| side.child(
                 widgets::secondary_button_sized("port-scan", "Scan now", p, 13.0, 12.0, 5.0)
-                    .mt(px(10.0))
+                    .mt(px(8.0))
                     .self_start()
                     .on_click({
                         let id = row.id.clone();
                         cx.listener(move |this, _, _, cx| this.scan_port(&id, cx))
-                    }),
-            );
+                    }).pad_focus(),
+            ));
         side
     };
     let summary = if !row.summary.trim().is_empty() {
@@ -2054,7 +2737,9 @@ fn render_detail(
     } else {
         derived_cons
     };
-    let mut left = div().flex_1().min_w(px(0.0)).flex().flex_col().child(
+    // Rail 344, padding 28 and 46: below 820 the side card moves under the text.
+    let narrow = app.window_width.get() - rail_width(app) - 48.0 < 820.0;
+    let mut left = div().min_w(px(0.0)).flex().flex_col().child(
         div()
             .mb(px(8.0))
             .child(widgets::eyebrow("ABOUT THIS BUILD", p)),
@@ -2064,18 +2749,18 @@ fn render_detail(
             div()
                 .whitespace_normal()
                 .line_height(px(19.0))
-                .text_size(px(12.5))
+                .text_size(px(13.0))
                 .text_color(rgb(p.text))
                 .child(summary.clone()),
         );
     }
     if !pros.is_empty() || !cons.is_empty() {
         let mut lists = div()
-            .mt(px(18.0))
+            .mt(px(16.0))
             .w_full()
             .flex()
             .items_start()
-            .gap(px(28.0));
+            .gap(px(24.0));
         if !pros.is_empty() {
             lists = lists.child(about_list("PROS", &pros, p.success, p));
         }
@@ -2086,15 +2771,16 @@ fn render_detail(
     }
     content = content.child(
         div()
+            .max_w(px(1080.0))
             .flex()
-            .items_start()
-            .gap(px(32.0))
-            .child(left)
+            .when(narrow, |this| this.flex_col().gap(px(16.0)))
+            .when(!narrow, |this| this.items_start().gap(px(24.0)))
+            .child(left.when(!narrow, |this| this.flex_1()))
             .child(side),
     );
 
     // ---- options (BuildOptionsBlock) ----
-    content = content.child(div().my(px(20.0)).child(widgets::divider(p)));
+    content = content.child(div().my(px(24.0)).child(widgets::divider(p)));
     content = content.child(
         div()
             .flex()
@@ -2111,9 +2797,10 @@ fn render_detail(
         let settings = app.snapshot.settings.clone();
         let prefs = vl_services::store::load_prefs(&root, &settings, &row.id);
         let options = vl_services::store::load_options(&root, &settings, &row.id);
-        let total = recipe.flags.len();
-        let changed = recipe
-            .flags
+        let effective_flags =
+            vl_services::store::effective_flags(&root, &settings, &row.id, recipe);
+        let total = effective_flags.len();
+        let changed = effective_flags
             .iter()
             .filter(|flag| {
                 let key = flag.key.trim();
@@ -2126,23 +2813,23 @@ fn render_detail(
         let rig = &app.ports.rig;
         let rec = vl_services::option_menu::recommended_for(recipe, rig);
         let options_summary = if total == 0 {
-            "No documented flags for this build — launch arguments and environment variables stay in Tools."
+            "No documented flags for this build. Launch arguments and environment variables stay in Tools."
                 .to_owned()
         } else if changed == 0 && prefs.active_preset.trim().is_empty() {
             format!(
-                "{total} setting{} · using recipe defaults",
-                if total == 1 { "" } else { "s" }
+                "{} · using recipe defaults",
+                vl_core::count_text(total, "setting")
             )
         } else if !prefs.active_preset.trim().is_empty() {
             format!(
-                "{total} setting{} · preset {} · {changed} changed",
-                if total == 1 { "" } else { "s" },
+                "{} · preset {} · {changed} changed",
+                vl_core::count_text(total, "setting"),
                 prefs.active_preset.trim()
             )
         } else {
             format!(
-                "{total} setting{} · {changed} changed from defaults",
-                if total == 1 { "" } else { "s" }
+                "{} · {changed} changed from defaults",
+                vl_core::count_text(total, "setting")
             )
         };
         let rec_line = if rec.summary.is_empty() {
@@ -2168,14 +2855,14 @@ fn render_detail(
             div()
                 .mt(px(12.0))
                 .max_w(px(760.0))
-                .rounded(px(13.0))
+                .rounded(px(16.0))
                 .bg(rgb(p.panel))
                 .border_1()
                 .border_color(rgb(p.line))
                 .p(px(16.0))
                 .flex()
                 .flex_col()
-                .gap(px(10.0))
+                .gap(px(8.0))
                 .child(
                     div()
                         .flex()
@@ -2196,53 +2883,35 @@ fn render_detail(
                                 )
                                 .child(
                                     div()
-                                        .mt(px(3.0))
-                                        .text_size(px(11.5))
+                                        .mt(px(4.0))
+                                        .text_size(px(11.0))
                                         .text_color(rgb(p.muted))
                                         .child(options_summary),
                                 )
                                 .child(
                                     div()
-                                        .mt(px(3.0))
+                                        .mt(px(4.0))
                                         .text_size(px(11.0))
                                         .text_color(rgb(p.muted))
                                         .child(rec_line),
                                 ),
                         )
                         .child(
-                            div()
-                                .id("port-open-options")
-                                .role(Role::Button)
-                                .aria_label("Open options")
-                                .cursor_pointer()
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .gap(px(7.0))
-                                .min_h(px(34.0))
-                                .px(px(14.0))
-                                .py(px(7.0))
-                                .rounded(px(9.0))
-                                .bg(rgb(p.accent))
-                                .text_size(px(12.0))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(rgb(p.accent_text))
-                                .hover(|style| style.opacity(0.9))
-                                .active(|style| style.opacity(0.75))
-                                .child(
-                                    svg()
-                                        .path("icons/wrench.svg")
-                                        .size(px(13.0))
-                                        .text_color(rgb(p.accent_text)),
-                                )
-                                .child("Open options")
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.options_view = Some(super::super::options::OptionsView {
-                                        port_id: port_id.clone(),
-                                    });
-                                    cx.notify();
-                                })),
+                            widgets::secondary_icon_button(
+                                "port-open-options",
+                                "icons/sliders.svg",
+                                "Open options",
+                                p,
+                            )
+                            .flex_none()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.open_options(&port_id, cx);
+                                this.search_target = None;
+                                this.launch_menu = None;
+                                super::super::pad::reset_focus();
+                                cx.notify();
+                            }))
+                            .pad_focus(),
                         ),
                 ),
         );
@@ -2253,9 +2922,9 @@ fn render_detail(
         {
             content = content.child(
                 div()
-                    .mt(px(10.0))
+                    .mt(px(8.0))
                     .max_w(px(720.0))
-                    .text_size(px(11.5))
+                    .text_size(px(11.0))
                     .text_color(rgb(p.muted))
                     .child(recipe_notes.to_owned()),
             );
@@ -2263,14 +2932,14 @@ fn render_detail(
     } else {
         content = content.child(
             div()
-                .mt(px(10.0))
-                .text_size(px(11.5))
+                .mt(px(8.0))
+                .text_size(px(11.0))
                 .text_color(rgb(p.muted))
                 .child("No install recipe for this port in this build."),
         );
     }
 
-    content.into_any_element()
+    (head, content)
 }
 
 pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> AnyElement {
@@ -2304,102 +2973,132 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         })
         .map(|row| row.id.as_str());
 
-    let header = div()
-        .h(px(50.0))
-        .w_full()
-        .flex()
-        .flex_col()
-        .pl(px(16.0))
-        .pr(px(10.0))
-        .pt(px(4.0))
-        .child(
-            div()
-                .h(px(20.0))
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(widgets::eyebrow("ALL PORTS", p))
-                .child(mono(format!("{} ports", rows_all.len()), 11.0, p.muted)),
-        )
-        .child(
-            div()
-                .flex_1()
-                .flex()
-                .items_center()
-                .justify_end()
-                .gap(px(6.0))
-                .child(mini_action("ports-refresh", "Refresh", p, cx, |this, _, cx| {
-                    this.refresh_ports_live(true, cx);
-                }))
-                .child(mini_action("ports-install-all", "Install all", p, cx, |this, _, cx| {
-                    this.install_all_ports(false, cx);
-                }))
-                .child(mini_action("ports-update-all", "Update all", p, cx, |this, _, cx| {
-                    this.install_all_ports(true, cx);
-                }))
-                .child(mini_action("ports-add-runner", "+ Runner", p, cx, |this, window, cx| {
-                    this.open_dialog(
-                        DialogState::prompt(
-                            "Add a runner",
-                            "A custom runner joins the port list with the same actions. Name, repository (owner/name or URL) and the program to run are required.",
-                            &["Name", "Repository", "Executable"],
-                            &["", "", ""],
-                            "Save runner",
-                            DialogAction::AddRunner,
-                        ),
-                        window,
-                        cx,
-                    );
-                })),
-        );
-
     let search_active = app.search_target == Some(SearchTarget::Ports);
     let search_text = if app.ports_search.is_empty() && !search_active {
-        "Search ports".to_owned()
+        format!("Search {} ports", rows_all.len())
     } else {
         app.ports_search.clone()
     };
-    let search = div().h(px(34.0)).px(px(14.0)).pb(px(4.0)).child(
-        div()
-            .id("ports-search")
-            .role(Role::Button)
-            .aria_label("Search ports")
-            .cursor_pointer()
-            .w_full()
-            .h(px(26.0))
-            .px(px(8.0))
-            .py(px(2.0))
-            .flex()
-            .items_center()
-            .rounded(px(4.0))
-            .bg(rgb(p.panel2))
-            .border_1()
-            .border_color(if search_active {
-                rgb(p.accent)
-            } else {
-                rgb(p.line)
-            })
-            .text_size(px(12.0))
-            .text_color(rgb(if app.ports_search.is_empty() {
-                p.muted
-            } else {
-                p.text
-            }))
-            .child(search_text)
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.search_target = Some(SearchTarget::Ports);
-                window.focus(&this.input_focus, cx);
-                cx.notify();
-            })),
-    );
-
-    let mut filter_row = div()
+    let search_content = if search_active {
+        widgets::single_line_with_caret(
+            SharedString::from("ports-search-text"),
+            &app.ports_search,
+            app.ports_search.chars().count(),
+            true,
+            12.0,
+            26,
+            p,
+            app.snapshot.settings.reduce_motion(),
+        )
+    } else {
+        div().child(search_text)
+    };
+    let search = div()
+        .id("ports-search")
+        .role(Role::Button)
+        .aria_label("Search ports")
+        .cursor_text()
+        .flex_1()
+        .min_w(px(0.0))
+        .h(px(34.0))
+        .px(px(12.0))
         .flex()
         .items_center()
-        .rounded(px(4.0))
+        .gap(px(8.0))
+        .overflow_hidden()
+        .rounded(px(10.0))
+        .bg(rgb(p.panel2))
         .border_1()
-        .border_color(rgb(p.line))
-        .p(px(2.0));
+        .border_color(rgb(if search_active { p.accent } else { p.line }))
+        .text_size(px(13.0))
+        .text_color(rgb(if app.ports_search.is_empty() {
+            p.muted
+        } else {
+            p.text
+        }))
+        .child(
+            svg()
+                .flex_none()
+                .path("icons/search.svg")
+                .size(px(13.0))
+                .text_color(rgb(p.muted)),
+        )
+        .child(search_content)
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.search_target = Some(SearchTarget::Ports);
+            window.focus(&this.input_focus, cx);
+            cx.notify();
+        }))
+        .pad_focus_ring(10.0);
+    // Everything about the list as a whole sits on one line; the page's tab already names it.
+    let header = div()
+        .flex_none()
+        .w_full()
+        .pl(px(12.0))
+        .pr(px(8.0))
+        .pt(px(12.0))
+        .flex()
+        .items_center()
+        .gap(px(4.0))
+        .child(search)
+        .child(icon_action(
+            "ports-refresh",
+            "icons/refresh.svg",
+            "Refresh the list",
+            p,
+            cx,
+            |this, _, cx| this.refresh_ports_live(true, cx),
+        ).ml(px(4.0)))
+        .child(icon_action(
+            "ports-add-runner",
+            "icons/plus.svg",
+            "Add a runner",
+            p,
+            cx,
+            |this, window, cx| {
+                this.open_dialog(
+                    DialogState::prompt(
+                        "Add a runner",
+                        "A custom runner joins the port list with the same actions. Name, repository (owner/name or URL) and the program to run are required.",
+                        &["Name", "Repository", "Executable"],
+                        &["", "", ""],
+                        "Save runner",
+                        DialogAction::AddRunner,
+                    ),
+                    window,
+                    cx,
+                );
+            },
+        ));
+
+    let narrow = rail_width(app) < 340.0;
+    let updates = rows_all
+        .iter()
+        .filter(|row| app.port_needs_update(row))
+        .count();
+    let update_all = (updates > 0 && !app.tasks.contains_key("bg:install-all")).then(|| {
+        div().flex_none().w_full().px(px(12.0)).pt(px(8.0)).child(
+            widgets::secondary_button_sized(
+                "ports-update-all-top",
+                format!("Update all ({})", vl_core::count_text(updates, "port")),
+                p,
+                13.0,
+                12.0,
+                7.0,
+            )
+            .w_full()
+            .on_click(cx.listener(|this, _, _, cx| this.install_all_ports(true, cx))),
+        )
+    });
+    let mut filters = div()
+        .flex_none()
+        .w_full()
+        .mt(px(8.0))
+        .px(px(20.0))
+        .flex()
+        .gap(px(if narrow { 10.0 } else { 18.0 }))
+        .border_b_1()
+        .border_color(rgb(p.line));
     for filter in [
         PortsFilter::All,
         PortsFilter::Installed,
@@ -2407,107 +3106,196 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         PortsFilter::Custom,
     ] {
         let active = app.ports_filter == filter;
-        let id = SharedString::from(format!("ports-filter-{}", filter.label()));
-        filter_row = filter_row.child(
+        let count = match filter {
+            PortsFilter::All => rows_all.len(),
+            PortsFilter::Installed => rows_all.iter().filter(|row| row.installed).count(),
+            PortsFilter::Update => updates,
+            PortsFilter::Custom => rows_all.iter().filter(|row| row.recipe.is_none()).count(),
+        };
+        // An empty group is not worth a place, unless the person is looking at it.
+        if count == 0 && !active && filter != PortsFilter::All {
+            continue;
+        }
+        filters = filters.child(
             div()
-                .id(id)
+                .id(SharedString::from(format!(
+                    "ports-filter-{}",
+                    filter.label()
+                )))
                 .role(Role::Button)
                 .aria_label(filter.label())
                 .cursor_pointer()
+                .relative()
+                .flex_none()
+                .py(px(8.0))
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .text_size(px(13.0))
+                .font_weight(if active {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(rgb(if active { p.text } else { p.muted }))
+                .hover(|style| style.text_color(rgb(p.text)))
+                .child(filter.label())
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(rgb(p.muted))
+                        .child(count.to_string()),
+                )
+                .when(active, |tab| {
+                    tab.child(
+                        div()
+                            .absolute()
+                            .bottom(px(-1.0))
+                            .left(px(0.0))
+                            .h(px(2.0))
+                            .bg(rgb(p.accent))
+                            .with_animation(
+                                SharedString::from(format!("ports-filter-line-{}", filter.label())),
+                                Animation::new(Duration::from_millis(200))
+                                    .with_easing(|t| 1.0 - (1.0 - t).powi(3))
+                                    .with_max_fps(60.0),
+                                |el, t| el.w(gpui::relative(t)),
+                            ),
+                    )
+                })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.ports_filter = filter;
                     cx.notify();
                 }))
-                .child(segment(filter.label(), active, p)),
-        );
-    }
-    let filters = div().h(px(36.0)).px(px(14.0)).pt(px(5.0)).child(filter_row);
-
-    let mut sort_row = div()
-        .h(px(26.0))
-        .px(px(14.0))
-        .pt(px(6.0))
-        .flex()
-        .items_center()
-        .child(
-            div()
-                .mr(px(7.0))
-                .text_size(px(11.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(p.muted))
-                .child("SORT"),
-        );
-    for sort in PortsSort::ALL {
-        let active = app.ports_sort == sort;
-        let text = if active {
-            format!("{} ▾", sort.label())
-        } else {
-            sort.label().to_owned()
-        };
-        sort_row = sort_row.child(
-            div()
-                .id(SharedString::from(format!("ports-sort-{}", sort.label())))
-                .role(Role::Button)
-                .aria_label(sort.label())
-                .cursor_pointer()
-                .mr(px(7.0))
-                .px(px(3.0))
-                .rounded(px(4.0))
-                .hover(|style| style.bg(rgb(p.panel2)))
-                .text_size(px(11.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(if active { p.text } else { p.tab }))
-                .child(text)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.ports_sort = sort;
-                    cx.notify();
-                })),
+                .pad_focus_ring(4.0),
         );
     }
 
-    let incompat_checked = app.ports_show_incompatible;
-    let incompat = div()
-        .id("ports-show-incompatible")
-        .role(Role::Button)
-        .aria_label("Show incompatible")
-        .cursor_pointer()
-        .h(px(30.0))
-        .px(px(14.0))
+    let sort_name = |sort: PortsSort| match sort {
+        PortsSort::Fit => "Fit for this PC",
+        PortsSort::Speed => "Frame rate",
+        PortsSort::Graphics => "Graphics",
+        PortsSort::Progress => "How finished it is",
+        PortsSort::Reviews => "Reviews",
+    };
+    // The columns say themselves when they set the order; the other two are named here.
+    let order = match app.ports_sort {
+        PortsSort::Graphics | PortsSort::Reviews => {
+            format!("By {}", sort_name(app.ports_sort).to_lowercase())
+        }
+        _ => "Sort".to_owned(),
+    };
+    let sort_menu = super::super::dropdown::choice_on(
+        app,
+        "ports-sort",
+        168.0,
+        div()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .py(px(4.0))
+            .text_color(rgb(p.muted))
+            .hover(|style| style.text_color(rgb(p.text)))
+            .child(order)
+            .child(
+                svg()
+                    .path("icons/chevron-down.svg")
+                    .size(px(10.0))
+                    .text_color(rgb(p.muted)),
+            ),
+        "Sort ports",
+        PortsSort::ALL
+            .into_iter()
+            .map(|sort| (sort_name(sort).to_owned(), sort == app.ports_sort))
+            .collect(),
+        p,
+        cx,
+        |this, index, _| {
+            this.sort_ports_by(PortsSort::ALL[index.min(PortsSort::ALL.len() - 1)]);
+        },
+    );
+    let headings = div()
+        .flex_none()
+        .w_full()
+        .px(px(20.0))
+        .pt(px(4.0))
         .flex()
         .items_center()
-        .gap(px(9.0))
-        .child(if incompat_checked {
-            div()
-                .w(px(15.0))
-                .h(px(15.0))
-                .rounded(px(3.0))
-                .bg(rgb(p.accent))
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(10.0))
-                .text_color(rgb(p.accent_text))
-                .child("✓")
-        } else {
-            div()
-                .w(px(15.0))
-                .h(px(15.0))
-                .rounded(px(3.0))
-                .border_1()
-                .border_color(rgb(p.line))
-                .bg(rgb(p.panel))
+        .gap(px(8.0))
+        .text_size(px(11.0))
+        .child(div().flex_1().min_w(px(0.0)).flex().child(sort_menu))
+        .when(!narrow, |row| {
+            row.child(sort_heading(app, PortsSort::Speed, "Fps", FPS_WIDTH, p, cx))
         })
-        .child(
-            div()
-                .text_size(px(11.0))
-                .text_color(rgb(p.text))
-                .child("Show incompatible"),
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.ports_show_incompatible = !this.ports_show_incompatible;
-            cx.notify();
-        }));
+        .child(sort_heading(
+            app,
+            PortsSort::Progress,
+            "Done",
+            DONE_WIDTH,
+            p,
+            cx,
+        ))
+        .child(sort_heading(app, PortsSort::Fit, "Fit", FIT_WIDTH, p, cx));
 
+    let windows = cfg!(target_os = "windows");
+    let blocked = |row: &PortRow| {
+        !row.installed && !vl_services::score::supported_here(row, &app.ports.rig, windows)
+    };
+    let blocked_count = rows_all.iter().filter(|row| blocked(row)).count();
+    let mut all_actions = div()
+        .flex_none()
+        .w_full()
+        .px(px(12.0))
+        .py(px(8.0))
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .border_t_1()
+        .border_color(rgb(p.line));
+    if blocked_count > 0 {
+        let shown = app.ports_show_incompatible;
+        all_actions = all_actions.child(
+            mini_action(
+                "ports-show-incompatible",
+                format!(
+                    "{} {blocked_count} that won't run here",
+                    if shown { "Hide" } else { "Show" }
+                ),
+                p,
+                cx,
+                |this, _, _| this.ports_show_incompatible = !this.ports_show_incompatible,
+            )
+            .tooltip(tip("Ports made for another graphics card or system", p)),
+        );
+    }
+    all_actions = all_actions.child(div().flex_1());
+    if rows_all.iter().any(|row| row.installed) {
+        all_actions = all_actions.child(
+            mini_action(
+                "ports-update-all",
+                "Update all",
+                p,
+                cx,
+                |this, _, cx| this.install_all_ports(true, cx),
+            )
+            .tooltip(tip(
+                "Checks every installed port and updates the ones that are behind. Versions you chose yourself stay.",
+                p,
+            )),
+        );
+    }
+    all_actions = all_actions.child(mini_action(
+        "ports-install-all",
+        "Install all",
+        p,
+        cx,
+        |this, _, cx| this.request_install_all(cx),
+    ));
+
+    // The full list is in two parts, each with a heading when both have something in them.
+    let here = visible.iter().filter(|row| row.installed).count();
+    let split = app.ports_filter == PortsFilter::All && here > 0 && here < visible.len();
     let selected_index = selected_id_ref.and_then(|id| {
         visible
             .iter()
@@ -2517,7 +3305,12 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         let mut scrolled = app.ports_scrolled_for.borrow_mut();
         let id = selected_id_ref.unwrap_or_default();
         if scrolled.as_deref() != Some(id) {
-            app.ports_scroll.scroll_to_item(index);
+            let headings = match (split, index < here) {
+                (false, _) => 0,
+                (true, true) => 1,
+                (true, false) => 2,
+            };
+            app.ports_scroll.scroll_to_item(index + headings);
             *scrolled = Some(id.to_owned());
         }
     }
@@ -2527,55 +3320,104 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .min_h(px(0.0))
         .overflow_y_scroll()
         .track_scroll(&app.ports_scroll)
-        .px(px(10.0))
-        .py(px(2.0));
+        .px(px(8.0))
+        // Room for the glow of a gold line on the first row.
+        .pt(px(4.0))
+        .pb(px(8.0));
     let page_seq = app.page_anim_seq.get();
     if visible.is_empty() {
-        list = list.child(
-            div()
-                .px(px(8.0))
-                .py(px(14.0))
-                .text_size(px(11.5))
-                .text_color(rgb(p.muted))
-                .child(if app.ports.rows.is_empty() {
-                    "Nothing to list — press Refresh once the trackers answer."
-                } else {
-                    "No ports match this filter."
-                }),
-        );
+        list = if app.ports.rows.is_empty() && app.tasks.contains_key("bg:ports-refresh") {
+            list.child(
+                widgets::skeleton_rows("ports-loading", 8, 42.0, p)
+                    .px(px(12.0))
+                    .py(px(12.0)),
+            )
+        } else {
+            list.child(
+                div()
+                    .px(px(12.0))
+                    .py(px(24.0))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(12.0))
+                    .text_size(px(13.0))
+                    .text_color(rgb(p.muted))
+                    .child(if app.ports.rows.is_empty() {
+                        "The list is empty. Press refresh to read it again."
+                    } else {
+                        "No port matches this search."
+                    })
+                    .when(!app.ports.rows.is_empty(), |note| {
+                        note.child(
+                            widgets::secondary_button("ports-empty-clear", "Show all ports", p)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.ports_search.clear();
+                                    this.ports_filter = PortsFilter::All;
+                                    cx.notify();
+                                }))
+                                .pad_focus(),
+                        )
+                    }),
+            )
+        };
     }
     for (index, row) in visible.iter().enumerate() {
         let selected = selected_id_ref.is_some_and(|id| id.eq_ignore_ascii_case(&row.id));
         let best = best_id.is_some_and(|id| id.eq_ignore_ascii_case(&row.id))
             && cfg!(target_os = "windows");
-        let progress = app.port_progress(&row.id);
-        let local = app
-            .ports
-            .installed_only
-            .contains(&row.id.trim().to_lowercase());
-        let queued = app.queued_install_position(&row.id).is_some();
-        let row_el = port_row(
-            row,
-            index,
-            ports_anim_seq,
+        let arrival = format!("{page_seq}-{}", app.ports_filter.label());
+        if split && (index == 0 || index == here) {
+            let (title, count) = if index == 0 {
+                ("On this PC", here)
+            } else {
+                ("Not installed", visible.len() - here)
+            };
+            list = list.child(widgets::slide(
+                div()
+                    .flex_none()
+                    .px(px(12.0))
+                    .pt(px(if index == 0 { 4.0 } else { 16.0 }))
+                    .pb(px(4.0))
+                    .flex()
+                    .gap(px(4.0))
+                    .text_size(px(11.0))
+                    .text_color(rgb(p.muted))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(p.text))
+                            .child(title),
+                    )
+                    .child(count.to_string()),
+                format!("ports-part-{title}-{arrival}"),
+                index,
+            ));
+        }
+        let state = RowState {
             selected,
             best,
-            local,
-            progress,
-            queued,
-            p,
-            cx,
-        )
-        .with_animation(
-            SharedString::from(format!("port-row-in-{}-{}", row.id, page_seq)),
-            widgets::stagger_animation(index),
-            |el, v| el.opacity(v).top(px(6.0 * (1.0 - v))),
-        );
-        list = list.child(row_el);
+            local: app
+                .ports
+                .installed_only
+                .contains(&row.id.trim().to_lowercase()),
+            queued: app.queued_install_position(&row.id).is_some(),
+            needs_update: app.port_needs_update(row),
+            blocked: blocked(row),
+            progress: app.port_progress(&row.id),
+            narrow,
+            page_seq,
+        };
+        list = list.child(widgets::slide(
+            port_row(row, index, &state, p, cx),
+            format!("port-row-in-{}-{arrival}", row.id),
+            index,
+        ));
     }
 
     let rail = div()
-        .w(px(344.0))
+        .flex_none()
+        .w(px(rail_width(app)))
         .min_w(px(300.0))
         .h_full()
         .flex()
@@ -2583,42 +3425,53 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .border_r_1()
         .border_color(rgb(p.line))
         .child(header)
-        .child(search)
+        .children(update_all)
         .child(filters)
-        .child(sort_row)
-        .child(incompat)
-        .child(list);
+        .child(headings)
+        .child(list)
+        .child(all_actions);
 
     let detail = if let Some(selected) = selected_id_ref
-        && let Some((index, row)) = rows_all
+        && let Some(row) = rows_all
             .iter()
-            .enumerate()
-            .find(|(_, row)| row.id.eq_ignore_ascii_case(selected))
+            .find(|row| row.id.eq_ignore_ascii_case(selected))
     {
+        let (head, body) = render_detail(app, row, ports_anim_seq, p, cx);
+        // The picture and the buttons stay; everything below them scrolls.
         div()
             .id("port-detail")
             .flex_1()
             .min_w(px(420.0))
             .h_full()
-            .overflow_y_scroll()
+            .flex()
+            .flex_col()
             .child(
                 div()
-                    .pl(px(28.0))
-                    .pr(px(46.0))
-                    .pt(px(16.0))
-                    .pb(px(24.0))
+                    .relative()
+                    .flex_none()
+                    .border_b_1()
+                    .border_color(rgb(p.line))
+                    .child(super::super::art::backdrop(&row.id, p))
+                    .child(head.pl(px(24.0)).pr(px(24.0)).pt(px(24.0)).pb(px(12.0))),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("port-body-{}", row.id)))
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_y_scroll()
                     .child(
-                        div()
-                            .child(render_detail(app, row, index, ports_anim_seq, p, cx))
+                        body.pl(px(24.0))
+                            .pr(px(24.0))
+                            .pt(px(16.0))
+                            .pb(px(24.0))
                             .with_animation(
                                 SharedString::from(format!(
                                     "port-detail-{}-{}",
                                     row.id, ports_anim_seq
                                 )),
-                                Animation::new(Duration::from_millis(130))
-                                    .with_easing(|t| 1.0 - (1.0 - t).powi(3))
-                                    .with_max_fps(60.0),
-                                |el, t| el.opacity(t),
+                                widgets::stagger_animation(0),
+                                |el, t| el.opacity(t).top(px(12.0 * (1.0 - t))),
                             ),
                     ),
             )
@@ -2632,7 +3485,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             .items_center()
             .justify_center()
             .child(
-                widgets::panel_card(p, 10.0)
+                widgets::panel_card(p, 16.0)
                     .p(px(24.0))
                     .flex()
                     .flex_col()
@@ -2647,13 +3500,13 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     ))
                     .child(
                         div()
-                            .mt(px(6.0))
+                            .mt(px(4.0))
                             .text_size(px(13.0))
                             .text_color(rgb(p.text))
                             .child(if rows_all.is_empty() {
-                                "Nothing to list — the port catalogue could not be read."
+                                "Nothing to list. The port catalogue could not be read."
                             } else {
-                                "Choose a port above."
+                                "Choose a port from the list."
                             }),
                     ),
             )
@@ -2667,16 +3520,99 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .child(detail)
         .into_any_element()
 }
+
+/// The list gives way to the port beside it on a small screen.
+fn rail_width(app: &LauncherApp) -> f32 {
+    if app.window_width.get() < 1120.0 {
+        300.0
+    } else {
+        344.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn gold_ring_sweep_moves_with_the_animation_clock() {
-        assert_eq!(gold_sweep(0.0), 0.0);
-        assert!((gold_sweep(0.25) - 0.25).abs() < 1e-6);
-        assert!((gold_sweep(0.75) - 0.75).abs() < 1e-6);
-        assert_eq!(gold_sweep(1.0), 0.0);
+    fn comparing_needs_both_numbers() {
+        assert_eq!(higher(60.0, 30.0), Winner::Left);
+        assert_eq!(higher(30.0, 60.0), Winner::Right);
+        assert_eq!(higher(60.0, 60.0), Winner::Nobody);
+        assert_eq!(higher(60.0, 0.0), Winner::Nobody);
+        // This port needs 6 GB and the other 8: with the sides the other way round, this one wins.
+        assert_eq!(higher(8.0, 6.0), Winner::Left);
+    }
+
+    #[test]
+    fn updates_side_text_matches_the_windows_states() {
+        let current = vl_services::updater::PortUpdateInfo {
+            update_available: false,
+            version_detail: "installed v1 · latest v1 · up to date".to_owned(),
+            ..Default::default()
+        };
+        assert_eq!(
+            updates_text("v1.0", true, true, true, Some(&current)),
+            "Pinned to v1.0 · Latest follows releases"
+        );
+        assert_eq!(
+            updates_text("", true, false, true, None),
+            "Checking this port's repository…"
+        );
+        assert_eq!(
+            updates_text("", false, true, true, Some(&current)),
+            "A newer build is available above."
+        );
+        assert_eq!(
+            updates_text("", false, false, true, Some(&current)),
+            "installed v1 · latest v1 · up to date"
+        );
+        let blank = vl_services::updater::PortUpdateInfo::default();
+        assert_eq!(
+            updates_text("", false, false, true, Some(&blank)),
+            "Up to date"
+        );
+        assert_eq!(
+            updates_text("", false, false, true, None),
+            "Not checked yet."
+        );
+        assert_eq!(
+            updates_text("", false, false, false, Some(&current)),
+            "Installing takes the latest version."
+        );
+    }
+
+    #[test]
+    fn the_gold_line_has_no_seam_and_goes_from_deep_to_light() {
+        assert_eq!(gold_step(0), GOLD_DEEP);
+        assert_eq!(gold_step(GOLD_STEPS / 2), GOLD_MID);
+        assert_eq!(gold_step(GOLD_STEPS), GOLD_LIGHT);
+        for spot in [0.0, 0.2, 0.7] {
+            // Once round the row, and once round the clock.
+            assert!((gold_light(spot, 0.3) - gold_light(spot + 1.0, 0.3)).abs() < 1e-4);
+            assert!((gold_light(spot, 0.0) - gold_light(spot, 1.0)).abs() < 1e-4);
+            assert!((0.0..=1.0).contains(&gold_light(spot, 0.3)));
+        }
+        assert!(gold_light(0.3, 0.3) > gold_light(0.55, 0.3));
+    }
+
+    #[test]
+    fn a_row_names_every_card_once_and_its_system_last() {
+        let p = &super::super::super::palette::PALETTES[0];
+        let names = |row: &PortRow| -> Vec<String> {
+            row_labels(row, p)
+                .into_iter()
+                .map(|(label, _)| label)
+                .collect()
+        };
+        let mut row = PortRow {
+            gpu_labels: vec!["nvidia".to_owned(), "AMD".to_owned(), "Linux".to_owned()],
+            linux_good: true,
+            ..PortRow::default()
+        };
+        assert_eq!(names(&row), ["NVIDIA", "AMD", "Linux"]);
+        row.linux_good = false;
+        assert_eq!(names(&row), ["NVIDIA", "AMD"]);
     }
 
     #[test]
@@ -2694,8 +3630,6 @@ mod tests {
         assert!((half.0 - (240.0 - inset - 4.4)).abs() < 1e-3);
         assert!((half.1 - (80.0 - inset)).abs() < 1e-3);
         assert!((three.1 - (80.0 - inset)).abs() < 1e-3 && three.0 < half.0);
-        let wrapped = shortest_wrap(0.9 * path.total, path.total);
-        assert!((wrapped + 0.1 * path.total).abs() < 1e-3);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Mod catalogue refresh, install, remove and verify (ported from C# `Mods.cs`).
 
 use crate::assets::AssetLayout;
-use crate::mods::ModsSnapshot;
+use crate::mods::{ModEntry, ModsSnapshot, image_cache_key, small_image_name};
 use crate::net;
 use crate::progress::Reporter;
 use crate::store;
@@ -14,19 +14,22 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use vl_core::count_text;
 use vl_core::settings::Settings;
 
 const CATALOGUE_URL: &str = "https://portwatch-vi.xyz/data/mods.json";
 /// How long a cached catalogue stays fresh for callers that do not force a refresh.
 const CATALOGUE_TTL_SECS: i64 = 3 * 3600;
 /// shortcut: refresh caches at most this many missing banners, the rest load lazily; raise if the Mods page feels slow
-const MAX_BANNER_DOWNLOADS: usize = 12;
+/// Wide enough for the big picture on top of the Mods page.
+const BANNER_WIDTH: u32 = 800;
 
 pub fn refresh_catalogue(
     local_root: &Path,
     _assets: Option<&AssetLayout>,
     settings: &Settings,
     progress: &Reporter,
+    force: bool,
 ) -> Result<String, String> {
     progress.progress(None, "Reading PortWatch's mod catalogue…");
     let cache = local_root.join("cache").join("mods.json");
@@ -37,7 +40,7 @@ pub fn refresh_catalogue(
         Some(settings),
         &cache,
         CATALOGUE_TTL_SECS,
-        true,
+        force,
         &|body| parse_catalogue(body.trim_start_matches('\u{feff}')).is_ok(),
     )
     .map_err(|error| format!("the catalogue could not be read: {error}"))?;
@@ -45,32 +48,96 @@ pub fn refresh_catalogue(
         progress.log(format!("kept the previous catalogue ({error})"));
     }
     let clean = text.trim_start_matches('\u{feff}');
-    let (root, listed) = parse_catalogue(clean)?;
+    let (_, listed) = parse_catalogue(clean)?;
 
-    let urls = banner_urls(&root);
-    let image_dir = local_root.join("cache").join("mod-images");
-    let mut attempted = 0usize;
-    let mut downloaded = 0usize;
-    for url in urls {
-        if attempted >= MAX_BANNER_DOWNLOADS {
-            break;
-        }
-        let path = image_dir.join(image_cache_key(&url));
-        if path.is_file() {
-            continue;
-        }
-        attempted += 1;
-        progress.progress(None, format!("Caching banner image {attempted}…"));
-        if net::download_to(&url, &path, Some(settings), &mut |_, _| {}).is_ok() {
-            downloaded += 1;
-        }
-    }
-    let mut summary = format!("{listed} mods cached");
-    if downloaded > 0 {
-        let _ = write!(summary, "; {downloaded} banner image(s) downloaded");
-    }
+    let summary = format!("{listed} mods cached");
     progress.progress(Some(100.0), summary.as_str());
     Ok(summary)
+}
+
+/// Writes a reduced still copy of a picture. Pictures come as large as 40 MB or as animations, and
+/// the Mods page would stall on them. False when it could not be read or written.
+fn shrink_banner(from: &Path, to: &Path) -> bool {
+    let Ok(bytes) = fs::read(from) else {
+        return false;
+    };
+    // By content, as the names have no ending.
+    let Ok(full) = image::load_from_memory(&bytes) else {
+        // An SVG or another small file the page can draw as it is.
+        return bytes.len() < 500_000 && crate::store::atomic_write(to, &bytes).is_ok();
+    };
+    let small = if full.width() > BANNER_WIDTH {
+        full.thumbnail(BANNER_WIDTH, BANNER_WIDTH * 2)
+    } else {
+        full
+    };
+    let mut out = std::io::Cursor::new(Vec::new());
+    let written = if small.color().has_alpha() {
+        small.write_to(&mut out, image::ImageFormat::Png)
+    } else {
+        small
+            .into_rgb8()
+            .write_to(&mut out, image::ImageFormat::Jpeg)
+    };
+    written.is_ok() && crate::store::atomic_write(to, out.get_ref()).is_ok()
+}
+
+/// Downloads any missing banner images for the installable catalogue, calling `on_ready` after
+/// each new image lands so the Mods page can show it without waiting for the whole list.
+pub fn cache_missing_banners(
+    local_root: &Path,
+    settings: &Settings,
+    assets: Option<&AssetLayout>,
+    mut on_ready: impl FnMut(),
+) -> Result<usize, String> {
+    let snapshot = ModsSnapshot::load(local_root, assets);
+    let image_dir = local_root.join("cache").join("mod-images");
+    let mut seen = HashSet::new();
+    let mut pending: Vec<(String, PathBuf)> = Vec::new();
+    for entry in snapshot.mods.iter().filter(|entry| entry.installable) {
+        let url = entry.image.trim();
+        if !(url.starts_with("https://") || url.starts_with("http://"))
+            || !seen.insert(url.to_owned())
+        {
+            continue;
+        }
+        if !image_dir.join(small_image_name(url)).is_file() {
+            pending.push((url.to_owned(), image_dir.join(image_cache_key(url))));
+        }
+    }
+    if pending.is_empty() {
+        return Ok(0);
+    }
+    let workers = 4usize.min(pending.len());
+    let mut queues: Vec<Vec<(String, PathBuf)>> = (0..workers).map(|_| Vec::new()).collect();
+    for (index, item) in pending.into_iter().enumerate() {
+        queues[index % workers].push(item);
+    }
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let mut downloaded = 0usize;
+    std::thread::scope(|scope| {
+        for queue in queues {
+            let tx = tx.clone();
+            let settings = settings.clone();
+            scope.spawn(move || {
+                for (url, path) in queue {
+                    // Older versions kept the pictures as they came.
+                    let there = path.is_file()
+                        || net::download_to(&url, &path, Some(&settings), &mut |_, _| {}).is_ok();
+                    if there && shrink_banner(&path, &path.with_file_name(small_image_name(&url))) {
+                        let _ = fs::remove_file(&path);
+                        let _ = tx.send(());
+                    }
+                }
+            });
+        }
+        drop(tx);
+        for () in rx {
+            downloaded += 1;
+            on_ready();
+        }
+    });
+    Ok(downloaded)
 }
 
 pub fn install(
@@ -81,6 +148,8 @@ pub fn install(
     mod_id: &str,
     progress: &Reporter,
 ) -> Result<String, String> {
+    let _guard = manifest_lock();
+    must_be_closed(port_id)?;
     let wanted = mod_id.trim();
     let snapshot = ModsSnapshot::load(local_root, assets);
     let Some(module) = snapshot
@@ -107,13 +176,10 @@ pub fn install(
     }
 
     let layout = ModLayout::for_port(local_root, settings, port_id);
-    if layout.family == "pengvin" {
-        return Err(format!(
-            "PengVIn loads its own native Linux .so mods from {} (the Mods page in PengVIn). Windows .dll/.asi mods do not work in PengVIn.",
-            layout.mods_dir.display()
-        ));
-    }
+    // It takes native Linux mods only, whatever a mod needs on the other ports.
+    let pengvin = layout.family == "pengvin";
     if let Some(rule) = rule
+        && !(pengvin && rule.assets.contains_key("pengvin"))
         && !family_allowed(rule, &layout.family)
     {
         let names = rule
@@ -127,8 +193,14 @@ pub fn install(
             family_label(&layout.family)
         ));
     }
-    let kind = rule.map(ModRule::kind).unwrap_or("auto");
-    let requires = rule.and_then(|rule| rule.requires.as_deref());
+    let kind = match rule {
+        _ if pengvin => "mods",
+        Some(rule) => rule.kind(),
+        None => guess_kind(module),
+    };
+    let requires = rule
+        .and_then(|rule| rule.requires.as_deref())
+        .filter(|_| !pengvin);
     let mut notes: Vec<String> = Vec::new();
 
     // Dependencies: install the loader the mod needs so the click produces a working mod.
@@ -157,16 +229,27 @@ pub fn install(
         );
     }
     if layout.family == "darner" {
-        ensure_darner_mods_setting();
+        ensure_darner_mods_setting(&layout);
     }
 
     progress.progress(
         None,
         format!("Finding the latest release of {}…", module.name),
     );
-    let release = resolve_release(settings, &module.repo)?;
+    let release = if module.repo_url.is_empty() {
+        resolve_release(settings, &module.repo)?
+    } else {
+        resolve_other_release(settings, module)?
+    };
     let temp = TempDir::new("vice-mod")?;
-    let asset_name = if kind == "kerosene" {
+    let asset_name = if pengvin {
+        pick_pengvin_asset(&release, rule).ok_or_else(|| {
+            format!(
+                "{} has no version for PengVIn, which only loads native Linux mods. Windows .dll and .asi mods do not work in it.",
+                module.name
+            )
+        })?
+    } else if kind == "kerosene" {
         pick_kerosene_asset(&release, &layout.family)?
     } else if kind == "vise-bundle" {
         let pattern = rule
@@ -191,9 +274,17 @@ pub fn install(
     download_with_progress(&asset.url, &file, settings, progress, &asset.name)?;
 
     let mut plan: Vec<PlannedFile> = Vec::new();
-    if asset.name.to_lowercase().ends_with(".zip") {
+    if is_mod_archive(&asset.name) {
         progress.progress(None, format!("Extracting {}…", asset.name));
-        let root = extract_root(&file, temp.path())?;
+        let mut root = extract_root(&file, temp.path())?;
+        if pengvin {
+            // Each of its mods keeps a folder of its own.
+            root = pengvin_root(&temp.path().join("x"));
+        } else if rule.is_none_or(|rule| rule.copy.is_empty() && rule.variants.is_empty())
+            && matches!(kind, "auto" | "mods" | "vise")
+        {
+            root = payload_root(&root);
+        }
         if kind == "auto" && requires.is_none() && !layout.has_vise() && has_vise_shape(&root) {
             progress.progress(None, "Installing the VISE mod loader…");
             ensure_vise(local_root, settings, port_id, &layout, progress)?;
@@ -251,6 +342,21 @@ pub fn install(
     if plan.is_empty() {
         return Err("No installable files were found in that release for this port.".to_owned());
     }
+    use_newest_vice_hook(&mut plan, settings, &layout, &temp, progress)?;
+    // Ports only load .dll files themselves: an .asi in the mods folder is ViceHook's to load.
+    if !pengvin
+        && !layout.has_vice_hook()
+        && plan
+            .iter()
+            .any(|item| item.dest == "mods" && item.rel.to_lowercase().ends_with(".asi"))
+        && !plan
+            .iter()
+            .any(|item| is_vice_hook(&normalize_rel(&item.rel)))
+    {
+        progress.progress(None, "Installing ViceHook…");
+        ensure_vice_hook(settings, &layout, progress)?;
+        notes.push("ViceHook installed on this port".to_owned());
+    }
 
     // Same mod reinstalled: its own previous files are free to replace.
     let mut replace_ids: HashSet<String> = rule
@@ -287,12 +393,14 @@ pub fn install(
     let mut map: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut copied: Vec<PlannedFile> = Vec::new();
     let mut skipped: Vec<String> = Vec::new();
+    let mut own_config: Vec<String> = Vec::new();
+    let mut added = NewFiles::default();
     let planned = plan.len();
     for (index, item) in plan.iter().enumerate() {
         if index == 0 || index % 8 == 0 || index == planned - 1 {
             progress.progress(
                 Some((index + 1) as f64 * 100.0 / planned as f64),
-                format!("Copying files — {} of {planned}", index + 1),
+                format!("Copying files: {} of {planned}", index + 1),
             );
         }
         let Some(dir) = layout.dir_for(&item.dest) else {
@@ -316,6 +424,10 @@ pub fn install(
         let key = path_key(&item.dest, &rel);
         let target = dir.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         if item.dest == "vise" && rel.eq_ignore_ascii_case("vise.ini") && target.is_file() {
+            // The user's own settings: kept, and still part of this mod.
+            if !claimed.contains_key(&key) {
+                own_config.push(rel.clone());
+            }
             skipped.push(rel);
             continue;
         }
@@ -328,6 +440,7 @@ pub fn install(
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
         }
+        added.note(&target, &dir);
         fs::copy(&item.source, &target).map_err(|error| {
             format!("{} -> {}: {error}", item.source.display(), target.display())
         })?;
@@ -385,10 +498,14 @@ pub fn install(
     }
 
     // Files dropped by the new version (or written by the old installer to the wrong folder) go away.
-    let new_keys: HashSet<String> = copied
+    let mut new_keys: HashSet<String> = copied
         .iter()
         .map(|entry| path_key(&entry.dest, &entry.rel))
         .collect();
+    for rel in own_config {
+        new_keys.insert(path_key("vise", &rel));
+        map.entry("vise".to_owned()).or_default().push(rel);
+    }
     let mut removed_indices = replaced_indices.clone();
     if let Some(index) = previous_index {
         removed_indices.insert(index);
@@ -396,7 +513,12 @@ pub fn install(
     if !removed_indices.is_empty() {
         progress.progress(None, "Removing old files…");
         for index in &removed_indices {
-            delete_files(&layout, &installed[*index], &new_keys);
+            let old = &installed[*index];
+            if off_dir(local_root, port_id, &old.mod_id).is_dir() {
+                forget_off(local_root, port_id, &old.mod_id);
+            } else {
+                delete_files(&layout, old, &new_keys);
+            }
         }
     }
     let mut kept: Vec<InstalledEntry> = installed
@@ -422,6 +544,8 @@ pub fn install(
         hashes: BTreeMap::new(),
     });
     save_installed(local_root, &kept)?;
+    added.keep();
+    forget_off(local_root, port_id, &module.id);
     if let Some(rule) = rule
         && !rule.note.trim().is_empty()
     {
@@ -429,16 +553,16 @@ pub fn install(
     }
     progress.progress(Some(100.0), "Done");
     let mut summary = format!(
-        "{} file(s) added to {} ({})",
-        copied.len(),
+        "{} added to {} ({})",
+        count_text(copied.len(), "file"),
         layout.mods_dir.display(),
         release.tag
     );
     if !skipped.is_empty() {
         let _ = write!(
             summary,
-            " · {} file(s) kept or owned by another mod",
-            skipped.len()
+            " · {} kept or owned by another mod",
+            count_text(skipped.len(), "file")
         );
     }
     if !notes.is_empty() {
@@ -456,6 +580,8 @@ pub fn install_custom(
     name: &str,
     progress: &Reporter,
 ) -> Result<String, String> {
+    let _guard = manifest_lock();
+    must_be_closed(port_id)?;
     progress.progress(None, "Preparing the mod file…");
     let layout = ModLayout::for_port(local_root, settings, port_id);
     if layout.family == "pengvin" {
@@ -475,6 +601,7 @@ pub fn install_custom(
         .unwrap_or("mod")
         .to_lowercase();
     let id = format!("custom-{stem}");
+    let custom_id = id.clone();
     let installed = read_installed(local_root)?;
     let previous_index = installed.iter().position(|entry| {
         entry.port_id.eq_ignore_ascii_case(port_id) && entry.mod_id.eq_ignore_ascii_case(&id)
@@ -494,10 +621,10 @@ pub fn install_custom(
         .unwrap_or("mod")
         .to_owned();
     let _cleanup;
-    if source_name.to_lowercase().ends_with(".zip") {
+    if is_mod_archive(&source_name) {
         progress.progress(None, format!("Extracting {source_name}…"));
         let temp = TempDir::new("vice-mod-c")?;
-        let root = extract_root(source, temp.path())?;
+        let root = payload_root(&extract_root(source, temp.path())?);
         auto_mods_plan(&root, &mut plan);
         _cleanup = Some(temp);
     } else {
@@ -511,12 +638,13 @@ pub fn install_custom(
 
     let mut files: Vec<String> = Vec::new();
     let mut skipped: Vec<String> = Vec::new();
+    let mut added = NewFiles::default();
     let total = plan.len();
     for (index, item) in plan.iter().enumerate() {
         if index == 0 || index % 8 == 0 || index == total - 1 {
             progress.progress(
                 Some((index + 1) as f64 * 100.0 / total as f64),
-                format!("Copying files — {} of {total}", index + 1),
+                format!("Copying files: {} of {total}", index + 1),
             );
         }
         let rel = normalize_rel(&item.rel);
@@ -536,19 +664,27 @@ pub fn install_custom(
             fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
         }
         if !same_path(&item.source, &target) {
+            added.note(&target, &folder);
             fs::copy(&item.source, &target).map_err(|error| {
                 format!("{} -> {}: {error}", item.source.display(), target.display())
             })?;
         }
         files.push(rel);
     }
-    if files.is_empty() && skipped.is_empty() {
-        return Err("No files found to add.".to_owned());
+    if files.is_empty() {
+        return Err(if skipped.is_empty() {
+            "No files found to add."
+        } else {
+            "Another mod on this port already has these files. Remove it first."
+        }
+        .to_owned());
     }
     if let Some(index) = previous_index {
         progress.progress(None, "Removing old files…");
         let keep: HashSet<String> = files.iter().map(|file| path_key("mods", file)).collect();
-        delete_files(&layout, &installed[index], &keep);
+        if !off_dir(local_root, port_id, &custom_id).is_dir() {
+            delete_files(&layout, &installed[index], &keep);
+        }
     }
     let mut kept: Vec<InstalledEntry> = installed
         .into_iter()
@@ -571,17 +707,19 @@ pub fn install_custom(
         hashes: BTreeMap::new(),
     });
     save_installed(local_root, &kept)?;
+    added.keep();
+    forget_off(local_root, port_id, &custom_id);
     progress.progress(Some(100.0), "Done");
     let mut summary = format!(
-        "{} file(s) added to {} (custom)",
-        files.len(),
+        "{} added to {} (custom)",
+        count_text(files.len(), "file"),
         folder.display()
     );
     if !skipped.is_empty() {
         let _ = write!(
             summary,
-            " · {} file(s) belong to another mod",
-            skipped.len()
+            " · {} owned by another mod",
+            count_text(skipped.len(), "file")
         );
     }
     Ok(summary)
@@ -594,12 +732,14 @@ pub fn remove(
     mod_id: &str,
     progress: &Reporter,
 ) -> Result<String, String> {
+    let _guard = manifest_lock();
+    must_be_closed(port_id)?;
     progress.progress(None, "Finding the mod's files…");
     let mut installed = read_installed(local_root)?;
     let Some(index) = installed.iter().position(|entry| {
         entry.port_id.eq_ignore_ascii_case(port_id) && entry.mod_id.eq_ignore_ascii_case(mod_id)
     }) else {
-        return Ok("Removed 0 file(s)".to_owned());
+        return Ok("Removed 0 files".to_owned());
     };
     let layout = ModLayout::for_port(local_root, settings, port_id);
     let mut targets: Vec<(PathBuf, PathBuf)> = Vec::new();
@@ -628,26 +768,182 @@ pub fn remove(
     }
     let total = targets.len();
     let mut removed = 0usize;
+    let mut locked = 0usize;
     progress.progress(
         (total > 0).then_some(0.0),
-        format!("Removing files — 0 of {total}"),
+        format!("Removing files: 0 of {total}"),
     );
+    // A switched-off mod has no files in the port; anything at those paths now is someone else's.
+    let off = off_dir(local_root, port_id, mod_id).is_dir();
     for (index, (full, stop_at)) in targets.iter().enumerate() {
-        if full.is_file() {
-            try_delete_file(full, stop_at);
-            removed += 1;
+        if !off && full.is_file() {
+            if try_delete_file(full, stop_at) {
+                removed += 1;
+            } else {
+                locked += 1;
+            }
         }
         if index == 0 || (index + 1) % 32 == 0 || index + 1 == total {
             progress.progress(
                 Some((index + 1) as f64 * 100.0 / total as f64),
-                format!("Removing files — {} of {total}", index + 1),
+                format!("Removing files: {} of {total}", index + 1),
             );
         }
     }
+    if locked > 0 {
+        // Keep the mod listed: its files are still there and it can be removed again.
+        return Err(format!(
+            "Could not remove {}: still in use. Close the game and try again.",
+            count_text(locked, "file")
+        ));
+    }
     installed.remove(index);
     save_installed(local_root, &installed)?;
-    progress.progress(Some(100.0), format!("Removed {removed} file(s)"));
-    Ok(format!("Removed {removed} file(s)"))
+    forget_off(local_root, port_id, mod_id);
+    progress.progress(
+        Some(100.0),
+        format!("Removed {}", count_text(removed, "file")),
+    );
+    Ok(format!("Removed {}", count_text(removed, "file")))
+}
+
+/// A running game holds some of its mod files open, and a session without mods has them set aside.
+fn must_be_closed(port_id: &str) -> Result<(), String> {
+    if crate::install::is_running(port_id) {
+        return Err("Close the port before changing its mods.".to_owned());
+    }
+    Ok(())
+}
+
+/// Where a switched-off mod keeps its files. The folder being there is what "off" means.
+pub fn off_dir(local_root: &Path, port_id: &str, mod_id: &str) -> PathBuf {
+    let safe = |text: &str| -> String {
+        text.trim()
+            .to_lowercase()
+            .chars()
+            .map(|ch| {
+                if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                    ch
+                } else {
+                    '_'
+                }
+            })
+            .collect()
+    };
+    local_root
+        .join("mods")
+        .join("off")
+        .join(safe(port_id))
+        .join(safe(mod_id))
+}
+
+/// Switches one mod on or off by moving its files in or out of the port. Files are copied first
+/// and only then removed, so a failure part way leaves the mod as it was.
+pub fn set_enabled(
+    local_root: &Path,
+    settings: &Settings,
+    port_id: &str,
+    mod_id: &str,
+    on: bool,
+) -> Result<String, String> {
+    let _guard = manifest_lock();
+    must_be_closed(port_id)?;
+    let installed = read_installed(local_root)?;
+    let Some(entry) = installed.iter().find(|entry| {
+        entry.port_id.eq_ignore_ascii_case(port_id) && entry.mod_id.eq_ignore_ascii_case(mod_id)
+    }) else {
+        return Err(format!("{mod_id} is not installed on {port_id}."));
+    };
+    if entry.layout_version < 2 {
+        return Err(
+            "An older version added this mod. Remove it and add it again first.".to_owned(),
+        );
+    }
+    let off = off_dir(local_root, port_id, mod_id);
+    if off.is_dir() != on {
+        return Ok(format!(
+            "{} is already {}",
+            entry.name,
+            if on { "on" } else { "off" }
+        ));
+    }
+    let layout = ModLayout::for_port(local_root, settings, port_id);
+    // (in the port, set aside, folder the port copy belongs to)
+    let mut files: Vec<(PathBuf, PathBuf, PathBuf)> = Vec::new();
+    for (dest, rels) in &entry.file_map {
+        let Some(dir) = layout.dir_for(dest) else {
+            continue;
+        };
+        for rel in rels {
+            let rel = normalize_rel(rel);
+            if rel.split('/').any(|part| part == "..") {
+                return Err(format!("{rel} is not a safe file path."));
+            }
+            let rel = rel.replace('/', std::path::MAIN_SEPARATOR_STR);
+            files.push((dir.join(&rel), off.join(dest).join(&rel), dir.clone()));
+        }
+    }
+    let copy = |from: &Path, to: &Path| -> Result<(), String> {
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+        }
+        fs::copy(from, to)
+            .map(|_| ())
+            .map_err(|error| format!("{}: {error}", to.display()))
+    };
+
+    if on {
+        let waiting: Vec<_> = files
+            .iter()
+            .filter(|(_, aside, _)| aside.is_file())
+            .collect();
+        if let Some((live, _, _)) = waiting.iter().find(|(live, _, _)| live.exists()) {
+            return Err(format!(
+                "{} is in the port already, from another mod or an update. Remove this mod and add it again.",
+                live.display()
+            ));
+        }
+        for (index, (live, aside, _)) in waiting.iter().enumerate() {
+            if let Err(error) = copy(aside, live) {
+                for (live, _, dir) in &waiting[..=index] {
+                    try_delete_file(live, dir);
+                }
+                return Err(format!("Could not switch the mod on. {error}"));
+            }
+        }
+        fs::remove_dir_all(&off).map_err(|error| format!("{}: {error}", off.display()))?;
+        return Ok(format!("{} is on", entry.name));
+    }
+
+    let live: Vec<_> = files.iter().filter(|(live, _, _)| live.is_file()).collect();
+    if live.is_empty() {
+        return Err("None of this mod's files are in the port. Add it again.".to_owned());
+    }
+    for (from, to, _) in &live {
+        if let Err(error) = copy(from, to) {
+            let _ = fs::remove_dir_all(&off);
+            return Err(format!("Could not switch the mod off. {error}"));
+        }
+    }
+    for (index, (from, _, dir)) in live.iter().enumerate() {
+        if !try_delete_file(from, dir) {
+            // In use: put back what already left.
+            let mut whole = true;
+            for (from, aside, _) in &live[..index] {
+                whole &= copy(aside, from).is_ok();
+            }
+            if whole {
+                let _ = fs::remove_dir_all(&off);
+            }
+            return Err("A file of this mod is in use. Close the game and try again.".to_owned());
+        }
+    }
+    Ok(format!("{} is off", entry.name))
+}
+
+/// A mod that was removed or added afresh has nothing left to switch back on.
+fn forget_off(local_root: &Path, port_id: &str, mod_id: &str) {
+    let _ = fs::remove_dir_all(off_dir(local_root, port_id, mod_id));
 }
 
 pub fn verify(
@@ -666,7 +962,7 @@ pub fn verify(
     if entry.layout_version < 2 {
         if matches!(layout.family.as_str(), "victory" | "darner" | "minixs") {
             return Err(
-                "installed by an older version into the wrong folder — reinstall it".to_owned(),
+                "installed by an older version into the wrong folder, reinstall it".to_owned(),
             );
         }
         // shortcut: rule-based legacy diagnosis needs the AssetLayout, which this signature lacks
@@ -680,9 +976,12 @@ pub fn verify(
             })
             .count();
         return if missing == 0 {
-            Ok(format!("ok — {} file(s) present", entry.files.len()))
+            Ok(format!(
+                "ok, {} present",
+                count_text(entry.files.len(), "file")
+            ))
         } else {
-            Err(format!("{missing} file(s) missing"))
+            Err(format!("{} missing", count_text(missing, "file")))
         };
     }
     let mut gone: Vec<String> = Vec::new();
@@ -708,20 +1007,20 @@ pub fn verify(
     }
     if gone.is_empty() && changed.is_empty() {
         let count: usize = entry.file_map.values().map(Vec::len).sum();
-        Ok(format!("ok — {count} file(s) present"))
+        Ok(format!("ok, {} present", count_text(count, "file")))
     } else {
         let mut parts: Vec<String> = Vec::new();
         if !gone.is_empty() {
             parts.push(format!(
-                "{} file(s) missing ({})",
-                gone.len(),
+                "{} missing ({})",
+                count_text(gone.len(), "file"),
                 gone.iter().take(2).cloned().collect::<Vec<_>>().join(", ")
             ));
         }
         if !changed.is_empty() {
             parts.push(format!(
-                "{} file(s) changed ({})",
-                changed.len(),
+                "{} changed ({})",
+                count_text(changed.len(), "file"),
                 changed
                     .iter()
                     .take(2)
@@ -736,6 +1035,9 @@ pub fn verify(
 
 /// Parks installed mods for a launch without mods and returns the stash token.
 pub fn park_mods(local_root: &Path, settings: &Settings, port_id: &str) -> Result<String, String> {
+    // An earlier session may have left mods parked. They go back first, so the folder about to be
+    // renamed holds everything and nothing parked is ever overwritten.
+    unpark_mods(local_root, settings, port_id)?;
     let layout = ModLayout::for_port(local_root, settings, port_id);
     let mut dirs = vec![layout.mods_dir.clone()];
     if layout.has_vise() {
@@ -744,16 +1046,15 @@ pub fn park_mods(local_root: &Path, settings: &Settings, port_id: &str) -> Resul
     }
     let mut parked: Vec<String> = Vec::new();
     let mut seen = HashSet::new();
+    let mut failed = None;
     for dir in dirs {
         if !seen.insert(dir.to_string_lossy().to_lowercase()) || !dir.is_dir() {
             continue;
         }
         let off = append_off(&dir);
-        if off.is_dir() {
-            let _ = fs::remove_dir_all(&off);
-        }
-        if fs::rename(&dir, &off).is_ok() {
-            parked.push(off.display().to_string());
+        match fs::rename(&dir, &off) {
+            Ok(()) => parked.push(off.display().to_string()),
+            Err(error) => failed = Some(format!("{}: {error}", dir.display())),
         }
     }
     let stored = if parked.is_empty() {
@@ -768,20 +1069,24 @@ pub fn park_mods(local_root: &Path, settings: &Settings, port_id: &str) -> Resul
     };
     store::update_state(local_root, settings, port_id, &[("modsParked", stored)])
         .map_err(|error| error.to_string())?;
+    if let Some(error) = failed {
+        let _ = unpark_mods(local_root, settings, port_id);
+        return Err(format!("Could not set the mods aside. {error}"));
+    }
     Ok(parked.join("\n"))
 }
 
-pub fn unpark_mods(local_root: &Path, settings: &Settings, port_id: &str) {
+/// Puts parked mods back. Safe to call at any time while the port is not running.
+pub fn unpark_mods(local_root: &Path, settings: &Settings, port_id: &str) -> Result<(), String> {
     let layout = ModLayout::for_port(local_root, settings, port_id);
-    let mut candidates: Vec<PathBuf> = Vec::new();
     let state = store::load_state(local_root, settings, port_id);
-    if let Some(items) = state.get("modsParked").and_then(Value::as_array) {
-        for item in items {
-            if let Some(text) = item.as_str() {
-                candidates.push(PathBuf::from(text));
-            }
-        }
-    }
+    let recorded = state.get("modsParked").and_then(Value::as_array);
+    let mut candidates: Vec<PathBuf> = recorded
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(PathBuf::from)
+        .collect();
     for dir in [
         layout.mods_dir,
         layout.vise_plugins_dir,
@@ -791,25 +1096,196 @@ pub fn unpark_mods(local_root: &Path, settings: &Settings, port_id: &str) {
     }
     let mut seen = HashSet::new();
     for off in candidates {
-        if !seen.insert(off.to_string_lossy().to_lowercase()) {
+        if !seen.insert(off.to_string_lossy().to_lowercase()) || !off.is_dir() {
             continue;
         }
         let Some(dir) = strip_off(&off) else {
             continue;
         };
-        if off.is_dir() && !dir.exists() {
-            if let Some(parent) = dir.parent() {
-                let _ = fs::create_dir_all(parent);
-            }
-            let _ = fs::rename(&off, &dir);
+        merge_back(&off, &dir).map_err(|error| {
+            format!(
+                "Could not put the mods back from {}: {error}",
+                off.display()
+            )
+        })?;
+    }
+    if recorded.is_some() {
+        store::update_state(
+            local_root,
+            settings,
+            port_id,
+            &[("modsParked", Value::Null)],
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// Puts mods back for every port whose last "launch without mods" was cut short.
+pub fn unpark_stranded(local_root: &Path, settings: &Settings) {
+    for dir in dir_entries(&crate::ports::workspace_path(local_root, settings)) {
+        let Some(id) = dir.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let parked = dir.is_dir()
+            && store::load_state(local_root, settings, id)
+                .get("modsParked")
+                .is_some_and(Value::is_array);
+        if parked && !crate::install::is_running(id) {
+            let _ = unpark_mods(local_root, settings, id);
         }
     }
-    let _ = store::update_state(
-        local_root,
-        settings,
-        port_id,
-        &[("modsParked", Value::Null)],
-    );
+}
+
+/// Moves a parked folder back. When the port or the user made a new folder meanwhile, both sets are
+/// kept: files only the parked set has move in, and an older copy of a file that is in both goes to
+/// `<folder>.replaced` instead of being deleted.
+fn merge_back(off: &Path, dir: &Path) -> io::Result<()> {
+    if !dir.exists() {
+        if let Some(parent) = dir.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        return fs::rename(off, dir);
+    }
+    let mut replaced = dir.file_name().unwrap_or_default().to_os_string();
+    replaced.push(".replaced");
+    let replaced = dir.with_file_name(replaced);
+    for file in files_under(off) {
+        let Ok(rel) = file.strip_prefix(off) else {
+            continue;
+        };
+        let mut target = dir.join(rel);
+        if target.exists() {
+            if fs::read(&target).ok() == fs::read(&file).ok() {
+                fs::remove_file(&file)?;
+                continue;
+            }
+            target = replaced.join(rel);
+            let _ = fs::remove_file(&target);
+        }
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::rename(&file, &target)?;
+    }
+    fs::remove_dir_all(off)
+}
+
+/// Mod installs and removals each rewrite `installed.json`; one at a time, or entries get lost.
+fn manifest_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+/// Copies files recorded in installed.json for this port under its folder into a temp stash
+/// before an update re-extracts the folders, so installed mods and loaders survive.
+pub fn stash_port_files(local_root: &Path, settings: &Settings, port_id: &str) -> Option<PathBuf> {
+    let installed = read_installed(local_root).ok()?;
+    let layout = ModLayout::for_port(local_root, settings, port_id);
+    let port_root = store::port_dir(local_root, settings, port_id);
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|span| span.as_nanos())
+        .unwrap_or(0);
+    let safe_id: String = port_id
+        .trim()
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
+        .collect();
+    let stash = std::env::temp_dir().join(format!(
+        "vl-mod-stash-{}-{safe_id}-{unique}",
+        std::process::id()
+    ));
+    let mut copied = 0usize;
+    for full in recorded_port_files(&installed, &layout, port_id) {
+        let Ok(rel) = full.strip_prefix(&port_root) else {
+            continue;
+        };
+        if !full.is_file() {
+            continue;
+        }
+        let dest = stash.join(rel);
+        if let Some(parent) = dest.parent()
+            && fs::create_dir_all(parent).is_err()
+        {
+            continue;
+        }
+        if fs::copy(&full, &dest).is_ok() {
+            copied += 1;
+        }
+    }
+    if copied == 0 {
+        let _ = fs::remove_dir_all(&stash);
+        return None;
+    }
+    Some(stash)
+}
+
+/// Restores stashed mod files that an update extraction removed, then deletes the stash.
+pub fn restore_port_files(
+    local_root: &Path,
+    settings: &Settings,
+    port_id: &str,
+    stash: Option<&Path>,
+) {
+    let Some(stash) = stash else {
+        return;
+    };
+    if let Ok(installed) = read_installed(local_root) {
+        let layout = ModLayout::for_port(local_root, settings, port_id);
+        let port_root = store::port_dir(local_root, settings, port_id);
+        for full in recorded_port_files(&installed, &layout, port_id) {
+            if full.exists() {
+                continue;
+            }
+            let Ok(rel) = full.strip_prefix(&port_root) else {
+                continue;
+            };
+            let saved = stash.join(rel);
+            if !saved.is_file() {
+                continue;
+            }
+            if let Some(parent) = full.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let _ = fs::copy(&saved, &full);
+        }
+    }
+    let _ = fs::remove_dir_all(stash);
+}
+
+fn recorded_port_files(
+    installed: &[InstalledEntry],
+    layout: &ModLayout,
+    port_id: &str,
+) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for entry in installed {
+        if !entry.port_id.eq_ignore_ascii_case(port_id.trim()) {
+            continue;
+        }
+        if entry.layout_version >= 2 {
+            for (dest, rels) in &entry.file_map {
+                let Some(dir) = layout.dir_for(dest) else {
+                    continue;
+                };
+                for rel in rels {
+                    files.push(
+                        dir.join(normalize_rel(rel).replace('/', std::path::MAIN_SEPARATOR_STR)),
+                    );
+                }
+            }
+        } else {
+            for dir in layout.legacy_mods_dirs() {
+                for rel in &entry.files {
+                    files.push(
+                        dir.join(normalize_rel(rel).replace('/', std::path::MAIN_SEPARATOR_STR)),
+                    );
+                }
+            }
+        }
+    }
+    files
 }
 
 // ---------------------------------------------------------------- catalogue / rules
@@ -834,39 +1310,6 @@ fn parse_catalogue(text: &str) -> Result<(Value, usize), String> {
         return Err("the catalogue carried no mods".to_owned());
     }
     Ok((root, listed))
-}
-
-fn banner_urls(root: &Value) -> Vec<String> {
-    let mut urls = Vec::new();
-    let mut seen = HashSet::new();
-    if let Some(items) = root.get("mods").and_then(Value::as_array) {
-        for item in items {
-            let Some(url) = item
-                .get("gh")
-                .and_then(|gh| gh.get("image"))
-                .and_then(Value::as_str)
-            else {
-                continue;
-            };
-            let url = url.trim();
-            if !(url.starts_with("https://") || url.starts_with("http://")) {
-                continue;
-            }
-            if seen.insert(url.to_owned()) {
-                urls.push(url.to_owned());
-            }
-        }
-    }
-    urls
-}
-
-fn image_cache_key(url: &str) -> String {
-    let digest = Sha256::digest(url.as_bytes());
-    let mut key = String::with_capacity(64);
-    for byte in digest {
-        let _ = write!(key, "{byte:02x}");
-    }
-    key
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1121,12 +1564,13 @@ fn family_label(family: &str) -> &'static str {
     match family {
         "larp" => "larp / LarpCity",
         "dilih" => "DILIH",
-        "vodka" => "Vodka",
+        "vodka" => "Vodka, Tequila and Suspect",
         "whiskey" => "Whiskey",
         "minixs" => "MiniXS",
         "shadder" => "SHADDER",
         "victory" => "VIctory",
         "darner" => "Darner",
+        "coroq" => "Coroq",
         "pengvin" => "PengVIn",
         _ => "this port",
     }
@@ -1185,6 +1629,33 @@ fn read_installed(local_root: &Path) -> Result<Vec<InstalledEntry>, String> {
             path.display()
         )
     })
+}
+
+/// The ids of the mods on a port, on or off.
+pub(crate) fn installed_ids(local_root: &Path, port_id: &str) -> Result<Vec<String>, String> {
+    Ok(installed_files(local_root, port_id)?
+        .into_iter()
+        .map(|(id, _, _)| id)
+        .collect())
+}
+
+/// Id, name and files of every mod on a port.
+pub(crate) fn installed_files(
+    local_root: &Path,
+    port_id: &str,
+) -> Result<Vec<(String, String, Vec<String>)>, String> {
+    Ok(read_installed(local_root)?
+        .into_iter()
+        .filter(|entry| entry.port_id.eq_ignore_ascii_case(port_id))
+        .map(|entry| {
+            let files = if entry.file_map.is_empty() {
+                entry.files
+            } else {
+                entry.file_map.into_values().flatten().collect()
+            };
+            (entry.mod_id, entry.name, files)
+        })
+        .collect())
 }
 
 fn save_installed(local_root: &Path, entries: &[InstalledEntry]) -> Result<(), String> {
@@ -1276,9 +1747,35 @@ fn path_eq_ignore_case(a: &Path, b: &Path) -> bool {
         .eq_ignore_ascii_case(b.to_string_lossy().trim_end_matches(['\\', '/']))
 }
 
-fn try_delete_file(full: &Path, stop_at: &Path) {
-    if full.is_file() {
-        let _ = fs::remove_file(full);
+/// Files an install added. Dropping this takes them away again, unless the install was recorded.
+#[derive(Default)]
+struct NewFiles(Vec<(PathBuf, PathBuf)>);
+
+impl NewFiles {
+    /// Call before writing `target`. A file that is already there is not ours to remove.
+    fn note(&mut self, target: &Path, dir: &Path) {
+        if !target.exists() {
+            self.0.push((target.to_path_buf(), dir.to_path_buf()));
+        }
+    }
+
+    fn keep(mut self) {
+        self.0.clear();
+    }
+}
+
+impl Drop for NewFiles {
+    fn drop(&mut self) {
+        for (file, dir) in &self.0 {
+            try_delete_file(file, dir);
+        }
+    }
+}
+
+/// Deletes a file and the folders it leaves empty. False when the file is still there.
+fn try_delete_file(full: &Path, stop_at: &Path) -> bool {
+    if full.is_file() && fs::remove_file(full).is_err() {
+        return false;
     }
     let stop = stop_at
         .to_string_lossy()
@@ -1304,6 +1801,7 @@ fn try_delete_file(full: &Path, stop_at: &Path) {
             break;
         }
     }
+    true
 }
 
 // ---------------------------------------------------------------- port layout
@@ -1312,6 +1810,7 @@ fn try_delete_file(full: &Path, stop_at: &Path) {
 struct ModLayout {
     family: String,
     app_dir: PathBuf,
+    local_appdata: PathBuf,
     mods_dir: PathBuf,
     loader_dir: Option<PathBuf>,
     vise_dir: PathBuf,
@@ -1359,7 +1858,30 @@ impl ModLayout {
         let port_id = port_id.trim();
         let app = store::app_dir(local_root, settings, port_id);
         let port_dir = store::port_dir(local_root, settings, port_id);
-        let local = vl_platform::data_home();
+        // On Linux the Windows ports see %LOCALAPPDATA% inside their Proton prefix.
+        let local = if cfg!(target_os = "linux") {
+            port_dir
+                .join("compatdata")
+                .join("pfx")
+                .join("drive_c")
+                .join("users")
+                .join("steamuser")
+                .join("AppData")
+                .join("Local")
+        } else {
+            vl_platform::data_home()
+        };
+        let pengvin_data = std::env::var_os("XDG_DATA_HOME")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                std::env::var_os("USERPROFILE")
+                    .or_else(|| std::env::var_os("HOME"))
+                    .map(PathBuf::from)
+                    .unwrap_or_else(vl_platform::data_home)
+                    .join(".local")
+                    .join("share")
+            });
         let id = port_id.to_lowercase();
         let game_dir = port_dir.join("game");
         let bin_dir = app.join("bin");
@@ -1371,7 +1893,7 @@ impl ModLayout {
         if id == "pengvin" {
             // PengVIn has its own native .so mod loader and builds its mods from source.
             family = "pengvin".to_owned();
-            mods_dir = local.join("PengVIn").join("mods");
+            mods_dir = pengvin_data.join("PengVIn").join("mods");
         } else if bin_dir.join("larp.exe").is_file() {
             exe_dir = bin_dir.clone();
             family = if id == "larp-dilih" || app.join("dilih-stable.exe").is_file() {
@@ -1382,7 +1904,15 @@ impl ModLayout {
             .to_owned();
             mods_dir = app.join("mods");
             loader_dir = Some(exe_dir.clone());
-        } else if app.join("vodka.exe").is_file() {
+        } else if [
+            "vodka.exe",
+            "vodka-continued.exe",
+            "tequila.exe",
+            "victory-suspect.exe",
+        ]
+        .iter()
+        .any(|exe| app.join(exe).is_file())
+        {
             exe_dir = app.clone();
             family = "vodka".to_owned();
             mods_dir = app.join("mods");
@@ -1392,6 +1922,11 @@ impl ModLayout {
             family = "whiskey".to_owned();
             mods_dir = app.join("mods");
             loader_dir = Some(app.clone());
+        } else if id == "coroq" {
+            // The engine only looks here, and COROQ_MODS tells it to load what it finds.
+            exe_dir = app.join("native");
+            family = "coroq".to_owned();
+            mods_dir = local.join("Coroq").join("mods");
         } else if app.join("MiniXS.exe").is_file() {
             exe_dir = app.clone();
             family = "minixs".to_owned();
@@ -1480,6 +2015,7 @@ impl ModLayout {
         Self {
             family,
             app_dir: app,
+            local_appdata: local,
             mods_dir,
             loader_dir,
             vise_dir,
@@ -1584,6 +2120,14 @@ fn wildcard_base(pattern: &str) -> String {
 
 /// Case-insensitive glob where `*`/`?` stay inside a path segment and `**` crosses `/`.
 fn glob_match(pattern: &str, text: &str) -> bool {
+    // A pattern may hold several alternatives separated by '|' (e.g. a renamed release asset).
+    pattern
+        .split('|')
+        .filter(|alternative| !alternative.is_empty())
+        .any(|alternative| glob_match_one(alternative, text))
+}
+
+fn glob_match_one(pattern: &str, text: &str) -> bool {
     enum Token {
         Star,
         DoubleStar,
@@ -1664,6 +2208,15 @@ fn is_junk_file(name: &str) -> bool {
         .any(|prefix| lower.starts_with(prefix))
 }
 
+/// Parts of VISE and ViceHook that some mods bring along.
+const LOADER_FILES: [&str; 5] = [
+    "xinput1_4.dll",
+    "vise_core.dll",
+    "vise.ini",
+    "vicehook.dll",
+    "vicehook.ini",
+];
+
 const JUNK_DIRS: [&str; 20] = [
     "source",
     "src",
@@ -1738,13 +2291,98 @@ fn auto_mods_plan(root: &Path, plan: &mut Vec<PlannedFile>) {
     }
 }
 
-fn has_vise_shape(root: &Path) -> bool {
-    ["plugins", "scripts", "bin/plugins", "bin/scripts"]
-        .iter()
-        .any(|rel| {
-            root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR))
-                .is_dir()
+fn has_ext(path: &Path, wanted: &[&str]) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| wanted.iter().any(|known| ext.eq_ignore_ascii_case(known)))
+}
+
+/// Many archives wrap the mod in folders of their own, beside an installer, its source or its
+/// tests. This is the folder a player would copy from; `root` itself when nothing looks like one.
+fn payload_root(root: &Path) -> PathBuf {
+    let mut level = vec![root.to_path_buf()];
+    for _ in 0..4 {
+        let mut next = Vec::new();
+        for dir in level {
+            let mut folders = Vec::new();
+            for path in dir_entries(&dir) {
+                let name = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().to_lowercase())
+                    .unwrap_or_default();
+                if path.is_file() {
+                    if has_ext(&path, &["asi", "dll", "luau"])
+                        && !LOADER_FILES.contains(&name.as_str())
+                    {
+                        return dir;
+                    }
+                } else if matches!(name.as_str(), "mods" | "plugins" | "scripts" | "packages") {
+                    let files = files_under(&path);
+                    if (name == "mods" && !files.is_empty())
+                        || files
+                            .iter()
+                            .any(|file| has_ext(file, &["asi", "dll", "luau"]))
+                    {
+                        return dir;
+                    }
+                } else if !JUNK_DIRS.contains(&name.as_str())
+                    && !matches!(name.as_str(), "optional" | "installer" | "extras")
+                {
+                    folders.push(path);
+                }
+            }
+            next.extend(folders);
+        }
+        level = next;
+    }
+    root.to_path_buf()
+}
+
+/// The folder that holds a PengVIn mod's own folder, the one with `mod.toml` in it.
+fn pengvin_root(root: &Path) -> PathBuf {
+    files_under(root)
+        .into_iter()
+        .filter(|file| {
+            file.file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case("mod.toml"))
+                && file
+                    .parent()
+                    .is_some_and(|dir| dir_entries(dir).iter().any(|path| has_ext(path, &["so"])))
         })
+        .filter_map(|file| Some(file.parent()?.parent()?.to_path_buf()))
+        .min_by_key(|dir| dir.components().count())
+        .filter(|dir| dir.starts_with(root))
+        .unwrap_or_else(|| root.to_path_buf())
+}
+
+/// What a mod without a rule most likely is, from its own words.
+fn guess_kind(module: &ModEntry) -> &'static str {
+    let about = format!("{} {}", module.summary, module.lead).to_lowercase();
+    let says = |word: &str| {
+        about
+            .split(|ch: char| !ch.is_alphanumeric())
+            .any(|part| part == word)
+    };
+    if says("vise") && !says("vicehook") {
+        "vise"
+    } else {
+        "auto"
+    }
+}
+
+fn has_vise_shape(root: &Path) -> bool {
+    [
+        "plugins",
+        "scripts",
+        "packages",
+        "bin/plugins",
+        "bin/scripts",
+    ]
+    .iter()
+    .any(|rel| {
+        root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR))
+            .is_dir()
+    })
 }
 
 fn auto_vise_plan(root: &Path, plan: &mut Vec<PlannedFile>) -> Result<(), String> {
@@ -1774,10 +2412,22 @@ fn auto_vise_plan(root: &Path, plan: &mut Vec<PlannedFile>) -> Result<(), String
             }
         }
     }
-    let mods = root.join("mods");
-    if mods.is_dir() {
-        for file in files_under(&mods) {
-            let rel = format!("mods/{}", rel_of(&mods, &file));
+    // VISE reads these beside itself. A package keeps its own folder: they all call their
+    // script main.luau.
+    let mut content = 0usize;
+    for (prefix, name) in [
+        ("mods", "mods"),
+        ("bin/mods", "mods"),
+        ("packages", "packages"),
+        ("bin/packages", "packages"),
+    ] {
+        let dir = root.join(prefix.replace('/', std::path::MAIN_SEPARATOR_STR));
+        for file in files_under(&dir) {
+            let rel = format!("{name}/{}", rel_of(&dir, &file));
+            content += 1;
+            if name == "packages" {
+                scripts += 1;
+            }
             plan.push(PlannedFile {
                 source: file,
                 dest: "vise".to_owned(),
@@ -1802,6 +2452,8 @@ fn auto_vise_plan(root: &Path, plan: &mut Vec<PlannedFile>) -> Result<(), String
         }
     }
     // Loose plugins/scripts at the root (e.g. a plain .asi or .luau plugin zip).
+    let folders_named = plugins + scripts > 0;
+    let mut stems: Vec<String> = Vec::new();
     for path in dir_entries(root) {
         if !path.is_file() {
             continue;
@@ -1814,7 +2466,13 @@ fn auto_vise_plan(root: &Path, plan: &mut Vec<PlannedFile>) -> Result<(), String
             continue;
         };
         let lower = name.to_lowercase();
+        if LOADER_FILES.contains(&lower.as_str()) {
+            // ViceLauncher installs VISE itself, in its newest version.
+            continue;
+        }
+        let stem = lower.rsplit_once('.').map_or("", |(stem, _)| stem);
         if lower.ends_with(".asi") || lower.ends_with(".dll") {
+            stems.push(stem.to_owned());
             plan.push(PlannedFile {
                 source: path,
                 dest: "plugins".to_owned(),
@@ -1836,7 +2494,37 @@ fn auto_vise_plan(root: &Path, plan: &mut Vec<PlannedFile>) -> Result<(), String
             });
         }
     }
-    if plan.is_empty() || (plugins == 0 && scripts == 0) {
+    // The folders loose files need: a script's own modules, a plugin's data.
+    if !folders_named {
+        for path in dir_entries(root) {
+            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            let lower = name.to_lowercase();
+            let dest = if stems.contains(&lower) {
+                "plugins"
+            } else if scripts > 0
+                && !JUNK_DIRS.contains(&lower.as_str())
+                && !matches!(
+                    lower.as_str(),
+                    "mods" | "packages" | "bin" | "extras" | "optional"
+                )
+            {
+                "scripts"
+            } else {
+                continue;
+            };
+            for file in files_under(&path) {
+                let rel = format!("{name}/{}", rel_of(&path, &file));
+                plan.push(PlannedFile {
+                    source: file,
+                    dest: dest.to_owned(),
+                    rel,
+                });
+            }
+        }
+    }
+    if plan.is_empty() || (plugins == 0 && scripts == 0 && content == 0) {
         return Err(
             "This release does not contain VISE plugins or scripts in a known layout (plugins\\, scripts\\ or .asi/.luau files)."
                 .to_owned(),
@@ -2038,10 +2726,26 @@ fn build_zip_plan(
     if let Some(rule) = rule
         && !rule.copy.is_empty()
     {
-        for copy in &rule.copy {
-            add_copy_pattern(root, copy, plan)?;
+        let missing = rule
+            .copy
+            .iter()
+            .find_map(|copy| add_copy_pattern(root, copy, plan).err());
+        let Some(missing) = missing else {
+            return Ok(());
+        };
+        // The author moved the files. Read the archive like one without copy steps.
+        plan.clear();
+        let root = payload_root(root);
+        if kind == "mods" {
+            auto_mods_plan(&root, plan);
+        } else if kind == "vise" {
+            return auto_vise_plan(&root, plan);
         }
-        return Ok(());
+        return if plan.is_empty() {
+            Err(missing)
+        } else {
+            Ok(())
+        };
     }
     if kind == "vise" {
         return auto_vise_plan(root, plan);
@@ -2060,14 +2764,14 @@ fn build_zip_plan(
 
 // ---------------------------------------------------------------- releases / assets
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 struct ReleaseAsset {
     name: String,
     url: String,
     size: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 struct Release {
     tag: String,
     assets: Vec<ReleaseAsset>,
@@ -2095,7 +2799,8 @@ fn resolve_release(settings: &Settings, repo: &str) -> Result<Release, String> {
                 return Err(message);
             }
             if code == 404 {
-                return Err(format!("{repo} has no published GitHub release."));
+                // Only test versions so far: GitHub calls none of those the latest.
+                return newest_test_release(settings, repo);
             }
             return Err(format!(
                 "GitHub returned {code} for {repo}'s latest release."
@@ -2108,6 +2813,85 @@ fn resolve_release(settings: &Settings, repo: &str) -> Result<Release, String> {
         .map_err(|error| format!("{url}: {error}"))?;
     let root: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
         .map_err(|error| format!("{url}: invalid JSON: {error}"))?;
+    read_release(&root)
+}
+
+fn newest_test_release(settings: &Settings, repo: &str) -> Result<Release, String> {
+    let url = format!("https://api.github.com/repos/{repo}/releases?per_page=5");
+    let list = net::get_json(&url, Some(settings))?;
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter(|item| item.get("draft").and_then(Value::as_bool) != Some(true))
+        .find_map(|item| read_release(item).ok())
+        .ok_or_else(|| format!("{repo} has no release to download yet."))
+}
+
+/// The newest release of a mod that lives on GitLab, Codeberg or another Forgejo site.
+fn resolve_other_release(settings: &Settings, module: &ModEntry) -> Result<Release, String> {
+    let repo = module.repo.trim();
+    let host = module
+        .repo_url
+        .strip_prefix("https://")
+        .and_then(|rest| rest.split('/').next())
+        .unwrap_or("");
+    let none = || format!("{} has no release to download yet.", module.name);
+    if host == "gitlab.com" {
+        let url = format!(
+            "https://gitlab.com/api/v4/projects/{}/releases?per_page=5",
+            repo.replace('/', "%2F")
+        );
+        let list = net::get_json(&url, Some(settings))?;
+        return list
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find_map(gitlab_release)
+            .ok_or_else(none);
+    }
+    if !matches!(module.forge.as_str(), "codeberg" | "codefloe") || host.is_empty() {
+        return Err(format!(
+            "{} is not on a site ViceLauncher can download from. Open its page instead.",
+            module.name
+        ));
+    }
+    let url = format!("https://{host}/api/v1/repos/{repo}/releases?limit=5");
+    let list = net::get_json(&url, Some(settings))?;
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter(|item| item.get("draft").and_then(Value::as_bool) != Some(true))
+        .find_map(|item| read_release(item).ok())
+        .ok_or_else(none)
+}
+
+/// GitLab's releases link to files kept anywhere, under any label: the address has the name.
+fn gitlab_release(item: &Value) -> Option<Release> {
+    let assets: Vec<ReleaseAsset> = item
+        .get("assets")?
+        .get("links")?
+        .as_array()?
+        .iter()
+        .filter_map(|link| {
+            let url = link.get("url").and_then(Value::as_str)?;
+            // A link to the page that shows a file, instead of the file.
+            let url = url.replace("/-/blob/", "/-/raw/");
+            let path = url.split(['?', '#']).next()?;
+            let name = path.rsplit('/').next()?.replace("%20", " ");
+            (url.starts_with("https://") && name.contains('.')).then_some(ReleaseAsset {
+                name,
+                url,
+                size: 0,
+            })
+        })
+        .collect();
+    (!assets.is_empty()).then(|| Release {
+        tag: json_str(item, "tag_name"),
+        assets,
+    })
+}
+
+fn read_release(root: &Value) -> Result<Release, String> {
     let tag = root
         .get("tag_name")
         .and_then(Value::as_str)
@@ -2160,15 +2944,19 @@ fn download_with_progress(
             .map(|total| (done as f64 * 100.0 / total as f64).min(100.0));
         let detail = match total.filter(|total| *total > 0) {
             Some(total) => format!(
-                "{name} — {:.1} MB of {:.1} MB",
+                "{name}: {:.1} MB of {:.1} MB",
                 done as f64 / 1_048_576.0,
                 total as f64 / 1_048_576.0
             ),
-            None => format!("{name} — {:.1} MB", done as f64 / 1_048_576.0),
+            None => format!("{name}: {:.1} MB", done as f64 / 1_048_576.0),
         };
         progress.progress(percent, detail);
     })?;
-    progress.progress(Some(100.0), format!("{name} — done"));
+    if crate::virus::wanted(settings) {
+        progress.progress(Some(100.0), format!("{name}: checking for viruses"));
+        crate::virus::check_download(dest, name)?;
+    }
+    progress.progress(Some(100.0), format!("{name}: done"));
     Ok(())
 }
 
@@ -2224,14 +3012,14 @@ fn pick_main_asset(
 ) -> Result<String, String> {
     if let Some(rule) = rule {
         if !rule.assets.is_empty() {
-            let key = if matches!(family, "victory" | "darner") {
-                "victory"
-            } else {
-                "larp"
+            let key = match family {
+                "victory" | "darner" => "victory",
+                _ => "larp",
             };
             let pattern = rule
                 .assets
-                .get(key)
+                .get(family)
+                .or_else(|| rule.assets.get(key))
                 .or_else(|| rule.assets.values().next())
                 .map(String::as_str)
                 .unwrap_or("");
@@ -2242,7 +3030,10 @@ fn pick_main_asset(
             .as_deref()
             .filter(|asset| !asset.trim().is_empty())
         {
-            return Ok(pick_asset(release, asset)?.name.clone());
+            // A new release often renames its zip. The usual choice below still finds it.
+            if let Ok(hit) = pick_asset(release, asset) {
+                return Ok(hit.name.clone());
+            }
         }
         if !rule.variants.is_empty() && !rule.variants.contains_key(family) {
             return Err(variant_family_error(rule, family));
@@ -2252,18 +3043,48 @@ fn pick_main_asset(
         .assets
         .iter()
         .filter(|asset| asset.name.to_lowercase().ends_with(".zip"))
-        .max_by_key(|asset| (asset.name.to_lowercase().contains("mod"), asset.size));
+        .max_by_key(|asset| {
+            let lower = asset.name.to_lowercase();
+            (
+                !["source", "linux", "pengvin", "macos", "setup"]
+                    .iter()
+                    .any(|other| lower.contains(other)),
+                lower.contains("mod"),
+                asset.size,
+            )
+        });
     if let Some(zip) = zip {
         return Ok(zip.name.clone());
     }
-    let single = release.assets.iter().find(|asset| {
-        let lower = asset.name.to_lowercase();
-        lower.ends_with(".asi") || lower.ends_with(".dll") || lower.ends_with(".luau")
-    });
-    if let Some(single) = single {
-        return Ok(single.name.clone());
+    let ends = |wanted: &[&str]| {
+        release
+            .assets
+            .iter()
+            .find(|asset| has_ext(Path::new(&asset.name), wanted))
+            .map(|asset| asset.name.clone())
+    };
+    ends(&["asi", "dll", "luau"])
+        .or_else(|| ends(&["vmod", "7z", "rar"]))
+        .ok_or_else(|| "That release has no zip, dll, asi or luau file to install.".to_owned())
+}
+
+/// The file for PengVIn: the rule's, or the one that says so in its name.
+fn pick_pengvin_asset(release: &Release, rule: Option<&ModRule>) -> Option<String> {
+    if let Some(pattern) = rule.and_then(|rule| rule.assets.get("pengvin")) {
+        return Some(pick_asset(release, pattern).ok()?.name.clone());
     }
-    Err("That release has no zip, dll, asi or luau file to install.".to_owned())
+    release
+        .assets
+        .iter()
+        .find(|asset| asset.name.to_lowercase().contains("pengvin") && is_mod_archive(&asset.name))
+        .map(|asset| asset.name.clone())
+}
+
+fn is_mod_archive(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    [".zip", ".vmod", ".rar", ".7z", ".tar.gz", ".tgz"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
 }
 
 // ---------------------------------------------------------------- dependencies
@@ -2314,6 +3135,7 @@ fn ensure_vise(
         .flat_map(|(_, entry)| keys_of(entry))
         .collect();
     let mut keep: HashSet<String> = HashSet::new();
+    let mut added = NewFiles::default();
     for item in &plan {
         let rel = normalize_rel(&item.rel);
         let key = path_key("vise", &rel);
@@ -2321,6 +3143,9 @@ fn ensure_vise(
             .vise_dir
             .join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         if rel.eq_ignore_ascii_case("vise.ini") && target.is_file() {
+            if !claimed.contains(&key) {
+                map.entry("vise".to_owned()).or_default().push(rel);
+            }
             keep.insert(key);
             continue;
         }
@@ -2330,6 +3155,7 @@ fn ensure_vise(
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
         }
+        added.note(&target, &layout.vise_dir);
         fs::copy(&item.source, &target).map_err(|error| {
             format!("{} -> {}: {error}", item.source.display(), target.display())
         })?;
@@ -2362,7 +3188,71 @@ fn ensure_vise(
         hashes: BTreeMap::new(),
     });
     save_installed(local_root, &kept)?;
+    added.keep();
     Ok(())
+}
+
+const VICE_HOOK_BUNDLE: &str =
+    "https://github.com/0x000NULL/vicehook/releases/latest/download/vicehook-bundle.json";
+
+/// The newest ViceHook release, unpacked: file name in the mods folder and where it is now.
+fn vice_hook_release(
+    settings: &Settings,
+    temp: &TempDir,
+    progress: &Reporter,
+) -> Result<Vec<(String, PathBuf)>, String> {
+    progress.progress(None, "Finding the ViceHook release…");
+    let bundle = net::get_json(VICE_HOOK_BUNDLE, Some(settings))?;
+    let url = bundle["zip"]["url"].as_str().unwrap_or("");
+    let sha = bundle["zip"]["sha256"].as_str().unwrap_or("");
+    if !url.starts_with("https://github.com/0x000NULL/vicehook/releases/") || sha.len() != 64 {
+        return Err("The ViceHook release list has a format this launcher cannot read.".to_owned());
+    }
+    let file = temp.path().join("vicehook.zip");
+    download_with_progress(url, &file, settings, progress, "ViceHook")?;
+    crate::updater::verify_sha256_file(&file, sha)?;
+    let dir = temp.path().join("vicehook");
+    extract_zip(&file, &dir)?;
+    vice_hook_files(&bundle, &dir)
+}
+
+fn vice_hook_files(bundle: &Value, dir: &Path) -> Result<Vec<(String, PathBuf)>, String> {
+    if bundle["schema"].as_i64() != Some(1) {
+        return Err("This ViceHook release needs a newer launcher.".to_owned());
+    }
+    let mut files = Vec::new();
+    for entry in bundle["files"].as_array().into_iter().flatten() {
+        let text = |key: &str| entry[key].as_str().unwrap_or("");
+        let (path, sha) = (normalize_rel(text("path")), text("sha256"));
+        let Some(name) = text("to").strip_prefix("mods/") else {
+            continue;
+        };
+        if name.is_empty()
+            || name.contains(['/', '\\', ':'])
+            || path.contains(':')
+            || path.split('/').any(|part| part == "..")
+            || sha.len() != 64
+        {
+            return Err("The ViceHook release lists an unsafe file.".to_owned());
+        }
+        // The files are at the top of the zip, or in one folder named after it.
+        let mut source = dir.join(&path);
+        if !source.is_file()
+            && let [only] = dir_entries(dir).as_slice()
+        {
+            source = only.join(&path);
+        }
+        crate::updater::verify_sha256_file(&source, sha)?;
+        files.push((name.to_owned(), source));
+    }
+    if !files.iter().any(|(name, _)| is_vice_hook(name)) {
+        return Err("The ViceHook download did not contain ViceHook.dll.".to_owned());
+    }
+    Ok(files)
+}
+
+fn is_vice_hook(rel: &str) -> bool {
+    rel.eq_ignore_ascii_case("ViceHook.dll")
 }
 
 fn ensure_vice_hook(
@@ -2370,37 +3260,53 @@ fn ensure_vice_hook(
     layout: &ModLayout,
     progress: &Reporter,
 ) -> Result<(), String> {
-    progress.progress(None, "Finding the ViceHook release…");
-    let release = resolve_release(settings, "ACDevkit/Kerosene")?;
-    let name = pick_kerosene_asset(&release, &layout.family)?;
-    let asset = release
-        .assets
-        .iter()
-        .find(|asset| asset.name.eq_ignore_ascii_case(&name))
-        .ok_or_else(|| format!("Release {} does not carry {name}.", release.tag))?;
     let temp = TempDir::new("vice-hook")?;
-    let file = temp.path().join(&name);
-    progress.progress(None, format!("Downloading {name}…"));
-    download_with_progress(&asset.url, &file, settings, progress, &name)?;
-    progress.progress(None, format!("Extracting {name}…"));
-    let root = extract_root(&file, temp.path())?;
-    let hook = root.join("mods").join("ViceHook.dll");
-    if !hook.is_file() {
-        return Err("The ViceHook download did not contain ViceHook.dll.".to_owned());
+    let files = vice_hook_release(settings, &temp, progress)?;
+    copy_vice_hook(&files, &layout.mods_dir)
+}
+
+/// ViceHook.dll always, and its menu and script files only where the player already has them.
+fn copy_vice_hook(files: &[(String, PathBuf)], mods_dir: &Path) -> Result<(), String> {
+    fs::create_dir_all(mods_dir).map_err(|error| format!("{}: {error}", mods_dir.display()))?;
+    for (name, source) in files {
+        let target = mods_dir.join(name);
+        if is_vice_hook(name) || target.is_file() {
+            fs::copy(source, &target).map_err(|error| format!("{}: {error}", target.display()))?;
+        }
     }
-    fs::create_dir_all(&layout.mods_dir)
-        .map_err(|error| format!("{}: {error}", layout.mods_dir.display()))?;
-    fs::copy(&hook, layout.mods_dir.join("ViceHook.dll"))
-        .map_err(|error| format!("{}: {error}", hook.display()))?;
-    if let Some(loader_dir) = &layout.loader_dir
-        && !matches!(layout.family.as_str(), "minixs" | "victory" | "darner")
-    {
-        let loader = root.join("bin").join("xinput1_4.dll");
-        if loader.is_file() {
-            fs::create_dir_all(loader_dir)
-                .map_err(|error| format!("{}: {error}", loader_dir.display()))?;
-            fs::copy(&loader, loader_dir.join("xinput1_4.dll"))
-                .map_err(|error| format!("{}: {error}", loader.display()))?;
+    Ok(())
+}
+
+/// Mods ship the ViceHook.dll of their own release day. Use the newest one instead; without it,
+/// keep the one the player has.
+fn use_newest_vice_hook(
+    plan: &mut [PlannedFile],
+    settings: &Settings,
+    layout: &ModLayout,
+    temp: &TempDir,
+    progress: &Reporter,
+) -> Result<(), String> {
+    let Some(item) = plan
+        .iter_mut()
+        .find(|item| item.dest == "mods" && is_vice_hook(&normalize_rel(&item.rel)))
+    else {
+        return Ok(());
+    };
+    match vice_hook_release(settings, temp, progress) {
+        Ok(files) => {
+            if let Some((_, source)) = files.into_iter().find(|(name, _)| is_vice_hook(name)) {
+                item.source = source;
+            }
+        }
+        Err(error) => {
+            progress.log(format!("ViceHook was not updated: {error}"));
+            let current = layout.mods_dir.join("ViceHook.dll");
+            if current.is_file() {
+                let kept = temp.path().join("kept-ViceHook.dll");
+                fs::copy(&current, &kept)
+                    .map_err(|error| format!("{}: {error}", current.display()))?;
+                item.source = kept;
+            }
         }
     }
     Ok(())
@@ -2437,8 +3343,8 @@ fn ensure_vice_hook_loader(
     Ok(())
 }
 
-fn ensure_darner_mods_setting() {
-    let dir = vl_platform::data_home().join("darner");
+fn ensure_darner_mods_setting(layout: &ModLayout) {
+    let dir = layout.local_appdata.join("darner");
     let _ = fs::create_dir_all(&dir);
     let path = dir.join("darner-settings.txt");
     let text = fs::read_to_string(&path).unwrap_or_default();
@@ -2491,7 +3397,7 @@ fn extract_zip(zip_path: &Path, dest: &Path) -> Result<(), String> {
         let mut entry = archive
             .by_index(index)
             .map_err(|error| format!("{}: {error}", zip_path.display()))?;
-        let Some(rel) = entry.enclosed_name().map(Path::to_path_buf) else {
+        let Some(rel) = store::safe_zip_path(entry.name()) else {
             return Err(format!(
                 "The archive carries an unsafe file path: {}",
                 entry.name()
@@ -2521,14 +3427,21 @@ fn extract_root(zip_path: &Path, temp: &Path) -> Result<PathBuf, String> {
         let _ = fs::remove_dir_all(&x);
     }
     fs::create_dir_all(&x).map_err(|error| format!("{}: {error}", x.display()))?;
-    extract_zip(zip_path, &x)?;
+    if has_ext(zip_path, &["zip", "vmod"]) {
+        extract_zip(zip_path, &x)?;
+    } else {
+        crate::install::unpack_with_tar(zip_path, &x)?;
+    }
     let entries = dir_entries(&x);
     if entries.len() == 1 && entries[0].is_dir() {
         let name = entries[0]
             .file_name()
             .map(|name| name.to_string_lossy().to_lowercase())
             .unwrap_or_default();
-        if !matches!(name.as_str(), "mods" | "bin" | "plugins" | "scripts") {
+        if !matches!(
+            name.as_str(),
+            "mods" | "bin" | "plugins" | "scripts" | "packages"
+        ) {
             return Ok(entries[0].clone());
         }
     }
@@ -2633,6 +3546,70 @@ mod tests {
     }
 
     #[test]
+    fn port_update_stash_keeps_recorded_mod_files() {
+        let root = temp_root("mod-stash");
+        let local = root.join("local");
+        let workspace = root.join("ports");
+        let settings = Settings::parse(&format!(
+            "{{\"workspaceRoot\":{}}}",
+            serde_json::json!(workspace)
+        ))
+        .expect("settings");
+        let mod_file = workspace
+            .join("demo")
+            .join("app")
+            .join("mods")
+            .join("custom.dll");
+        write(&workspace, "demo/app/mods/custom.dll", "mod bytes");
+        let mut file_map = BTreeMap::new();
+        file_map.insert("mods".to_owned(), vec!["custom.dll".to_owned()]);
+        save_installed(
+            &local,
+            &[InstalledEntry {
+                mod_id: "custom".to_owned(),
+                port_id: "demo".to_owned(),
+                layout_version: 2,
+                file_map,
+                ..Default::default()
+            }],
+        )
+        .unwrap();
+
+        let kept = stash_port_files(&local, &settings, "demo").expect("something to stash");
+        fs::remove_file(&mod_file).unwrap();
+        restore_port_files(&local, &settings, "demo", Some(kept.as_path()));
+        assert_eq!(fs::read_to_string(&mod_file).unwrap(), "mod bytes");
+        assert!(!kept.exists(), "stash is cleaned up after restore");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn parked_mods_are_merged_back_and_never_deleted() {
+        let root = temp_root("park");
+        let settings = Settings::empty();
+        let mods = ModLayout::for_port(&root, &settings, "vodka").mods_dir;
+        write(&mods, "a.asi", "a");
+        write(&mods, "shared.ini", "old");
+        park_mods(&root, &settings, "vodka").unwrap();
+        assert!(!mods.exists());
+        // The launcher died; a new mods folder appeared before the next launch without mods.
+        write(&mods, "b.asi", "b");
+        write(&mods, "shared.ini", "new");
+        park_mods(&root, &settings, "vodka").unwrap();
+        unpark_mods(&root, &settings, "vodka").unwrap();
+        let read = |path: PathBuf| fs::read_to_string(path).unwrap();
+        assert_eq!(read(mods.join("a.asi")), "a");
+        assert_eq!(read(mods.join("b.asi")), "b");
+        assert_eq!(read(mods.join("shared.ini")), "new");
+        assert_eq!(
+            read(mods.with_file_name("mods.replaced").join("shared.ini")),
+            "old"
+        );
+        assert!(!append_off(&mods).exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn glob_and_path_helpers_match_the_reference() {
         assert!(glob_match("*.zip", "mod.zip"));
         assert!(glob_match("*.zip", "MOD.ZIP"));
@@ -2680,8 +3657,8 @@ mod tests {
     }
 
     #[test]
-    fn catalogue_validation_and_banner_urls() {
-        let (root, count) = parse_catalogue(
+    fn catalogue_validation_and_picture_names() {
+        let (_, count) = parse_catalogue(
             r#"{"mods":[
                 {"id":"one","gh":{"image":"https://x/a.png"}},
                 {"id":"two","hidden":true},
@@ -2691,7 +3668,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(count, 2);
-        assert_eq!(banner_urls(&root), ["https://x/a.png"]);
         assert!(parse_catalogue(r#"{"mods":[{"hidden":true}]}"#).is_err());
         assert!(parse_catalogue(r#"{"mods":[]}"#).is_err());
         assert!(parse_catalogue("[broken").is_err());
@@ -2703,6 +3679,24 @@ mod tests {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         assert_ne!(image_cache_key("a"), image_cache_key("b"));
+    }
+
+    #[test]
+    fn a_large_picture_is_kept_small_and_a_broken_one_is_not_kept() {
+        let root = temp_root("banner");
+        fs::create_dir_all(&root).unwrap();
+        let (from, to) = (root.join("full"), root.join("small"));
+        image::RgbImage::new(2400, 1200)
+            .save_with_format(&from, image::ImageFormat::Png)
+            .unwrap();
+        assert!(shrink_banner(&from, &to));
+        let small = image::load_from_memory(&fs::read(&to).unwrap()).unwrap();
+        assert_eq!((small.width(), small.height()), (800, 400));
+
+        fs::remove_file(&to).unwrap();
+        fs::write(&from, vec![0u8; 600_000]).unwrap();
+        assert!(!shrink_banner(&from, &to) && !to.exists());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
@@ -2859,6 +3853,7 @@ mod tests {
         let layout = ModLayout {
             family: "vodka".to_owned(),
             app_dir: PathBuf::from("ports/vodka/app"),
+            local_appdata: PathBuf::from("local"),
             mods_dir: PathBuf::from("ports/vodka/app/mods"),
             loader_dir: Some(PathBuf::from("ports/vodka/app")),
             vise_dir: PathBuf::from("ports/vodka/app"),
@@ -3144,6 +4139,28 @@ mod tests {
         assert_eq!(vodka.mods_dir, local.join("ports/vodka/app/mods"));
         assert_eq!(vodka.vise_dir, local.join("ports/vodka/app"));
 
+        write(
+            &local,
+            "ports/vodka-continued/app/vodka-continued.exe",
+            "exe",
+        );
+        let continued = make("vodka-continued");
+        assert_eq!(continued.family, "vodka");
+        assert_eq!(
+            continued.mods_dir,
+            local.join("ports/vodka-continued/app/mods")
+        );
+
+        for (id, exe) in [
+            ("recompdev-tequila", "tequila.exe"),
+            ("suspect", "victory-suspect.exe"),
+        ] {
+            write(&local, &format!("ports/{id}/app/{exe}"), "exe");
+            let port = make(id);
+            assert_eq!(port.family, "vodka");
+            assert_eq!(port.mods_dir, local.join(format!("ports/{id}/app/mods")));
+        }
+
         write(&local, "ports/test-shadder/app/engine/game.exe", "exe");
         let shadder = make("test-shadder");
         assert_eq!(shadder.family, "shadder");
@@ -3165,6 +4182,10 @@ mod tests {
                 .mods_dir
                 .ends_with(Path::new("victory").join("mods"))
         );
+
+        let coroq = make("coroq");
+        assert_eq!(coroq.family, "coroq");
+        assert!(coroq.mods_dir.ends_with(Path::new("Coroq").join("mods")));
 
         let mini = make("minixs");
         assert_eq!(mini.family, "minixs");
@@ -3201,7 +4222,7 @@ mod tests {
             &progress,
         )
         .unwrap();
-        assert!(summary.contains("1 file(s) added"));
+        assert!(summary.contains("1 file added"));
         assert!(summary.contains("(custom)"));
         let layout = ModLayout::for_port(&local, &settings, "cnf");
         assert_eq!(
@@ -3223,7 +4244,7 @@ mod tests {
             &local, &settings, None, "cnf", &zip_path, "My Mod", &progress,
         )
         .unwrap();
-        assert!(summary.contains("2 file(s) added"), "{summary}");
+        assert!(summary.contains("2 files added"), "{summary}");
         assert!(layout.mods_dir.join("mod.dll").is_file());
         assert_eq!(
             fs::read_to_string(layout.mods_dir.join("data/a.bin")).unwrap(),
@@ -3259,11 +4280,8 @@ mod tests {
             &local, &settings, None, "cnf", &other_zip, "Other", &progress,
         )
         .unwrap();
-        assert!(summary.contains("1 file(s) added"), "{summary}");
-        assert!(
-            summary.contains("1 file(s) belong to another mod"),
-            "{summary}"
-        );
+        assert!(summary.contains("1 file added"), "{summary}");
+        assert!(summary.contains("1 file owned by another mod"), "{summary}");
         assert_eq!(
             fs::read_to_string(layout.mods_dir.join("mod.dll")).unwrap(),
             "dll"
@@ -3272,7 +4290,7 @@ mod tests {
 
         // Removing the first mod removes only its files and cleans its empty folders.
         let summary = remove(&local, &settings, "cnf", "custom-mymod", &progress).unwrap();
-        assert_eq!(summary, "Removed 2 file(s)");
+        assert_eq!(summary, "Removed 2 files");
         assert!(!layout.mods_dir.join("mod.dll").exists());
         assert!(!layout.mods_dir.join("data").exists());
         assert!(layout.mods_dir.join("extra.dll").is_file());
@@ -3286,13 +4304,13 @@ mod tests {
         // Removing an absent mod reports zero.
         assert_eq!(
             remove(&local, &settings, "cnf", "nope", &progress).unwrap(),
-            "Removed 0 file(s)"
+            "Removed 0 files"
         );
 
         // Missing file detection and optional recorded hashes.
         fs::remove_file(layout.mods_dir.join("extra.dll")).unwrap();
         let error = verify(&local, &settings, "cnf", "custom-other").unwrap_err();
-        assert!(error.contains("1 file(s) missing"), "{error}");
+        assert!(error.contains("1 file missing"), "{error}");
 
         let mut entries = read_installed(&local).unwrap();
         let hash = file_sha256(&loose).unwrap();
@@ -3301,10 +4319,66 @@ mod tests {
         assert!(verify(&local, &settings, "cnf", "custom-loose").is_ok());
         fs::write(layout.mods_dir.join("Loose.asi"), "tampered").unwrap();
         let error = verify(&local, &settings, "cnf", "custom-loose").unwrap_err();
-        assert!(error.contains("1 file(s) changed"), "{error}");
+        assert!(error.contains("1 file changed"), "{error}");
 
         let _ = fs::remove_dir_all(local);
         let _ = fs::remove_dir_all(source_dir);
+    }
+
+    #[test]
+    fn a_failed_install_takes_its_files_away_again() {
+        let local = temp_root("halfway");
+        let source = temp_root("halfway-source");
+        let settings = Settings::empty();
+        let (progress, _rx) = reporter();
+        let mods = ModLayout::for_port(&local, &settings, "cnf").mods_dir;
+        // A folder in the way of the second file stops the copy halfway.
+        fs::create_dir_all(mods.join("b.dll")).unwrap();
+        fs::write(mods.join("mine.ini"), "mine").unwrap();
+        let zip = source.join("Pack.zip");
+        make_zip(&zip, &[("a.dll", "a"), ("b.dll", "b")]);
+        install_custom(&local, &settings, None, "cnf", &zip, "Pack", &progress).unwrap_err();
+        assert!(!mods.join("a.dll").exists());
+        assert!(mods.join("mine.ini").is_file());
+        assert!(read_installed(&local).unwrap().is_empty());
+        let _ = fs::remove_dir_all(local);
+        let _ = fs::remove_dir_all(source);
+    }
+
+    #[test]
+    fn a_mod_switches_off_and_on_without_losing_files() {
+        let local = temp_root("switch");
+        let source = temp_root("switch-source");
+        let settings = Settings::empty();
+        let (progress, _rx) = reporter();
+        let zip = source.join("Pack.zip");
+        make_zip(&zip, &[("Pack/a.dll", "a"), ("Pack/data/b.bin", "b")]);
+        install_custom(&local, &settings, None, "cnf", &zip, "Pack", &progress).unwrap();
+        let mods = ModLayout::for_port(&local, &settings, "cnf").mods_dir;
+        let off = || ModsSnapshot::load(&local, None).installed[0].off;
+        assert!(!off());
+
+        set_enabled(&local, &settings, "cnf", "custom-pack", false).unwrap();
+        assert!(off());
+        assert!(!mods.join("a.dll").exists() && !mods.join("data/b.bin").exists());
+
+        // A file that turned up meanwhile is never overwritten.
+        write(&mods, "a.dll", "other");
+        assert!(set_enabled(&local, &settings, "cnf", "custom-pack", true).is_err());
+        assert_eq!(fs::read_to_string(mods.join("a.dll")).unwrap(), "other");
+        fs::remove_file(mods.join("a.dll")).unwrap();
+
+        set_enabled(&local, &settings, "cnf", "custom-pack", true).unwrap();
+        assert!(!off());
+        assert_eq!(fs::read_to_string(mods.join("a.dll")).unwrap(), "a");
+        assert_eq!(fs::read_to_string(mods.join("data/b.bin")).unwrap(), "b");
+
+        // Removing a switched-off mod takes its set-aside files too.
+        set_enabled(&local, &settings, "cnf", "custom-pack", false).unwrap();
+        write(&mods, "a.dll", "other");
+        remove(&local, &settings, "cnf", "custom-pack", &progress).unwrap();
+        assert_eq!(fs::read_to_string(mods.join("a.dll")).unwrap(), "other");
+        assert!(!off_dir(&local, "cnf", "custom-pack").exists());
     }
 
     #[test]
@@ -3327,7 +4401,7 @@ mod tests {
         assert!(!layout.vise_scripts_dir.exists());
         assert!(append_off(&layout.mods_dir).is_dir());
 
-        unpark_mods(&local, &settings, "cnf");
+        unpark_mods(&local, &settings, "cnf").unwrap();
         assert!(layout.mods_dir.join("mod.asi").is_file());
         assert!(layout.vise_plugins_dir.join("p.asi").is_file());
         assert!(layout.vise_scripts_dir.join("s.luau").is_file());
@@ -3338,9 +4412,70 @@ mod tests {
         // A stray .off folder is still restored even without state.
         let _ = fs::rename(&layout.mods_dir, append_off(&layout.mods_dir));
         assert!(!layout.mods_dir.exists());
-        unpark_mods(&local, &settings, "cnf");
+        unpark_mods(&local, &settings, "cnf").unwrap();
         assert!(layout.mods_dir.join("mod.asi").is_file());
         let _ = fs::remove_dir_all(local);
+    }
+
+    #[test]
+    fn vice_hook_comes_from_its_own_release_and_is_checked() {
+        let root = temp_root("vicehook");
+        write(&root, "zip/bin/ViceHook.dll", "new");
+        write(&root, "zip/bin/ViceMenu.asi", "menu");
+        write(&root, "mods/ViceHook.dll", "old");
+        let zip = root.join("zip");
+        let entry = |name: &str| {
+            serde_json::json!({
+                "path": format!("bin/{name}"),
+                "to": format!("mods/{name}"),
+                "sha256": file_sha256(&zip.join("bin").join(name)).unwrap(),
+            })
+        };
+        let mut bundle = serde_json::json!({
+            "schema": 1,
+            "files": [entry("ViceHook.dll"), entry("ViceMenu.asi")],
+        });
+        let files = vice_hook_files(&bundle, &zip).unwrap();
+        let mods = root.join("mods");
+        copy_vice_hook(&files, &mods).unwrap();
+        assert_eq!(
+            fs::read_to_string(mods.join("ViceHook.dll")).unwrap(),
+            "new"
+        );
+        assert!(
+            !mods.join("ViceMenu.asi").exists(),
+            "nobody asked for a menu"
+        );
+
+        bundle["files"][0]["to"] = "mods/../evil.dll".into();
+        assert!(vice_hook_files(&bundle, &zip).is_err());
+        bundle["files"][0] = entry("ViceHook.dll");
+        write(&root, "zip/bin/ViceHook.dll", "changed");
+        assert!(vice_hook_files(&bundle, &zip).is_err());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn vicex_takes_the_file_made_for_the_port() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let rules = load_mod_rules(Some(&AssetLayout::from_root(repo)));
+        let asset = |name: &str| ReleaseAsset {
+            name: name.to_owned(),
+            ..Default::default()
+        };
+        let release = Release {
+            assets: vec![
+                asset("SHA256SUMS.txt"),
+                asset("ViceX-PengVIn-2.1.1.zip"),
+                asset("ViceX-2.1.1.zip"),
+            ],
+            ..Default::default()
+        };
+        let pick = |family| pick_main_asset(&release, rules.get("vicex"), family).unwrap();
+        for family in ["larp", "vodka", "darner", "victory"] {
+            assert_eq!(pick(family), "ViceX-2.1.1.zip");
+        }
+        assert_eq!(pick("pengvin"), "ViceX-PengVIn-2.1.1.zip");
     }
 
     #[test]
@@ -3406,10 +4541,89 @@ mod tests {
             &progress,
         )
         .unwrap_err();
-        assert!(error.contains("built for Vodka only"));
+        assert!(error.contains("built for Vodka, Tequila and Suspect only"));
         assert!(error.contains("larp / LarpCity"));
 
         let _ = fs::remove_dir_all(local);
         let _ = fs::remove_dir_all(assets_root);
+    }
+
+    #[test]
+    fn mods_are_read_from_the_shapes_authors_really_ship() {
+        let base = temp_root("shapes");
+        let layout = ModLayout {
+            family: "larp".to_owned(),
+            app_dir: base.clone(),
+            local_appdata: base.clone(),
+            mods_dir: base.join("m"),
+            loader_dir: None,
+            vise_dir: base.clone(),
+            vise_plugins_dir: base.clone(),
+            vise_scripts_dir: base.clone(),
+        };
+        let vise = |name: &str, files: &[&str]| {
+            let root = base.join(name);
+            for file in files {
+                write(&root, file, "x");
+            }
+            let mut plan = Vec::new();
+            build_zip_plan(None, "vise", &layout, &payload_root(&root), &mut plan).unwrap();
+            let mut found: Vec<String> = plan
+                .iter()
+                .map(|item| format!("{}:{}", item.dest, item.rel))
+                .collect();
+            found.sort();
+            found
+        };
+        // A pack with models only, inside bin.
+        assert_eq!(
+            vise("models", &["bin/mods/stream/a.zdr"]),
+            ["vise:mods/stream/a.zdr"]
+        );
+        // Packages keep their own folder: each one has a main.luau.
+        assert_eq!(
+            vise("packages", &["packages/shop/scripts/main.luau"]),
+            ["vise:packages/shop/scripts/main.luau"]
+        );
+        // The mod sits in a folder beside its installer.
+        assert_eq!(
+            vise("wrapped", &["install.cmd", "payload/plugins/a.asi"]),
+            ["plugins:a.asi"]
+        );
+        // A loose script with the folder it loads.
+        assert_eq!(
+            vise("loose", &["ride.luau", "lib/ride.luau"]),
+            ["scripts:lib/ride.luau", "scripts:ride.luau"]
+        );
+
+        // A rule from an older release: the zip has a new name and the files have moved.
+        let rule = ModRule {
+            kind: "mods".to_owned(),
+            asset: Some("Old-1.0.zip".to_owned()),
+            copy: vec![CopyRule {
+                src: "build/Old.asi".to_owned(),
+                dest: "mods".to_owned(),
+                to: None,
+            }],
+            ..Default::default()
+        };
+        let release = Release {
+            tag: "v2".to_owned(),
+            assets: vec![ReleaseAsset {
+                name: "New-2.0.zip".to_owned(),
+                url: String::new(),
+                size: 1,
+            }],
+        };
+        assert_eq!(
+            pick_main_asset(&release, Some(&rule), "larp").unwrap(),
+            "New-2.0.zip"
+        );
+        let root = base.join("moved");
+        write(&root, "New.asi", "x");
+        let mut plan = Vec::new();
+        build_zip_plan(Some(&rule), "mods", &layout, &root, &mut plan).unwrap();
+        assert_eq!(plan[0].rel, "New.asi");
+        let _ = fs::remove_dir_all(base);
     }
 }

@@ -1,18 +1,22 @@
-//! The error-report popup, ported from the WPF ErrorReportWindow: shows the details/log,
-//! classifies the failure, offers fixes, diagnostics and a prefilled GitHub issue.
+//! The error screen: what happened, newer versions to try first, fixes, and only then a report.
+use super::pad::PadFocusExt;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, FontWeight, Role, SharedString, div, px, rgb, rgba};
+use gpui::{AnyElement, Context, Div, FontWeight, SharedString, div, px, rgb, svg};
 use vl_services::failure as svc;
-use vl_services::progress::{RefreshKind, Reporter};
 
 use super::app::LauncherApp;
 use super::palette::Palette;
+use super::widgets;
+
+const CHECK_PORT: &str = "bg:update-check-failed-port";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailureFix {
     RetryInstall,
     TryAgain,
+    TurnOffMod,
+    PlayWithoutMods,
     OpenPortFolder,
     OpenLatestLog,
     CheckTools,
@@ -24,6 +28,8 @@ impl FailureFix {
         match self {
             Self::RetryInstall => "Retry install",
             Self::TryAgain => "Try again",
+            Self::TurnOffMod => "Turn off this mod",
+            Self::PlayWithoutMods => "Play without mods",
             Self::OpenPortFolder => "Open port folder",
             Self::OpenLatestLog => "Open latest log",
             Self::CheckTools => "Check tools",
@@ -31,10 +37,23 @@ impl FailureFix {
         }
     }
 
+    fn about(self) -> &'static str {
+        match self {
+            Self::RetryInstall => "Download and install the port again.",
+            Self::TryAgain => "Start the port once more.",
+            Self::TurnOffMod => "Turn off the mod that was named, and keep its files.",
+            Self::PlayWithoutMods => "Start once with every mod off, to see if one is the cause.",
+            Self::OpenPortFolder => "Look at the files of the port.",
+            Self::OpenLatestLog => "Read what the port wrote last.",
+            Self::CheckTools => "See if the runtime packs and tools are all there.",
+            Self::InstallVcRuntime => "Install the Microsoft runtime that the port needs.",
+        }
+    }
+
     fn primary(self) -> bool {
         matches!(
             self,
-            Self::RetryInstall | Self::TryAgain | Self::InstallVcRuntime
+            Self::RetryInstall | Self::TryAgain | Self::TurnOffMod | Self::InstallVcRuntime
         )
     }
 }
@@ -51,41 +70,8 @@ pub struct FailureView {
     pub external_url: String,
     pub port_report_url: String,
     pub fixes: Vec<FailureFix>,
-}
-
-fn fail_button(
-    id: SharedString,
-    label: impl Into<SharedString>,
-    primary: bool,
-    p: &Palette,
-) -> gpui::Stateful<gpui::Div> {
-    let label: SharedString = label.into();
-    let style = if primary {
-        div().bg(rgb(p.accent)).text_color(rgb(p.accent_text))
-    } else {
-        div()
-            .bg(rgb(p.panel2))
-            .border_1()
-            .border_color(rgb(p.line))
-            .text_color(rgb(p.text))
-    };
-    style
-        .id(id)
-        .role(Role::Button)
-        .aria_label(label.clone())
-        .cursor_pointer()
-        .flex()
-        .items_center()
-        .justify_center()
-        .min_h(px(32.0))
-        .px(px(13.0))
-        .py(px(5.0))
-        .rounded(px(8.0))
-        .text_size(px(12.0))
-        .font_weight(FontWeight::SEMIBOLD)
-        .hover(|style| style.opacity(0.86))
-        .active(|style| style.opacity(0.72))
-        .child(label)
+    /// The mod that the port's last output blames.
+    pub mod_id: Option<String>,
 }
 
 fn repo_web_url(repo: &str, homepage: &str) -> Option<String> {
@@ -103,7 +89,7 @@ fn repo_web_url(repo: &str, homepage: &str) -> Option<String> {
             format!("https://{host}/rad:{id}")
         }
     } else if !trimmed.is_empty() {
-        format!("https://github.com/{trimmed}")
+        super::actions::repo_web(trimmed)
     } else {
         homepage.trim().to_owned()
     };
@@ -111,10 +97,46 @@ fn repo_web_url(repo: &str, homepage: &str) -> Option<String> {
 }
 
 impl LauncherApp {
-    pub fn show_failure_view(&mut self, view: FailureView) {
+    pub fn show_failure_view(&mut self, view: FailureView, cx: &mut Context<Self>) {
+        self.look_for_newer(&view.port_id, cx);
         self.failure_view = Some(view);
         self.dialog_needs_focus = true;
         self.review_view = None;
+        self.search_target = None;
+        self.launch_menu = None;
+    }
+
+    /// An error that a newer version fixes is not worth a report, so both are looked up now.
+    fn look_for_newer(&mut self, port_id: &str, cx: &mut Context<Self>) {
+        self.start_app_update_check(cx);
+        let Some(row) = self.ports.find(port_id).filter(|row| row.installed) else {
+            return;
+        };
+        let (id, installed) = (row.id.clone(), row.installed_ref.clone());
+        let local_root = self.snapshot.local_root.clone();
+        let settings = self.snapshot.settings.clone();
+        let catalog = self.snapshot.catalog.clone();
+        let results = self.port_update_results.clone();
+        self.start_task(
+            CHECK_PORT,
+            "Checking for a newer version of the port",
+            None,
+            vl_services::progress::RefreshKind::None,
+            cx,
+            move |_| {
+                if let Ok(info) = vl_services::updater::check_port_update(
+                    &local_root,
+                    &settings,
+                    &catalog,
+                    &id,
+                    &installed,
+                ) && let Ok(mut map) = results.lock()
+                {
+                    map.insert(id, info);
+                }
+                Ok(String::new())
+            },
+        );
     }
 
     fn set_failure_status(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
@@ -129,7 +151,7 @@ impl LauncherApp {
         task: &str,
         port: Option<&str>,
         message: &str,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> bool {
         let prefix = task.split(':').next().unwrap_or("");
         let port_id = port
@@ -190,12 +212,13 @@ impl LauncherApp {
                     &rig,
                     &local_root,
                 );
-                self.show_failure_view(FailureView {
+                self.show_failure_view(
+FailureView {
                     port_id,
                     title,
                     header: "Something went wrong".to_owned(),
                     subtitle: format!(
-                        "Install failed for {name}. A prefilled report is ready - nothing is sent until you submit it on GitHub."
+                        "{name} did not install. Try the steps below first. If it keeps happening, a report is ready to send."
                     ),
                     details: body,
                     status: String::new(),
@@ -203,7 +226,10 @@ impl LauncherApp {
                     external_url: String::new(),
                     port_report_url: String::new(),
                     fixes: Vec::new(),
-                });
+                    mod_id: None,
+                },
+cx,
+);
                 return true;
             }
             let stripped = svc::strip(message);
@@ -234,18 +260,22 @@ impl LauncherApp {
             if info.needs_vc_runtime {
                 fixes.insert(0, FailureFix::InstallVcRuntime);
             }
-            self.show_failure_view(FailureView {
-                port_id,
-                title: format!("Install failed for {name}"),
-                header: header.to_owned(),
-                subtitle: format!("{} {}", info.explanation, info.advice),
-                details,
-                status: String::new(),
-                offer_issue: false,
-                external_url: repo_web_url(&repo, &homepage).unwrap_or_default(),
-                port_report_url: String::new(),
-                fixes,
-            });
+            self.show_failure_view(
+                FailureView {
+                    port_id,
+                    title: format!("Install failed for {name}"),
+                    header: header.to_owned(),
+                    subtitle: format!("{} {}", info.explanation, info.advice),
+                    details,
+                    status: String::new(),
+                    offer_issue: false,
+                    external_url: repo_web_url(&repo, &homepage).unwrap_or_default(),
+                    port_report_url: String::new(),
+                    fixes,
+                    mod_id: None,
+                },
+                cx,
+            );
             return true;
         }
         // Launch failed before the process could run.
@@ -276,12 +306,13 @@ impl LauncherApp {
         }
         fixes.push(FailureFix::OpenPortFolder);
         fixes.push(FailureFix::OpenLatestLog);
-        self.show_failure_view(FailureView {
+        self.show_failure_view(
+FailureView {
             port_id,
             title,
             header: "Something went wrong".to_owned(),
             subtitle: format!(
-                "Launch failed for {name}. A prefilled report is ready - nothing is sent until you submit it on GitHub."
+                "{name} did not start. Try the steps below first. If it keeps happening, a report is ready to send."
             ),
             details,
             status: String::new(),
@@ -289,7 +320,10 @@ impl LauncherApp {
             external_url: String::new(),
             port_report_url: String::new(),
             fixes,
-        });
+            mod_id: None,
+        },
+cx,
+);
         true
     }
 
@@ -318,8 +352,19 @@ impl LauncherApp {
         let local_root = self.snapshot.local_root.clone();
         let settings = self.snapshot.settings.clone();
         let rig = self.ports.rig.clone();
-        let info = svc::classify(exit_code, output);
-        if info.offer_issue() {
+        let mut info = svc::classify(exit_code, output);
+        let mods_on = self.mods.on_port(port_id).any(|item| !item.off);
+        let suspect = vl_services::mod_sets::suspect(&local_root, port_id, output);
+        if let Some(suspect) = &suspect {
+            info.explanation = format!(
+                "The mod {} is named in the last thing the port wrote: \u{201c}{}\u{201d}",
+                suspect.name, suspect.line
+            );
+            info.advice =
+                "Turn it off and play again. Its files are kept, and the Installed page under Mods switches it back on."
+                    .to_owned();
+        }
+        if info.offer_issue() && suspect.is_none() {
             let cleaned_output = svc::strip(output);
             let last_line = cleaned_output
                 .split('\n')
@@ -342,20 +387,28 @@ impl LauncherApp {
                 &rig,
                 &local_root,
             );
-            self.show_failure_view(FailureView {
+            self.show_failure_view(
+FailureView {
                 port_id: port_id.to_owned(),
                 title,
                 header: "Something went wrong".to_owned(),
                 subtitle: format!(
-                    "Launch failed for {name}. A prefilled report is ready - nothing is sent until you submit it on GitHub."
+                    "{name} did not start. Try the steps below first. If it keeps happening, a report is ready to send."
                 ),
                 details: body,
                 status: String::new(),
                 offer_issue: true,
                 external_url: String::new(),
                 port_report_url: String::new(),
-                fixes: Vec::new(),
-            });
+                fixes: if mods_on {
+                    vec![FailureFix::PlayWithoutMods]
+                } else {
+                    Vec::new()
+                },
+                mod_id: None,
+            },
+cx,
+);
             self.dialog_needs_focus = true;
             cx.notify();
             return;
@@ -376,7 +429,9 @@ impl LauncherApp {
         } else {
             &tail
         });
-        let header = if info.kind == svc::FailureKind::Port {
+        let header = if suspect.is_some() {
+            "A mod probably stopped the game"
+        } else if info.kind == svc::FailureKind::Port {
             "This is the port, not the launcher"
         } else {
             "A dependency is missing, not a launcher bug"
@@ -385,7 +440,13 @@ impl LauncherApp {
         if info.needs_vc_runtime {
             fixes.push(FailureFix::InstallVcRuntime);
         }
+        if suspect.is_some() {
+            fixes.push(FailureFix::TurnOffMod);
+        }
         fixes.push(FailureFix::TryAgain);
+        if mods_on {
+            fixes.push(FailureFix::PlayWithoutMods);
+        }
         fixes.push(FailureFix::OpenPortFolder);
         fixes.push(FailureFix::OpenLatestLog);
         let port_report_url = svc::port_crash_url(
@@ -397,18 +458,22 @@ impl LauncherApp {
             &rig,
             &local_root,
         );
-        self.show_failure_view(FailureView {
-            port_id: port_id.to_owned(),
-            title: format!("Launch failed for {name}"),
-            header: header.to_owned(),
-            subtitle: format!("{} {}", info.explanation, info.advice),
-            details,
-            status: String::new(),
-            offer_issue: false,
-            external_url: repo_web_url(&repo, &homepage).unwrap_or_default(),
-            port_report_url,
-            fixes,
-        });
+        self.show_failure_view(
+            FailureView {
+                port_id: port_id.to_owned(),
+                title: format!("Launch failed for {name}"),
+                header: header.to_owned(),
+                subtitle: format!("{} {}", info.explanation, info.advice),
+                details,
+                status: String::new(),
+                offer_issue: false,
+                external_url: repo_web_url(&repo, &homepage).unwrap_or_default(),
+                port_report_url,
+                fixes,
+                mod_id: suspect.map(|suspect| suspect.mod_id),
+            },
+            cx,
+        );
         self.dialog_needs_focus = true;
         cx.notify();
     }
@@ -431,6 +496,14 @@ impl LauncherApp {
             FailureFix::TryAgain => {
                 self.launch_port(&port_id, false, cx);
             }
+            FailureFix::TurnOffMod => {
+                if let Some(mod_id) = view.mod_id {
+                    self.switch_mod_action(&mod_id, &port_id, false, cx);
+                }
+            }
+            FailureFix::PlayWithoutMods => {
+                self.launch_port(&port_id, true, cx);
+            }
             FailureFix::OpenPortFolder => {
                 self.open_port_folder(&port_id, cx);
             }
@@ -449,30 +522,10 @@ impl LauncherApp {
             FailureFix::CheckTools => {
                 self.options_view = None;
                 self.tools = None;
-                self.shell.select_tab(super::state::Tab::Settings);
+                self.select_app_tab(super::state::Tab::Settings, cx);
             }
             FailureFix::InstallVcRuntime => {
-                let reporter = Reporter::new(self.tx.clone(), "deps:vcredist", None);
-                self.tasks.insert(
-                    "deps:vcredist".to_owned(),
-                    super::actions::TaskView {
-                        label: "Installing Visual C++ runtime".to_owned(),
-                        detail: "Starting…".to_owned(),
-                        percent: None,
-                    },
-                );
-                self.activity_start("deps:vcredist", "Installing Visual C++ runtime");
-                let tx = self.tx.clone();
-                cx.background_executor()
-                    .spawn(async move {
-                        let result = vl_services::deps::install("vcredist", &reporter);
-                        reporter.done(
-                            result.map(|_| "Visual C++ runtime installed.".to_owned()),
-                            RefreshKind::None,
-                        );
-                        drop(tx);
-                    })
-                    .detach();
+                self.install_dep("vcredist", "Visual C++ runtime", cx);
             }
         }
         cx.notify();
@@ -564,211 +617,329 @@ impl LauncherApp {
     }
 }
 
+/// What to update before a report is worth sending.
+struct Newer {
+    text: String,
+    /// The port to update; `None` is the launcher itself.
+    port: Option<String>,
+}
+
+fn newer_versions(app: &LauncherApp, port_id: &str) -> Vec<Newer> {
+    let mut found = Vec::new();
+    if let Some(info) = &app.app_update {
+        found.push(Newer {
+            text: format!(
+                "ViceLauncher {} is out. You have {}.",
+                info.version.trim_start_matches(['v', 'V']),
+                env!("CARGO_PKG_VERSION")
+            ),
+            port: None,
+        });
+    }
+    if let Some(row) = app.ports.find(port_id).filter(|row| row.installed)
+        && let Some(info) = app
+            .port_update_info(port_id)
+            .filter(|info| info.update_available)
+    {
+        found.push(Newer {
+            text: format!(
+                "{} {} is out. You have {}.",
+                row.name,
+                vl_services::updater::short(&info.latest),
+                vl_services::updater::short(row.installed_ref.trim())
+            ),
+            port: Some(port_id.to_owned()),
+        });
+    }
+    found
+}
+
+fn section(title: &'static str, p: &Palette) -> Div {
+    div().flex().flex_col().gap(px(8.0)).child(
+        div()
+            .text_size(px(13.0))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(p.text))
+            .child(title),
+    )
+}
+
+/// One line of advice with its button.
+fn advice(text: impl Into<SharedString>, button: impl IntoElement, p: &Palette) -> Div {
+    widgets::panel_card(p, 10.0)
+        .p(px(12.0))
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .text_size(px(13.0))
+                .line_height(px(18.0))
+                .text_color(rgb(p.text))
+                .child(text.into()),
+        )
+        .child(div().flex_none().child(button))
+}
+
 pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> AnyElement {
     let Some(view) = app.failure_view.clone() else {
         return div().into_any_element();
     };
-    let label = if view.offer_issue {
-        "WHAT WOULD BE SENT"
-    } else {
-        "DETAILS"
+    let small = |text: String| {
+        div()
+            .text_size(px(11.0))
+            .line_height(px(16.0))
+            .text_color(rgb(p.muted))
+            .child(text)
     };
-    let body = div()
-        .relative()
-        .size_full()
+    let newer = newer_versions(app, &view.port_id);
+    let checking = ["bg:app-update", CHECK_PORT]
+        .iter()
+        .any(|task| app.tasks.contains_key(*task));
+    let update_first = !newer.is_empty();
+
+    let mut steps = section("Update first", p);
+    for (index, item) in newer.iter().enumerate() {
+        let port = item.port.clone();
+        steps = steps.child(advice(
+            item.text.clone(),
+            widgets::action_button(
+                SharedString::from(format!("failure-update-{index}")),
+                Some("icons/download.svg"),
+                "Update",
+                true,
+                p,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| match &port {
+                Some(port) => {
+                    this.failure_view = None;
+                    this.update_now(port, cx);
+                }
+                None => {
+                    this.offer_app_update();
+                    cx.notify();
+                }
+            }))
+            .pad_focus(),
+            p,
+        ));
+    }
+    steps = steps.child(small(if update_first {
+        "This may already be fixed in the newer version. Update and try again before you send a report."
+            .to_owned()
+    } else if checking {
+        "Looking for newer versions…".to_owned()
+    } else {
+        "No newer version was found, so there is nothing to update.".to_owned()
+    }));
+
+    let mut fixes = section("Try this", p);
+    for (index, fix) in view.fixes.iter().enumerate() {
+        let fix = *fix;
+        fixes = fixes.child(advice(
+            fix.about(),
+            widgets::action_button(
+                SharedString::from(format!("failure-fix-{index}")),
+                None,
+                fix.label(),
+                fix.primary() && !update_first,
+                p,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.run_failure_fix(fix, cx)))
+            .pad_focus(),
+            p,
+        ));
+    }
+
+    let mut report = section("Still broken?", p);
+    let mut buttons = div().flex().flex_wrap().gap(px(8.0));
+    if view.offer_issue {
+        report = report.child(small(
+            "Send a report to ViceLauncher. Look through the known issues first. GitHub opens in your browser, and nothing is sent until you submit it there. Your user name and folders are replaced with placeholders."
+                .to_owned(),
+        ));
+        buttons = buttons
+            .child(
+                widgets::action_button(
+                    "failure-search",
+                    Some("icons/search.svg"),
+                    "Known issues",
+                    false,
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.failure_action_search(cx)))
+                .pad_focus(),
+            )
+            .child(
+                widgets::action_button(
+                    "failure-issue",
+                    Some("icons/github.svg"),
+                    if update_first {
+                        "Report it anyway"
+                    } else {
+                        "Report it"
+                    },
+                    !update_first && view.fixes.is_empty(),
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.failure_action_open_issue(cx)))
+                .pad_focus(),
+            );
+    } else {
+        report = report.child(small(
+            "ViceLauncher cannot fix this one. The people who make the port can, so tell them."
+                .to_owned(),
+        ));
+        if !view.external_url.is_empty() {
+            buttons = buttons.child(
+                widgets::action_button(
+                    "failure-port-page",
+                    Some("icons/arrow-up-right.svg"),
+                    "Open the port's page",
+                    false,
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.failure_action_open_issue(cx)))
+                .pad_focus(),
+            );
+        }
+        if !view.port_report_url.is_empty() {
+            buttons = buttons.child(
+                widgets::action_button(
+                    "failure-port-report",
+                    Some("icons/github.svg"),
+                    "Send a crash report",
+                    false,
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.failure_action_port_report(cx)))
+                .pad_focus(),
+            );
+        }
+    }
+    report = report.child(buttons);
+
+    let header = div()
+        .flex_none()
+        .px(px(24.0))
+        .py(px(24.0))
+        .border_b_1()
+        .border_color(rgb(p.line))
         .flex()
-        .flex_col()
+        .items_start()
+        .gap(px(16.0))
+        .child(
+            svg()
+                .path("icons/alert.svg")
+                .flex_none()
+                .size(px(28.0))
+                .text_color(rgb(p.warn)),
+        )
         .child(
             div()
-                .flex_none()
-                .px(px(24.0))
-                .pt(px(20.0))
+                .flex_1()
+                .min_w(px(0.0))
                 .child(
                     div()
-                        .text_size(px(19.0))
+                        .text_size(px(24.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
                         .child(view.header.clone()),
                 )
                 .child(
                     div()
-                        .mt(px(6.0))
-                        .max_w(px(640.0))
-                        .text_size(px(11.5))
-                        .line_height(px(16.0))
+                        .mt(px(4.0))
+                        .max_w(px(860.0))
+                        .text_size(px(13.0))
+                        .line_height(px(20.0))
                         .text_color(rgb(p.muted))
                         .child(view.subtitle.clone()),
                 ),
         )
         .child(
-            div()
-                .flex_1()
-                .min_h(px(0.0))
-                .px(px(24.0))
-                .pt(px(14.0))
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .mb(px(6.0))
-                        .text_size(px(11.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(p.muted))
-                        .child(label),
-                )
-                .child(
-                    div()
-                        .id("failure-details-scroll")
-                        .flex_1()
-                        .min_h(px(180.0))
-                        .overflow_y_scroll()
-                        .rounded(px(8.0))
-                        .bg(rgb(p.panel))
-                        .border_1()
-                        .border_color(rgb(p.line))
-                        .p(px(10.0))
-                        .font_family(super::fonts::mono())
-                        .text_size(px(11.0))
-                        .line_height(px(16.0))
-                        .text_color(rgb(p.text))
-                        .whitespace_normal()
-                        .child(view.details.clone()),
-                )
-                .when(view.offer_issue, |this| {
-                    this.child(
-                        div()
-                            .mt(px(8.0))
-                            .text_size(px(11.0))
-                            .line_height(px(15.0))
-                            .text_color(rgb(p.muted))
-                            .child("Your user name, game folder and ports folder are replaced with placeholders. GitHub opens in your browser so you can read and edit it before submitting."),
-                    )
-                }),
-        )
+            widgets::action_button("failure-close", None, "Close", false, p)
+                .flex_none()
+                .on_click(cx.listener(|this, _, _, cx| this.close_failure_view(cx)))
+                .pad_focus(),
+        );
+
+    let left = div()
+        .id("failure-steps")
+        .flex_none()
+        .w(px(440.0))
+        .h_full()
+        .overflow_y_scroll()
+        .p(px(24.0))
+        .flex()
+        .flex_col()
+        .gap(px(24.0))
+        .border_r_1()
+        .border_color(rgb(p.line))
+        .child(steps)
+        .when(!view.fixes.is_empty(), |left| left.child(fixes))
+        .child(report);
+
+    let right = div()
+        .flex_1()
+        .min_w(px(0.0))
+        .h_full()
+        .p(px(24.0))
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
         .child(
             div()
                 .flex_none()
-                .mt(px(14.0))
-                .border_t_1()
-                .border_color(rgb(p.line))
-                .px(px(24.0))
-                .py(px(12.0))
                 .flex()
-                .flex_col()
+                .flex_wrap()
+                .items_center()
                 .gap(px(8.0))
                 .child(
                     div()
-                        .min_h(px(16.0))
-                        .text_size(px(11.0))
-                        .text_color(rgb(p.muted))
-                        .child(view.status.clone()),
+                        .flex_1()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(p.text))
+                        .child(if view.offer_issue {
+                            "What the report says"
+                        } else {
+                            "Details"
+                        }),
                 )
-                .child({
-                    let mut row = div().flex().flex_wrap().items_center().justify_end().gap(px(8.0));
-                    for (index, fix) in view.fixes.iter().enumerate() {
-                        let fix = *fix;
-                        row = row.child(
-                            fail_button(
-                                SharedString::from(format!("failure-fix-{index}")),
-                                fix.label(),
-                                fix.primary(),
-                                p,
-                            )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.run_failure_fix(fix, cx);
-                            })),
-                        );
-                    }
-                    row = row
-                        .child(
-                            fail_button(
-                                SharedString::from("failure-close"),
-                                "Close",
-                                false,
-                                p,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.close_failure_view(cx);
-                            })),
-                        )
-                        .child(
-                            fail_button(
-                                SharedString::from("failure-copy"),
-                                "Copy details",
-                                false,
-                                p,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.failure_action_copy(cx);
-                            })),
-                        );
-                    if view.offer_issue {
-                        row = row.child(
-                            fail_button(
-                                SharedString::from("failure-search"),
-                                "Search issues",
-                                false,
-                                p,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.failure_action_search(cx);
-                            })),
-                        );
-                    }
-                    if !view.port_report_url.is_empty() {
-                        row = row.child(
-                            fail_button(
-                                SharedString::from("failure-port-report"),
-                                "File it here",
-                                false,
-                                p,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.failure_action_port_report(cx);
-                            })),
-                        );
-                    }
-                    row = row.child(
-                        fail_button(
-                            SharedString::from("failure-diagnostics"),
-                            "Save diagnostics",
-                            false,
-                            p,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.failure_action_diagnostics(cx);
-                        })),
-                    );
-                    if !view.offer_issue {
-                        if !view.external_url.is_empty() {
-                            row = row.child(
-                                fail_button(
-                                    SharedString::from("failure-port-page"),
-                                    "Open port page",
-                                    true,
-                                    p,
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.failure_action_open_issue(cx);
-                                })),
-                            );
-                        }
-                    } else {
-                        row = row.child(
-                            fail_button(
-                                SharedString::from("failure-issue"),
-                                "Open GitHub issue",
-                                true,
-                                p,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.failure_action_open_issue(cx);
-                            })),
-                        );
-                    }
-                    row
-                }),
-        );
+                .child(
+                    widgets::ghost_button("failure-copy", "Copy", p)
+                        .on_click(cx.listener(|this, _, _, cx| this.failure_action_copy(cx)))
+                        .pad_focus(),
+                )
+                .child(
+                    widgets::ghost_button("failure-diagnostics", "Save to a file", p)
+                        .on_click(cx.listener(|this, _, _, cx| this.failure_action_diagnostics(cx)))
+                        .pad_focus(),
+                ),
+        )
+        .child(
+            div()
+                .id("failure-details-scroll")
+                .flex_1()
+                .min_h(px(0.0))
+                .overflow_y_scroll()
+                .rounded(px(10.0))
+                .bg(rgb(p.panel))
+                .border_1()
+                .border_color(rgb(p.line))
+                .p(px(12.0))
+                .font_family(super::fonts::mono())
+                .text_size(px(11.0))
+                .line_height(px(16.0))
+                .text_color(rgb(p.text))
+                .whitespace_normal()
+                .child(view.details.clone()),
+        )
+        .when(!view.status.is_empty(), |right| {
+            right.child(small(view.status.clone()).flex_none())
+        });
 
     div()
         .id("failure-backdrop")
@@ -778,18 +949,16 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
         .left(px(0.0))
         .size_full()
         .flex()
-        .items_center()
-        .justify_center()
-        .bg(rgba(0x00000080))
+        .flex_col()
+        .bg(rgb(p.window))
+        .child(header)
         .child(
-            body.w(px(720.0))
-                .max_w(gpui::relative(0.94))
-                .h(px(520.0))
-                .max_h(gpui::relative(0.92))
-                .rounded(px(14.0))
-                .bg(rgb(p.window))
-                .border_1()
-                .border_color(rgb(p.line)),
+            div()
+                .flex_1()
+                .min_h(px(0.0))
+                .flex()
+                .child(left)
+                .child(right),
         )
         .into_any_element()
 }

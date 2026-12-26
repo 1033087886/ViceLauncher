@@ -8,6 +8,30 @@ static MONO: OnceLock<String> = OnceLock::new();
 
 pub fn init(names: &[String]) {
     let has = |needle: &str| names.iter().any(|name| name.eq_ignore_ascii_case(needle));
+    // GPUI resolves a missing family through a fallback stack built at weight NORMAL, so on
+    // Linux (no Segoe UI) every heavier weight silently renders regular. Pick a real installed
+    // family here so weight selection stays inside the font family.
+    #[cfg(target_os = "linux")]
+    let ui = [
+        "Segoe UI",
+        "Liberation Sans",
+        "DejaVu Sans",
+        "Noto Sans",
+        "Ubuntu",
+        "Cantarell",
+        "IBM Plex Sans",
+        "Fira Sans",
+        "Source Sans 3",
+        "Source Sans Pro",
+        "Open Sans",
+        "Roboto",
+        "Droid Sans",
+        "FreeSans",
+    ]
+    .into_iter()
+    .find(|family| has(family))
+    .unwrap_or(".SystemUIFont");
+    #[cfg(not(target_os = "linux"))]
     let ui = if has("Segoe UI Variable Text") {
         "Segoe UI Variable Text"
     } else if has("Segoe UI Variable") {

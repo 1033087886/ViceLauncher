@@ -237,7 +237,7 @@ public static class SelfTest
               PortReleases.ApiUrl("https://git.larpcity.xyz/larpcity/larp"));
         Check("Larpcity, Vodka, Larp-AMD and VIctory xmem links moved to their new hosts",
               RecipeStore.TryLoad("cnf")?.Repo == "https://git.larpcity.xyz/larpcity/larp"
-              && RunnerCatalog.Find("vodka")?.Recipe.Repo == "https://git.gtahub.st/github/skuza-oss--vodka"
+              && RunnerCatalog.Find("vodka")?.Recipe.Repo == "https://git.gtahub.st/github/git.vodka.build--skuza--vodka"
               && RunnerCatalog.Find("cnf-amd")?.Recipe.Repo == "https://git.gtahub.st/github/iceboerg00--larp-amd"
               && RunnerCatalog.Find("victory-xmem")?.Recipe.Repo == "https://git.gtahub.st/github/lobomfz--VIctory-xmem",
               RecipeStore.TryLoad("cnf")?.Repo ?? "none");
@@ -292,12 +292,11 @@ public static class SelfTest
               RepoCheck.RepoUrl("git.gtahub.st/gimzzy/GimzzyLarp") ?? "none");
         Check("a moved repository still matches its old GitHub link",
               RecipeStore.IdForRepo("https://github.com/larpcity/larp") == "cnf"
-              && RecipeStore.IdForRepo("https://github.com/skuza-oss/vodka") == "vodka"
               && RecipeStore.IdForRepo("https://github.com/iceboerg00/larp-amd") == "cnf-amd"
               && RecipeStore.IdForRepo("https://github.com/lobomfz/VIctory-xmem") == "victory-xmem"
               && HailsClient.RepoKey("https://git.gtahub.st/github/skuza-oss--vodka") == "skuza-oss/vodka"
               && HailsClient.RepoKey("https://git.gtahub.st/github/lobomfz--VIctory-xmem") == "lobomfz/victory-xmem",
-              RecipeStore.IdForRepo("https://github.com/skuza-oss/vodka") ?? "none");
+              RecipeStore.IdForRepo("https://github.com/larpcity/larp") ?? "none");
         Check("a Gitea host path resolves to its recipe as well",
               RecipeStore.IdForRepo("https://git.gtahub.st/gimzzy/GimzzyLarp") == "gimzzy"
               && RecipeStore.IdForRepo("git.gtahub.st/gimzzy/GimzzyLarp") == "gimzzy",

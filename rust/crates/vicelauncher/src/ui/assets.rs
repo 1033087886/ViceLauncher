@@ -31,6 +31,9 @@ impl AssetSource for AppAssets {
         if let Some(bytes) = super::glow_assets::glow_bytes(path) {
             return Ok(Some(Cow::Borrowed(bytes)));
         }
+        if let Some(bytes) = super::controller_art::art_bytes(path) {
+            return Ok(Some(Cow::Borrowed(bytes)));
+        }
         if let Some(bytes) = super::icons::icon_bytes(path) {
             return Ok(Some(Cow::Borrowed(bytes)));
         }

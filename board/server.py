@@ -26,7 +26,7 @@ from urllib.parse import parse_qs, urlparse
 DB_PATH = os.environ.get("VICEBOARD_DB", "/var/lib/viceboard/board.db")
 ADDR = os.environ.get("VICEBOARD_ADDR", "127.0.0.1")
 PORT = int(os.environ.get("VICEBOARD_PORT", "8790"))
-VERSION = "2.6.5"
+VERSION = "3.0.0"
 
 ONLINE_WINDOW = 10 * 60      # seen in the last ten minutes
 PLAYING_WINDOW = 5 * 60      # and named a port in the last five
@@ -58,8 +58,16 @@ for _port in SHIPPED:
         _value = str(_port.get(_key) or "").strip().lower()
         if _value:
             SHIPPED_NAMES.add(_value)
+# PortWatch's testers answer for a build under its tracker name; these are our names for them.
+MOD_BUILDS = {"larp-amd": "cnf-amd", "gimmzy": "gimzzy"}
+for _port in SHIPPED:
+    if _port.get("buildwatch") and _port.get("id"):
+        MOD_BUILDS.setdefault(str(_port["buildwatch"]).lower(), str(_port["id"]))
 SHIPPED_NAME_ARGS = tuple(sorted(SHIPPED_NAMES))
 SHIPPED_NAME_MARKS = ",".join("?" for _ in SHIPPED_NAME_ARGS)
+# Custom runners the board may name, added here by hand. Install ids are free to invent, so how
+# many launchers report a runner proves nothing about its name.
+APPROVED_CUSTOM = frozenset({"amer", "larp-amd"})
 
 # The site's own scores, read live from portwatch-vi.xyz and cached for ten minutes. ports.json
 # keeps the last copy, so this failing only means the numbers are a little older. The live list also
@@ -68,6 +76,8 @@ DOWNLOADS_BASE = "https://vice.kirbybirdies.com/downloads/whiplash/"
 PORTWATCH_URL = "https://portwatch-vi.xyz/data/community.json"
 PORTWATCH_SITE = "https://portwatch-vi.xyz/"
 BUILDWATCH_TTL = 600
+MODS_URL = "https://portwatch-vi.xyz/data/mods.json"
+_ml: dict[str, object] = {"at": 0.0, "checked": 0.0, "list": []}
 _bw = {"at": 0.0, "projects": [], "by_repo": {}, "by_slug": {}, "checked": 0.0}
 
 
@@ -191,6 +201,57 @@ def buildwatch() -> dict:
     return _bw
 
 
+def _mod_row(raw: dict) -> dict | None:
+    """One mod of PortWatch's public list. A program that starts the game is not a mod."""
+    mod_id, name = str(raw.get("id") or "").lower(), str(raw.get("name") or "").strip()
+    kind = str(raw.get("category") or "other").lower()
+    if not name or raw.get("hidden") or kind == "launchers" \
+            or not re.fullmatch(r"[a-z0-9._-]{1,80}", mod_id):
+        return None
+    gh = raw.get("gh") or {}
+    repo = str(raw.get("repo") or "").strip()
+    url = str(raw.get("repoUrl") or "")
+    if not url and re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+        url = "https://github.com/" + repo
+    builds: dict[str, dict] = {}
+    for work in raw.get("works") or []:
+        build = str(work.get("build") or "").lower()
+        if not build:
+            continue
+        port = MOD_BUILDS.get(build, build)
+        seen = builds.setdefault(port, {"id": port, "name": str(work.get("name") or build)[:60],
+                                        "yes": 0, "n": 0, "maker": False})
+        # "dev" is the mod's own maker saying it works. That is no test, so it is kept apart.
+        maker = 1 if work.get("dev") else 0
+        seen["maker"] = seen["maker"] or bool(maker)
+        seen["yes"] += max(0, int(work.get("yes") or 0) - maker)
+        seen["n"] += max(0, int(work.get("n") or 0) - maker)
+    about = str(gh.get("description") or gh.get("lead") or "").strip()
+    return {"id": mod_id, "name": name[:80], "kind": kind[:20],
+            "about": about if len(about) <= 160 else about[:157].rstrip() + "...",
+            "url": url if url.startswith("https://") else "", "stars": int(gh.get("stars") or 0),
+            "yes": sum(b["yes"] for b in builds.values()),
+            "n": sum(b["n"] for b in builds.values()), "builds": list(builds.values())}
+
+
+def mod_list() -> list[dict]:
+    """PortWatch's public mod list, kept for an hour. The last good copy stays while it is down."""
+    now = time.time()
+    if now - float(_ml["at"]) < 3600 or now - float(_ml["checked"]) < 120:  # type: ignore[arg-type]
+        return _ml["list"]  # type: ignore[return-value]
+    _ml["checked"] = now
+    try:
+        request = urllib.request.Request(MODS_URL, headers={"User-Agent": "viceboard/3.0"})
+        with urllib.request.urlopen(request, timeout=4) as response:
+            data = json.loads(response.read(8 * 1024 * 1024).decode("utf-8", "replace"))
+        rows = [row for row in map(_mod_row, data.get("mods") or []) if row]
+        if rows:
+            _ml["list"], _ml["at"] = rows, now
+    except Exception as ex:  # noqa: BLE001 - the last copy is the fallback
+        sys.stderr.write("mods: %r\n" % (ex,))
+    return _ml["list"]  # type: ignore[return-value]
+
+
 def catalogue() -> list[dict]:
     """Every port the launcher lists: the shipped snapshot, updated and topped up from PortWatch."""
     live = buildwatch()
@@ -253,6 +314,9 @@ ISSUES = {"crash", "fps", "stutter", "black", "missing", "stretched", "lighting"
 # How far a build got, in the trackers' own words.
 REACHED = {"menu", "prologue", "ingame", "mission"}
 OSES = {"windows", "linux"}
+MAX_MODS = 100
+MOD_DAYS = 30        # a mod counts as used when it ran in the last month
+MOD_PLAYERS = 20     # below this many players with mods, testers' reports give the better order
 
 # The page lives on GitHub Pages; localhost is for working on it.
 PAGES_ORIGIN = "https://luckyhead11.github.io"
@@ -306,6 +370,16 @@ CREATE TABLE IF NOT EXISTS install_port (
   PRIMARY KEY (install_id, port)
 );
 CREATE INDEX IF NOT EXISTS install_port_port ON install_port(port);
+
+-- The listed mods that were switched on while a port ran: the mod's public id and nothing else.
+CREATE TABLE IF NOT EXISTS install_mod (
+  install_id TEXT NOT NULL,
+  port       TEXT NOT NULL,
+  mod        TEXT NOT NULL,
+  last_seen  INTEGER NOT NULL,
+  PRIMARY KEY (install_id, port, mod)
+);
+CREATE INDEX IF NOT EXISTS install_mod_seen ON install_mod(last_seen);
 
 CREATE TABLE IF NOT EXISTS port (
   id         TEXT PRIMARY KEY,
@@ -519,7 +593,7 @@ def ident(value, field: str, limit: int = 64, minimum: int = 6) -> str:
 def number(value, field: str, low: int, high: int) -> int:
     try:
         got = int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise Bad(400, f"{field} must be a number") from None
     if not low <= got <= high:
         raise Bad(400, f"{field} must be between {low} and {high}")
@@ -545,6 +619,8 @@ def prune(conn: sqlite3.Connection, now: int) -> None:
     conn.execute("DELETE FROM install WHERE last_seen < ?", (now - PRUNE_AFTER,))
     conn.execute("DELETE FROM port_distro WHERE install_id NOT IN (SELECT id FROM install)")
     conn.execute("DELETE FROM install_port WHERE install_id NOT IN (SELECT id FROM install)")
+    conn.execute("DELETE FROM install_mod WHERE last_seen < ?"
+                 " OR install_id NOT IN (SELECT id FROM install)", (now - PRUNE_AFTER,))
     conn.execute("DELETE FROM install_day WHERE day < ?", (day_of(now - 180 * 86400),))
     conn.execute("DELETE FROM install_day WHERE install_id NOT IN (SELECT id FROM install)")
     conn.execute("DELETE FROM port_run WHERE created_at < ?", (now - 400 * 86400,))
@@ -589,6 +665,15 @@ def heartbeat(conn: sqlite3.Connection, body: dict, now: int) -> None:
     if body.get("run_seconds") not in (None, ""):
         run_seconds = number(body.get("run_seconds"), "run_seconds", 0, 86400)
 
+    # The listed mods switched on in the running port. Only shipped ports count, and a name that
+    # is not on the public list is dropped here, so nobody's own file can end up on the board.
+    mods = body.get("mods") or []
+    if not isinstance(mods, list) or len(mods) > MAX_MODS:
+        raise Bad(400, f"mods must be a list of at most {MAX_MODS}")
+    mods = {ident(mod, "mods", 80, 1).lower() for mod in mods} if port_id and not custom else set()
+    if mods:
+        mods &= {mod["id"] for mod in mod_list()}
+
     # The day bucket that retention is worked out from: one row per install per day.
     conn.execute("INSERT OR IGNORE INTO install_day (install_id, day) VALUES (?, ?)",
                  (install, day_of(now)))
@@ -614,6 +699,10 @@ def heartbeat(conn: sqlite3.Connection, body: dict, now: int) -> None:
             " ON CONFLICT(install_id, port) DO UPDATE SET last_seen = excluded.last_seen,"
             " playtime = MAX(playtime, excluded.playtime)",
             (install, port_id, now, now, playtime))
+        conn.executemany(
+            "INSERT INTO install_mod (install_id, port, mod, last_seen) VALUES (?, ?, ?, ?)"
+            " ON CONFLICT(install_id, port, mod) DO UPDATE SET last_seen = excluded.last_seen",
+            [(install, port_id, mod, now) for mod in sorted(mods)])
         # The final heartbeat of a run: one anonymous length row, no metrics or screenshots.
         if run_seconds > 0:
             conn.execute(
@@ -921,21 +1010,12 @@ def board(conn: sqlite3.Connection, now: int) -> dict:
     # reviewed. Its name is the user's own text, and this page is public.
     ports = [entry(port) for port in catalogue()]
 
-    # A custom runner with five or more people behind it has earned a place on the graph. Below
-    # that it stays in the totals only, so one person's experiment cannot rename the board. A
-    # custom runner named after a shipped port (larpcity for cnf) is that port under an old id,
-    # not a second port.
+    # An approved custom runner with five or more people behind it is listed too. Every other one
+    # stays in the totals only. One named after a shipped port (larpcity for cnf) is that port
+    # under an old id, not a second port.
     excluded = tuple(sorted(SHIPPED_NAMES))
     marks = ",".join("?" for _ in excluded)
-    custom_ports = conn.execute(
-        f"""
-        SELECT p.id, p.name, p.gpu, count(DISTINCT ip.install_id) AS players
-          FROM port p JOIN install_port ip ON ip.port = p.id
-         WHERE p.custom = 1 AND lower(p.name) NOT IN ({marks})
-         GROUP BY p.id HAVING players >= 5
-         ORDER BY players DESC
-        """, excluded
-    ).fetchall()
+    custom_ports = named_custom(conn)
     listed = {port["id"] for port in ports}
     for row in custom_ports:
         if row["id"] in listed:
@@ -1220,7 +1300,7 @@ def hardware(conn: sqlite3.Connection) -> dict:
     median_ram = ram_values[len(ram_values) // 2] if ram_values else 0
 
     catalogue_rows = catalogue()
-    names = {port["id"]: port["name"] for port in catalogue_rows}
+    names = shown_ports(conn)
     per_port: dict[str, list] = {}
     for row in conn.execute(
             "SELECT ip.port AS port, i.gpu AS gpu, i.cpu AS cpu"
@@ -1245,11 +1325,11 @@ def hardware(conn: sqlite3.Connection) -> dict:
         return max(counts, key=counts.get) if counts else ""
 
     ports = []
-    for port_id in sorted(set(per_port) | set(review_port)):
+    for port_id in sorted((set(per_port) | set(review_port)) & set(names)):
         items = per_port.get(port_id) or review_port.get(port_id) or []
         ports.append({
             "id": port_id,
-            "name": names.get(port_id, port_id),
+            "name": names[port_id],
             "machines": len(items),
             "gpu": top_of(items, "gpu"),
             "cpu": top_of(items, "cpu"),
@@ -1484,12 +1564,7 @@ def history(conn: sqlite3.Connection, now: int, hours: int, full: bool = False) 
         custom[i] = row["custom"]
 
     known = {row["id"]: row for row in conn.execute("SELECT id, name, gpu, custom FROM port")}
-    # A custom runner appears on the graph once five different people have run it. Below that it
-    # is a private experiment, and the board does not name it.
-    big_custom = {row["id"] for row in conn.execute(
-        "SELECT p.id FROM port p JOIN install_port ip ON ip.port = p.id"
-        f" WHERE p.custom = 1 AND lower(p.name) NOT IN ({SHIPPED_NAME_MARKS})"
-        " GROUP BY p.id HAVING count(DISTINCT ip.install_id) >= 5", SHIPPED_NAME_ARGS)}
+    big_custom = {row["id"] for row in named_custom(conn)}
     shipped = {port["id"] for port in catalogue()}
     shown = shipped | big_custom
 
@@ -1614,13 +1689,20 @@ def releases() -> dict | None:
     return _rel["body"]  # type: ignore[return-value]
 
 
+def named_custom(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """The approved custom runners that five or more people have run, most players first."""
+    return [row for row in conn.execute(
+        "SELECT p.id, p.name, p.gpu, count(DISTINCT ip.install_id) AS players"
+        " FROM port p JOIN install_port ip ON ip.port = p.id"
+        f" WHERE p.custom = 1 AND lower(p.name) NOT IN ({SHIPPED_NAME_MARKS})"
+        " GROUP BY p.id HAVING players >= 5 ORDER BY players DESC", SHIPPED_NAME_ARGS)
+        if row["id"] in APPROVED_CUSTOM]
+
+
 def shown_ports(conn: sqlite3.Connection) -> dict[str, str]:
     """The ports the board may name, with that name. A private runner is never one of them."""
     names = {port["id"]: port.get("name") or port["id"] for port in catalogue()}
-    for row in conn.execute(
-            "SELECT p.id, p.name FROM port p JOIN install_port ip ON ip.port = p.id"
-            f" WHERE p.custom = 1 AND lower(p.name) NOT IN ({SHIPPED_NAME_MARKS})"
-            " GROUP BY p.id HAVING count(DISTINCT ip.install_id) >= 5", SHIPPED_NAME_ARGS):
+    for row in named_custom(conn):
         names.setdefault(row["id"], row["name"])
     return names
 
@@ -1831,6 +1913,9 @@ def all_reviews(conn: sqlite3.Connection, limit: int) -> dict:
 # One installation cannot fill the table: the oldest of its own reports go first.
 SESSION_KEEP_PER_INSTALL = 200
 SESSION_DAYS = 400
+# Everybody's screenshots together. Install ids are free to invent, so a limit per install does
+# not protect the disk.
+SESSION_SHOT_BYTES = 2 * 1024 ** 3
 
 
 def _session_key(install: str, port: str, client_id: str) -> str:
@@ -1855,8 +1940,10 @@ def _session_json(body: dict, name: str, limit: int) -> str:
     value = body.get(name)
     if not isinstance(value, list):
         return "[]"
-    trimmed = value[:limit]
-    return json.dumps(trimmed, separators=(",", ":"))[:200000]
+    out = json.dumps(value[:limit], separators=(",", ":"))
+    if len(out) > 200_000:
+        raise Bad(413, f"{name} is too long")
+    return out
 
 
 def _decode_session_shot(raw) -> tuple[bytes, str]:
@@ -1918,6 +2005,11 @@ def share_session(conn: sqlite3.Connection, body: dict, now: int) -> dict:
                           _decode_session_shot(item.get("image"))))
     elif shot is not None:
         shots = [(0.0, (shot, shot_type))]
+    if shots:
+        kept = conn.execute(
+            "SELECT coalesce(sum(length(still)), 0) FROM session_shot WHERE sid <> ?", (sid,)).fetchone()[0]
+        if kept + sum(len(still) for _, (still, _) in shots) > SESSION_SHOT_BYTES:
+            raise Bad(507, "The board has no room for more screenshots. Share the report without them.")
 
     values = (
         sid, install, client_id, port, name,
@@ -1985,11 +2077,16 @@ def share_session(conn: sqlite3.Connection, body: dict, now: int) -> dict:
     return {"sid": sid, "url": "/api/session/" + sid}
 
 
-def _session_row(row: sqlite3.Row) -> dict:
+def _session_port(port: str, names: dict[str, str]) -> dict:
+    """Who a shared session belongs to. Private runners all go under one plain name."""
+    name = names.get(port) or SHIPPED_DISPLAY.get(port)
+    return {"port": port, "name": name} if name else {"port": "custom", "name": "Custom runner"}
+
+
+def _session_row(row: sqlite3.Row, names: dict[str, str]) -> dict:
     return {
         "sid": row["sid"],
-        "port": row["port"],
-        "name": SHIPPED_DISPLAY.get(row["port"]) or row["name"] or row["port"],
+        **_session_port(row["port"], names),
         "build": row["build"],
         "gpu": row["gpu"],
         "machine": row["machine"],
@@ -2022,20 +2119,21 @@ def list_sessions(conn: sqlite3.Connection, port: str | None = None, limit: int 
         "SELECT *, (SELECT count(*) FROM session_shot ss WHERE ss.sid = session.sid) AS shot_count"
         " FROM session " + where + " ORDER BY started DESC LIMIT ?", args
     ).fetchall()
-    sessions = [_session_row(row) for row in rows]
+    names = shown_ports(conn)
+    sessions = [_session_row(row, names) for row in rows]
 
     ports = []
+    known = [*names, *SHIPPED_DISPLAY]
     for row in conn.execute(
-        "SELECT port, name, gpu, count(*) AS runs, sum(seconds) AS played,"
+        f"SELECT CASE WHEN port IN ({','.join('?' for _ in known)}) THEN port ELSE '' END AS pid, gpu, count(*) AS runs, sum(seconds) AS played,"
         " sum(CASE WHEN os = 'linux' THEN 1 ELSE 0 END) AS linux_runs,"
         " avg(avg) AS avg_fps, avg(low1) AS low1,"
         " max(peak_working_set) AS peak_mem, avg(peak_working_set) AS mean_mem,"
         " max(peak_ram) AS peak_ram, max(peak_vram) AS peak_vram, max(started) AS last_started"
-        " FROM session GROUP BY port ORDER BY last_started DESC"
+        " FROM session GROUP BY pid ORDER BY last_started DESC", known
     ).fetchall():
         ports.append({
-            "port": row["port"],
-            "name": SHIPPED_DISPLAY.get(row["port"]) or row["name"] or row["port"],
+            **_session_port(row["pid"], names),
             "gpu": row["gpu"],
             "runs": row["runs"],
             "played": round(row["played"] or 0, 1),
@@ -2064,7 +2162,7 @@ def session_detail(conn: sqlite3.Connection, sid: str) -> dict:
         " FROM session WHERE sid = ?", (sid,)).fetchone()
     if row is None:
         raise Bad(404, "no such session")
-    body = _session_row(row)
+    body = _session_row(row, shown_ports(conn))
     body["bands"] = json.loads(row["bands"] or "[]")
     body["samples"] = json.loads(row["samples"] or "[]")
     body["notes"] = json.loads(row["notes"] or "[]")
@@ -2101,6 +2199,35 @@ def session_shot_at(conn: sqlite3.Connection, sid: str, index: int) -> tuple[byt
         raise Bad(404, "no screenshot at that position")
     return bytes(row["still"]), row["kind"] or "image/png"
 
+
+
+def mods(conn: sqlite3.Connection, now: int) -> dict:
+    """The listed mods, by how many players run them and by what PortWatch's testers reported."""
+    names = shown_ports(conn)
+    since = now - MOD_DAYS * 86400
+    players: dict[str, int] = {row["mod"]: row["n"] for row in conn.execute(
+        "SELECT mod, count(DISTINCT install_id) AS n FROM install_mod WHERE last_seen >= ?"
+        " GROUP BY mod", (since,))}
+    by_port: dict[str, dict[str, int]] = {}
+    for row in conn.execute("SELECT mod, port, count(*) AS n FROM install_mod WHERE last_seen >= ?"
+                            " GROUP BY mod, port", (since,)):
+        by_port.setdefault(row["mod"], {})[row["port"]] = row["n"]
+    counted = conn.execute("SELECT count(DISTINCT install_id) FROM install_mod WHERE last_seen >= ?",
+                           (since,)).fetchone()[0]
+    out = []
+    for mod in mod_list():
+        used = by_port.get(mod["id"], {})
+        builds = {b["id"]: {**b, "name": names.get(b["id"], b["name"]), "page": b["id"] in names,
+                            "players": 0} for b in mod["builds"]}
+        for port, count in used.items():
+            if port in names:
+                builds.setdefault(port, {"id": port, "name": names[port], "page": True,
+                                         "yes": 0, "n": 0, "maker": False})["players"] = count
+        out.append({**mod, "players": players.get(mod["id"], 0),
+                    "builds": sorted(builds.values(), key=lambda b: (-b["players"], -b["n"], b["name"].lower()))})
+    by = "players" if counted >= MOD_PLAYERS else "n"
+    out.sort(key=lambda m: (-m[by], -m["n"], -m["stars"], m["name"].lower()))
+    return {"generated_at": now, "days": MOD_DAYS, "players": counted, "by": by, "mods": out}
 
 # ---------------------------------------------------------------- http
 
@@ -2248,6 +2375,8 @@ class Handler(BaseHTTPRequestHandler):
                     port = ident((parse_qs(url.query).get("id") or [""])[0], "id", minimum=1)
                     return self.send(200, cached(
                         "port " + port, conn, lambda c: port_detail(c, port, int(time.time()))))
+                if url.path == "/api/mods":
+                    return self.send(200, cached("mods", conn, lambda c: mods(c, int(time.time()))))
                 if url.path == "/api/reviews/all":
                     return self.send(200, cached("reviews", conn, lambda c: all_reviews(c, 1500)))
                 if url.path == "/api/hardware":

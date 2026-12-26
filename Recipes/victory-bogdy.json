@@ -23,7 +23,17 @@
     "args": "\"{gameExe}\"",
     "workingDir": "app"
   },
-  "flags": [],
+  "flags": [
+    {
+      "key": "BOGDY_PRELOAD_HOLD",
+      "label": "Wait for shaders before play",
+      "desc": "The port ignores every button until its shaders are made, which can take minutes. Set to 0 to play at once, with stutter while they are made.",
+      "kind": "Env",
+      "default": "",
+      "value": "0",
+      "section": "Performance"
+    }
+  ],
   "notes": "VIctory Bogdy V3.1.0, the full Windows x64 package (engine, Direct3D 12, FSR, XeSS, SDL3 and replacement shaders), mirrored from the project's release. Repository history and releases are archived at https://git.gtahub.st/ByBogdy/victory-bogdy. AMD Radeon only; the project recommends PowerShell 7 only for its own scripts, which this recipe bypasses. Logs and settings stay in %LOCALAPPDATA%\\VIctoryBogdy.",
   "homepage": "https://git.gtahub.st/ByBogdy/victory-bogdy/releases",
   "saves": "%LOCALAPPDATA%/VIctoryBogdy/data/7952987A/saves"

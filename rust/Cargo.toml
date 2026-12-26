@@ -8,7 +8,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0-dev"
+version = "3.0.0"
 edition = "2024"
 license = "Apache-2.0"
 rust-version = "1.100.1"
@@ -23,7 +23,7 @@ sha2 = "0.10"
 regex = "1"
 sysinfo = "0.31"
 ureq = { version = "2.12", default-features = false, features = ["tls", "gzip"] }
-image = { version = "0.25.1", default-features = false, features = ["png"] }
+image = { version = "0.25.1", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 zip = { version = "0.6", default-features = false, features = ["deflate"] }
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
 vl-core = { path = "crates/vl-core" }

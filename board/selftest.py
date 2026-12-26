@@ -40,7 +40,7 @@ def fresh() -> "server.sqlite3.Connection":
 
 
 def beat(conn, now, install="install-aaaaaa", port=None, name=None, gpu=None, os_name="windows",
-         distro=None, cpu=None, ram_gb=None, pc_gpu=None, custom=False, deck=False, run_seconds=0):
+         distro=None, cpu=None, ram_gb=None, pc_gpu=None, custom=False, deck=False, run_seconds=0, mods=None):
     body = {"install": install, "version": "1.2.0", "os": os_name}
     if deck:
         body["deck"] = True
@@ -50,6 +50,8 @@ def beat(conn, now, install="install-aaaaaa", port=None, name=None, gpu=None, os
             body["run_seconds"] = run_seconds
         if custom:
             body["custom"] = True
+    if mods is not None:
+        body["mods"] = mods
     if distro:
         body["distro"] = distro
     if cpu:
@@ -72,6 +74,15 @@ def port_row(data, pid: str) -> dict:
 def main() -> int:
     # The tests must not depend on what other sites publish today.
     server.buildwatch = lambda: {}
+    raw_mods = [
+        {"id": "vise", "name": "VISE", "category": "hooks", "repo": "a/vise", "gh": {"stars": 5},
+         "works": [{"build": "cnf", "yes": 3, "n": 4}, {"build": "larpcity", "yes": 2, "n": 2, "dev": True}]},
+        {"id": "trainer", "name": "Trainer", "category": "menus", "repoUrl": "javascript:x",
+         "works": [{"build": "darner", "yes": 9, "n": 9}]},
+        {"id": "rival", "name": "Rival", "category": "launchers", "works": []},
+    ]
+    listed = [row for row in map(server._mod_row, raw_mods) if row]
+    server.mod_list = lambda: listed
     now = 1_764_460_800  # a fixed clock: 2025-11-30T00:00:00Z
 
     conn = fresh()
@@ -208,8 +219,14 @@ def main() -> int:
           all(p["id"] != "my-runner" for p in got["ports"]))
     beat(conn, now + 21 * 60, install="custom-0004", port="my-runner", name="My Runner", custom=True)
     got = server.board(conn, now + 21 * 60)
+    check("five made-up installs do not put a name on the board",
+          all(p["id"] != "my-runner" for p in got["ports"]))
+    check("the hardware page does not name a private runner",
+          all(p["id"] != "my-runner" for p in server.hardware(conn)["ports"]))
+    server.APPROVED_CUSTOM = server.APPROVED_CUSTOM | {"my-runner"}
+    got = server.board(conn, now + 21 * 60)
     row = port_row(got, "my-runner")
-    check("five people put a custom runner on the board", row["custom"] is True and not row["shipped"])
+    check("five people put an approved custom runner on the board", row["custom"] is True and not row["shipped"])
     check("the board says how many are on custom runners", got["custom"]["players"] == 5,
           str(got["custom"]))
 
@@ -395,6 +412,23 @@ def main() -> int:
         data, kind = server.session_shot_at(conn, answer["sid"], 2)
         check("a gallery frame is served by its position",
               kind == "image/png" and data.startswith(b"\x89PNG"))
+        room = server.SESSION_SHOT_BYTES
+        server.SESSION_SHOT_BYTES = 100
+        check("screenshots stop when the disk share is used up",
+              raises(lambda: server.share_session(conn, gallery, now), 507) == ""
+              and server.share_session(conn, body, now)["sid"] == answer["sid"])
+        server.SESSION_SHOT_BYTES = room
+        check("a graph that is too long is refused, not cut",
+              raises(lambda: server.share_session(
+                  conn, {**body, "samples": [{"note": "x" * 300}] * 900}, now), 413) == "")
+        check("an endless number is a bad request",
+              raises(lambda: server.number(float("inf"), "n", 0, 9), 400) == "")
+        beat(conn, now, port="secret-runner", name="Secret", custom=True)
+        private = server.share_session(
+            conn, {**body, "id": "20261206-220000", "port": "secret-runner", "name": "Secret"}, now)
+        check("a session of a private runner does not name it",
+              "ecret" not in str(server.list_sessions(conn))
+              and server.session_detail(conn, private["sid"])["name"] == "Custom runner")
         check("more than five frames are refused",
               raises(lambda: server.share_session(
                   conn, {**body, "screenshots": [{"at": 0, "image": png}] * 6}, now), 400) == "")
@@ -484,6 +518,32 @@ def main() -> int:
         check("an unknown port has no page", False)
     except server.Bad as bad:
         check("an unknown port has no page", bad.status == 404, str(bad.status))
+    # Mods: launchers are not mods, tracker names join our port, and only listed ids are kept.
+    conn = fresh()
+    check("a launcher is not listed as a mod", [m["id"] for m in listed] == ["vise", "trainer"])
+    check("two names of one port are added up, without the maker's own answer", listed[0]["builds"] ==
+          [{"id": "cnf", "name": "cnf", "yes": 4, "n": 5, "maker": True}], str(listed[0]["builds"]))
+    check("only a safe address becomes a link", listed[0]["url"] == "https://github.com/a/vise"
+          and listed[1]["url"] == "")
+    check("testers' reports give the order at first", [server.mods(conn, now)["by"]] == ["n"]
+          and server.mods(conn, now)["mods"][0]["id"] == "trainer")
+    for i in range(server.MOD_PLAYERS):
+        beat(conn, now, install=f"mod-player-{i:03}", port="darner", mods=["VISE", "my-own-file"])
+    beat(conn, now, install="mod-player-000", port="cnf", mods=["vise", "trainer"])
+    beat(conn, now, install="mod-player-999", port="my-runner", custom=True, mods=["trainer"])
+    got = server.mods(conn, now)
+    vise = got["mods"][0]
+    check("then players do, each counted once", got["by"] == "players" and vise["id"] == "vise"
+          and vise["players"] == server.MOD_PLAYERS and got["players"] == server.MOD_PLAYERS, str(vise))
+    check("a port keeps its own count", {b["id"]: b["players"] for b in vise["builds"]}
+          == {"darner": server.MOD_PLAYERS, "cnf": 1}, str(vise["builds"]))
+    check("a file of someone's own is never stored", conn.execute(
+        "SELECT count(*) FROM install_mod WHERE mod NOT IN ('vise', 'trainer')").fetchone()[0] == 0)
+    check("a private runner's mods are not counted", got["mods"][1]["players"] == 1)
+    check("a mod nobody ran for a month drops out",
+          server.mods(conn, now + 31 * 86400)["players"] == 0)
+    check("mods must be a list", raises(lambda: beat(conn, now, port="darner", mods="vise"), 400) == "")
+
     check("checksums are not downloads", server.release_kind("SHA256SUMS-win-2.6.5.txt") == ""
           and server.release_kind("ViceLauncher-Setup-2.6.5.exe") == "installer"
           and server.release_kind("ViceLauncher-2.6.5-portable-win-x64.zip") == "portable")

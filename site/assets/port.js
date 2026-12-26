@@ -125,6 +125,10 @@
       reviews = all.reviews.filter((r) => r.port === id);
       drawReviews();
     }).catch(() => get("/api/reviews?port=" + encodeURIComponent(id)).then((r) => { reviews = r.reviews; drawReviews(); }).catch(() => VB.empty($("reviews"), "The reviews cannot be read right now.")));
+    get("/api/mods").then((got) => {
+      $("mods-all").href = "mods.html?port=" + encodeURIComponent(id);
+      $("mods-box").hidden = !VB.mods($("mods"), $("mods-note"), got, id);
+    }).catch(() => {});
     get("/api/sessions").then((all) => {
       const mine = all.sessions.filter((s) => s.port === id).slice(0, 6);
       if (!mine.length) return;

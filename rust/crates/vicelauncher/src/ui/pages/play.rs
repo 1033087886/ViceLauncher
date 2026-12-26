@@ -1,30 +1,40 @@
-use std::collections::HashSet;
-
+use super::super::pad::PadFocusExt;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, Div, FontWeight, PathBuilder, Role, SharedString, Stateful, canvas, div,
-    point, px, rgb,
+    AnyElement, Context, Div, FontWeight, PathBuilder, Role, SharedString, Stateful, Styled,
+    canvas, div, point, px, rgb,
 };
 
-use super::super::actions::{BOARD_SITE, PrimaryAction, REPO_URL};
+use super::super::actions::{BOARD_SITE, PrimaryAction, PrimaryDoes, REPO_URL};
 use super::super::app::LauncherApp;
 use super::super::palette::Palette;
-use super::super::state::quick_runners;
+use super::super::state::Tab;
 use super::super::widgets::{self, Glow};
-use vl_services::play::{BoardActivity, ReleaseItem, TrendItem};
+use vl_services::play::{BoardActivity, ReleaseItem};
 use vl_services::ports::{self, PortRow};
+use vl_services::sessions;
+
+const SIDE_WIDTH: f32 = 320.0;
+/// One button id for each row of Your ports, which is also how many rows there are.
+const PORT_BUTTONS: [&str; 5] = [
+    "play-mine-0",
+    "play-mine-1",
+    "play-mine-2",
+    "play-mine-3",
+    "play-mine-4",
+];
 
 fn mono(text: impl Into<SharedString>, size: f32, p: &Palette) -> Div {
     div()
         .font_family(super::super::fonts::mono())
-        .text_size(px(size))
+        .text_size(px(super::super::widgets::type_size(size)))
         .text_color(rgb(p.text))
         .child(text.into())
 }
 
 fn meta(text: impl Into<SharedString>, size: f32, p: &Palette) -> Div {
     div()
-        .text_size(px(size))
+        .text_size(px(super::super::widgets::type_size(size)))
         .text_color(rgb(p.muted))
         .child(text.into())
 }
@@ -46,44 +56,40 @@ fn small_ghost(
         .justify_center()
         .min_h(px(32.0))
         .px(px(4.0))
-        .py(px(3.0))
+        .py(px(4.0))
         .rounded(px(6.0))
-        .text_size(px(font_size))
+        .text_size(px(super::super::widgets::type_size(font_size)))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(p.accent))
+        .text_color(rgb(p.text))
         .hover(|style| style.bg(rgb(p.panel2)).opacity(0.9))
         .active(|style| style.opacity(0.72))
         .child(label)
 }
 
-fn stat_value(value: String, label: &'static str, bottom_margin: bool, p: &Palette) -> Div {
-    let mut cell = div()
-        .w(px(151.0))
-        .flex()
-        .flex_col()
-        .child(mono(value, 22.0, p))
+fn stat_value(value: String, label: &'static str, p: &Palette) -> Div {
+    div()
+        .flex_1()
+        .min_w(px(0.0))
+        .child(mono(value, 16.0, p).truncate())
         .child(
             div()
-                .mt(px(3.0))
+                .mt(px(4.0))
+                .truncate()
                 .text_size(px(11.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.muted))
                 .child(label),
-        );
-    if bottom_margin {
-        cell = cell.mb(px(16.0));
-    }
-    cell
+        )
 }
 
 fn activity_chart(activity: &BoardActivity, p: &Palette) -> AnyElement {
     let online = activity.online.clone();
     let playing = activity.playing.clone();
     let peak = activity.peak.max(4) as f64;
-    let accent = p.accent;
+    let accent = widgets::chart_ink(p);
     let pink = p.chart_pink;
     let grid = p.chart_grid;
-    canvas(
+    let lines = canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
             let width = f32::from(bounds.size.width);
@@ -108,6 +114,18 @@ fn activity_chart(activity: &BoardActivity, p: &Palette) -> AnyElement {
                 if values.len() < 2 {
                     return;
                 }
+                let mut area = PathBuilder::fill();
+                area.move_to(at(0.0, height));
+                for (index, value) in values.iter().enumerate() {
+                    let x = index as f32 / (values.len() - 1) as f32 * width;
+                    let y = height - 4.0 - (value / peak).clamp(0.0, 1.0) as f32 * (height - 8.0);
+                    area.line_to(at(x, y));
+                }
+                area.line_to(at(width, height));
+                area.close();
+                if let Ok(path) = area.build() {
+                    window.paint_path(path, widgets::with_alpha(color, 0x30));
+                }
                 let mut builder = PathBuilder::stroke(px(thickness));
                 for (index, value) in values.iter().enumerate() {
                     let x = index as f32 / (values.len() - 1) as f32 * width;
@@ -126,9 +144,55 @@ fn activity_chart(activity: &BoardActivity, p: &Palette) -> AnyElement {
             draw(&playing, pink, 1.2);
         },
     )
-    .w_full()
-    .h(px(104.0))
-    .into_any_element()
+    .absolute()
+    .size_full();
+
+    // One invisible column per reading: hovering it marks the time and says its numbers.
+    let count = activity.online.len();
+    let mut columns = div().relative().size_full().flex();
+    for (index, online) in activity.online.iter().enumerate() {
+        let ago = hours_ago(index, count);
+        let playing = activity.playing.get(index).copied().unwrap_or(0.0);
+        columns = columns.child(
+            div()
+                .id(SharedString::from(format!("board-hour-{index}")))
+                .flex_1()
+                .h_full()
+                .hover(|style| style.bg(widgets::with_alpha(p.text, 0x18)))
+                .tooltip(super::ports::tip(
+                    &format!("{ago}: {online:.0} online, {playing:.0} playing"),
+                    p,
+                )),
+        );
+    }
+    let axis = div()
+        .mt(px(4.0))
+        .flex()
+        .justify_between()
+        .children(["48 h ago", "36 h", "24 h", "12 h", "now"].map(|text| meta(text, 11.0, p)));
+    div()
+        .w_full()
+        .child(
+            div()
+                .relative()
+                .w_full()
+                .h(px(120.0))
+                .child(lines)
+                .child(columns),
+        )
+        .child(axis)
+        .into_any_element()
+}
+
+/// When a reading was taken, for `count` readings spread over the last 48 hours.
+fn hours_ago(index: usize, count: usize) -> String {
+    let left = count.saturating_sub(index + 1) as f64;
+    let hours = (48.0 * left / count.saturating_sub(1).max(1) as f64).round();
+    if hours < 1.0 {
+        "Now".to_owned()
+    } else {
+        format!("{hours:.0} h ago")
+    }
 }
 
 fn strip_release_body(raw: &str) -> String {
@@ -136,7 +200,11 @@ fn strip_release_body(raw: &str) -> String {
     let mut chars = raw.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
-            '<' => {
+            // Only a real tag: "fps < 30" is text.
+            '<' if chars
+                .peek()
+                .is_some_and(|next| next.is_ascii_alphabetic() || matches!(next, '/' | '!')) =>
+            {
                 let mut tag = String::new();
                 while let Some(&next) = chars.peek() {
                     chars.next();
@@ -201,84 +269,299 @@ fn strip_release_body(raw: &str) -> String {
     }
 }
 
-fn pick_tiles<'a>(
-    app: &'a LauncherApp,
-    usable: &[&'a PortRow],
-    play_row: Option<&'a PortRow>,
-    trends: &'a [TrendItem],
-) -> Vec<(&'static str, &'a PortRow, Option<&'a TrendItem>)> {
-    let mut used: HashSet<String> = HashSet::new();
-    let mut picks = Vec::with_capacity(4);
-    let play_id = play_row.map(|row| row.id.as_str()).unwrap_or("");
-
-    let push_tile = |picks: &mut Vec<(&'static str, &'a PortRow, Option<&'a TrendItem>)>,
-                     used: &mut HashSet<String>,
-                     kicker: &'static str,
-                     row: Option<&'a PortRow>| {
-        let Some(row) = row else { return };
-        if row.id.eq_ignore_ascii_case(play_id) || !used.insert(row.id.to_lowercase()) {
-            return;
-        }
-        let trend = trends
-            .iter()
-            .find(|trend| trend.id.eq_ignore_ascii_case(&row.id));
-        picks.push((kicker, row, trend));
-    };
-
-    let fit = |row: &&PortRow| row.score.unwrap_or(0);
-    let best_installed = usable
+/// Installed ports for the list below the one on top, the last played first.
+fn my_ports<'a>(rows: &'a [PortRow], shown: Option<&str>) -> Vec<&'a PortRow> {
+    let mut mine: Vec<&PortRow> = rows
         .iter()
-        .copied()
-        .filter(|row| !row.id.eq_ignore_ascii_case(play_id) && row.installed)
-        .max_by_key(fit);
-    let best_any = usable
+        .filter(|row| row.installed && !shown.is_some_and(|id| row.id.eq_ignore_ascii_case(id)))
+        .collect();
+    // Never played has no time and goes last.
+    mine.sort_by(|a, b| {
+        b.last_run_utc
+            .cmp(&a.last_run_utc)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    mine
+}
+
+/// Ports to try next that can be installed from here, each for a reason of its own.
+fn suggestions<'a>(
+    rows: &'a [PortRow],
+    shown: Option<&str>,
+    verdict: impl Fn(&str) -> Option<f64>,
+) -> Vec<(&'static str, &'a PortRow)> {
+    let open: Vec<&PortRow> = rows
         .iter()
-        .copied()
-        .filter(|row| !row.id.eq_ignore_ascii_case(play_id))
-        .max_by_key(fit);
-    push_tile(
-        &mut picks,
-        &mut used,
-        "BEST FOR YOUR PC",
-        best_installed.or(best_any),
-    );
-
-    let pinned = app
-        .snapshot
-        .settings
-        .favorite_port()
-        .and_then(|id| app.ports.find(id))
-        .filter(|row| !row.id.eq_ignore_ascii_case(play_id));
-    push_tile(&mut picks, &mut used, "PINNED", pinned);
-
-    let trending = trends.iter().find_map(|trend| {
-        usable
+        .filter(|row| {
+            !row.installed
+                && !shown.is_some_and(|id| row.id.eq_ignore_ascii_case(id))
+                && row
+                    .recipe
+                    .as_ref()
+                    .is_some_and(|recipe| !recipe.source.kind.eq_ignore_ascii_case("manual"))
+                && !(cfg!(target_os = "windows") && row.is_native_linux())
+        })
+        .collect();
+    let mut picks: Vec<(&'static str, &PortRow)> = Vec::with_capacity(3);
+    let mut add = |reason: &'static str, value: &dyn Fn(&PortRow) -> f64| {
+        let best = open
             .iter()
             .copied()
-            .find(|row| row.id.eq_ignore_ascii_case(&trend.id))
-    });
-    push_tile(&mut picks, &mut used, "TRENDING NOW", trending);
-
-    let mut more: Vec<&PortRow> = usable
-        .iter()
-        .copied()
-        .filter(|row| !row.id.eq_ignore_ascii_case(play_id))
-        .collect();
-    more.sort_by(|a, b| {
-        b.installed
-            .cmp(&a.installed)
-            .then_with(|| b.score.unwrap_or(0).cmp(&a.score.unwrap_or(0)))
-    });
-    for row in more {
-        if picks.len() >= 4 {
-            break;
+            .filter(|row| value(row) > 0.0 && !picks.iter().any(|(_, pick)| pick.id == row.id))
+            .max_by(|a, b| value(a).total_cmp(&value(b)));
+        if let Some(row) = best {
+            picks.push((reason, row));
         }
-        push_tile(&mut picks, &mut used, "MORE TO PLAY", Some(row));
-    }
+    };
+    add("Fits your PC best", &|row| {
+        f64::from(row.score.unwrap_or(0))
+    });
+    add("Rated highest by players", &|row| {
+        verdict(&row.id).unwrap_or(0.0)
+    });
+    add("Furthest along", &|row| row.percent);
     picks
 }
 
+/// How much was played in the last seven days, one bar for each.
+fn week_card(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
+    let now = vl_services::store::now_unix();
+    let days = sessions::play_buckets(&app.sessions.reports, now, 7, 1);
+    let total: f64 = days.iter().map(|day| day.seconds).sum();
+    let runs: usize = days.iter().map(|day| day.runs).sum();
+    let streak = sessions::streak_days(&app.sessions.reports, now);
+    let line = match (runs, streak) {
+        (0, _) => "Play a port and your week shows up here.".to_owned(),
+        (runs, 0 | 1) => format!("{runs} session{}", if runs == 1 { "" } else { "s" }),
+        (runs, streak) => format!(
+            "{runs} session{}, {streak} days in a row",
+            if runs == 1 { "" } else { "s" }
+        ),
+    };
+    side_card(p)
+        .child(section_head(
+            "YOUR WEEK",
+            small_ghost("play-week-more", "Statistics", 11.0, p)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.request_select_tab(Tab::Statistics, cx);
+                }))
+                .pad_focus(),
+            p,
+        ))
+        .child(
+            div()
+                .text_size(px(32.0))
+                .line_height(px(40.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(p.text))
+                .child(if total > 0.0 {
+                    sessions::duration_text(total)
+                } else {
+                    "0 min".to_owned()
+                }),
+        )
+        .child(widgets::meta_text(line, p))
+        .child(div().flex_1().min_h(px(12.0)))
+        .child(super::sessions::play_bars(&days, 88.0, p))
+}
+
+/// Two cards side by side, or one above the other where the window is too narrow for both.
+fn pair(narrow: bool, main: Div, side: Div) -> Div {
+    let row = div().relative().w_full().flex().gap(px(16.0));
+    if narrow {
+        row.flex_col()
+            .child(main.flex_none().w_full())
+            .child(side.w_full())
+    } else {
+        row.items_stretch().child(main).child(side)
+    }
+}
+
+fn side_card(p: &Palette) -> Div {
+    widgets::panel_card(p, 16.0)
+        .flex_none()
+        .w(px(SIDE_WIDTH))
+        .p(px(16.0))
+        .flex()
+        .flex_col()
+}
+
+fn section_head(title: &'static str, action: impl IntoElement, p: &Palette) -> Div {
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .justify_between()
+        .child(widgets::eyebrow(title, p))
+        .child(action)
+}
+
+/// The part of a list row that opens the port, with whatever button the row has beside it.
+fn list_row(
+    id: SharedString,
+    row: &PortRow,
+    line: String,
+    button: Option<AnyElement>,
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> Div {
+    let open_id = row.id.clone();
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(
+            div()
+                .id(id)
+                .role(Role::Button)
+                .aria_label(format!("Open {} in Ports", row.name))
+                .cursor_pointer()
+                .flex_1()
+                .min_w(px(0.0))
+                .px(px(12.0))
+                .py(px(8.0))
+                .rounded(px(10.0))
+                .hover(|style| style.bg(rgb(p.panel2)))
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(16.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(p.text))
+                        .child(row.name.clone()),
+                )
+                .child(widgets::meta_text(line, p).truncate())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.shell.open_port(&open_id);
+                    cx.notify();
+                }))
+                .pad_focus_ring(10.0),
+        )
+        .children(button)
+}
+
+/// Every installed port but the one on top, each ready to start from here.
+fn ports_card(
+    app: &LauncherApp,
+    mine: &[&PortRow],
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> Div {
+    let mut list = div().w_full().mt(px(8.0)).flex().flex_col().gap(px(4.0));
+    for (row, button_id) in mine.iter().zip(PORT_BUTTONS) {
+        let mut facts = vec![
+            row.last_run_utc
+                .as_deref()
+                .map(ports::ago_text)
+                .filter(|text| !text.is_empty())
+                .map_or_else(
+                    || "Not played yet".to_owned(),
+                    |ago| format!("Played {ago}"),
+                ),
+        ];
+        if row.playtime_seconds >= 60.0 {
+            facts.push(format!(
+                "{} in total",
+                sessions::duration_text(row.playtime_seconds)
+            ));
+        }
+        if let Some(live) = app.play.board_port(&row.id).filter(|port| port.playing > 0) {
+            facts.push(format!("{} playing now", live.playing));
+        }
+        let button =
+            super::ports::primary_for(app, button_id, row, None, (13.0, 16.0, 6.0, 116.0), p, cx);
+        list = list.child(list_row(
+            SharedString::from(format!("play-mine-{}", row.id)),
+            row,
+            facts.join("   ·   "),
+            Some(button),
+            p,
+            cx,
+        ));
+    }
+    let left = mine.len().saturating_sub(PORT_BUTTONS.len());
+    let more = if left > 0 {
+        format!("All ports, {left} more installed")
+    } else {
+        "All ports".to_owned()
+    };
+    let card = widgets::panel_card(p, 16.0)
+        .flex_1()
+        .min_w(px(0.0))
+        .p(px(16.0))
+        .flex()
+        .flex_col()
+        .child(section_head(
+            "YOUR PORTS",
+            small_ghost("play-all-ports", more, 11.0, p)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.request_select_tab(Tab::Ports, cx);
+                }))
+                .pad_focus(),
+            p,
+        ));
+    if mine.is_empty() {
+        card.child(div().mt(px(8.0)).child(widgets::empty_note(
+            "icons/ports.svg",
+            "Other ports you install show up here, ready to start.",
+            p,
+        )))
+    } else {
+        card.child(list)
+    }
+}
+
+fn try_card(
+    picks: &[(&'static str, &PortRow)],
+    waiting: bool,
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> Div {
+    let card = side_card(p).child(widgets::eyebrow("WORTH TRYING", p));
+    if picks.is_empty() {
+        return card.child(div().mt(px(8.0)).child(meta(
+            if waiting {
+                "Suggestions appear once the list of ports arrives."
+            } else {
+                "You have every port that can be installed from here."
+            },
+            11.0,
+            p,
+        )));
+    }
+    let mut list = div().w_full().mt(px(8.0)).flex().flex_col().gap(px(4.0));
+    for (reason, row) in picks {
+        let line = match row.score {
+            Some(score) if score > 0 => format!("{reason}   ·   fit {score}"),
+            _ => (*reason).to_owned(),
+        };
+        list = list.child(list_row(
+            SharedString::from(format!("play-try-{}", row.id)),
+            row,
+            line,
+            None,
+            p,
+            cx,
+        ));
+    }
+    card.child(list)
+}
+
+/// First-open entrance for Play's cards: the same rise-and-fade stagger as the other tabs.
+fn entrance(
+    el: impl Styled + IntoElement + 'static,
+    page_seq: u64,
+    slot: usize,
+    name: &str,
+) -> impl IntoElement {
+    widgets::rise(el, format!("play-in-{page_seq}-{slot}-{name}"), slot)
+}
+
 pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> AnyElement {
+    let page_seq = app.page_anim_seq.get();
+    let narrow = app.window_width.get() < 1160.0;
+    let mut slot = 0usize;
     let cached = &app.play;
     let recent = app.snapshot.settings.recent_ports();
     let play_row = recent
@@ -300,13 +583,10 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
     let play_id = play_row.map(|row| row.id.as_str());
 
     let cache_matches = !cached.title.is_empty()
-        && match (cached.port_id.as_deref(), play_id) {
-            (Some(cached_id), Some(live_id)) => cached_id.eq_ignore_ascii_case(live_id),
-            (None, Some(_)) => false,
-            _ => true,
-        };
+        // Kept words are for before the list has arrived; a port that is here speaks for itself.
+        && play_id.is_none();
 
-    let (eyebrow, title, status, hint, button_label, fit, board, last, time, repo_visible) =
+    let (eyebrow, title, status, hint, button_label, board, last, time, repo_visible) =
         if cache_matches {
             (
                 cached.eyebrow.clone(),
@@ -314,7 +594,6 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 cached.status.clone(),
                 cached.hint.clone(),
                 cached.button.clone(),
-                cached.fit.clone(),
                 cached.board.clone(),
                 cached.last.clone(),
                 cached.time.clone(),
@@ -364,12 +643,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 .filter(|text| !text.is_empty())
                 .unwrap_or_else(|| "never".to_owned());
             let time = if row.playtime_seconds >= 60.0 {
-                let minutes = (row.playtime_seconds / 60.0).round() as i64;
-                if minutes >= 60 {
-                    format!("{} h {} min", minutes / 60, minutes % 60)
-                } else {
-                    format!("{minutes} min")
-                }
+                sessions::duration_text(row.playtime_seconds)
             } else {
                 "—".to_owned()
             };
@@ -379,10 +653,11 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 status,
                 hint.to_owned(),
                 button,
-                row.score
-                    .map(|score| format!("{score} / 100"))
-                    .unwrap_or_else(|| "—".to_owned()),
-                "—".to_owned(),
+                cached
+                    .board_port(&row.id)
+                    .filter(|port| port.reviews > 0)
+                    .and_then(|port| port.verdict)
+                    .map_or_else(|| "—".to_owned(), |verdict| format!("{verdict:.1} / 5")),
                 last,
                 time,
                 !row.repo.is_empty(),
@@ -397,50 +672,51 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 "—".to_owned(),
                 "—".to_owned(),
                 "—".to_owned(),
-                "—".to_owned(),
                 false,
             )
         };
 
     let click_port = play_row.map(|row| row.id.clone());
-    let play_running = play_row
-        .is_some_and(|row| vl_services::install::is_running(&row.id) || row.phase == "Running");
-    let button_label = if play_running {
-        "Stop".to_owned()
-    } else {
-        button_label
+    let primary = play_row.map(|row| app.port_primary_state(row));
+    let can_launch = primary
+        .as_ref()
+        .is_some_and(|state| state.does == PrimaryDoes::Launch);
+    let play_button = match (play_row, primary) {
+        (Some(row), Some(state)) => {
+            // Play and Install name the port here; every other state speaks for itself.
+            let named = state.enabled
+                && (can_launch || state.label == "Install" && state.does == PrimaryDoes::Install);
+            super::ports::primary_for(
+                app,
+                "play-now",
+                row,
+                named.then_some(button_label),
+                (15.0, 28.0, 11.0, 190.0),
+                p,
+                cx,
+            )
+        }
+        _ => app.primary_button_ext(
+            "play-now",
+            "Open Ports",
+            Some("icons/ports.svg"),
+            p,
+            15.0,
+            28.0,
+            11.0,
+            Some(190.0),
+            PrimaryAction::ShowPorts,
+            cx,
+        ),
     };
-    let play_icon = if play_running {
-        None
-    } else if play_row.is_none_or(|row| row.installed) {
-        Some("icons/play.svg")
-    } else {
-        Some("icons/download.svg")
-    };
-    let action = match &click_port {
-        Some(port) => PrimaryAction::Play(port.clone()),
-        None => PrimaryAction::None,
-    };
-    let play_button = app.primary_button_ext(
-        "play-now",
-        button_label,
-        play_icon,
-        p,
-        15.0,
-        28.0,
-        11.0,
-        Some(190.0),
-        action,
-        cx,
-    );
 
     let play_menu_open = play_id.is_some() && app.launch_menu.as_deref() == play_id;
     let mut play_group = div().relative().flex().items_center().child(play_button);
     if let Some(row) = play_row
-        && row.installed
-        && !play_running
+        && can_launch
     {
         let toggle_id = row.id.clone();
+        let out_id = row.id.clone();
         play_group = play_group.child(
             div()
                 .id("play-launch-menu")
@@ -452,9 +728,9 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 .items_center()
                 .justify_center()
                 .ml(px(4.0))
-                .w(px(32.0))
+                .w(px(30.0))
                 .min_h(px(44.0))
-                .rounded(px(8.0))
+                .rounded(px(10.0))
                 .bg(rgb(p.panel2))
                 .border_1()
                 .border_color(if play_menu_open {
@@ -465,9 +741,14 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 .text_size(px(13.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.text))
-                .hover(|style| style.border_color(rgb(p.accent)).bg(rgb(p.panel)))
+                .hover(|style| style.border_color(rgb(p.muted)).bg(rgb(p.panel)))
                 .active(|style| style.opacity(0.75))
-                .child("▾")
+                .child(
+                    gpui::svg()
+                        .path("icons/chevron-down.svg")
+                        .size(px(12.0))
+                        .text_color(rgb(p.text)),
+                )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.launch_menu = if this.launch_menu.as_deref() == Some(toggle_id.as_str()) {
                         None
@@ -475,12 +756,19 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         Some(toggle_id.clone())
                     };
                     cx.notify();
-                })),
+                }))
+                .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
+                    if this.launch_menu.as_deref() == Some(out_id.as_str()) {
+                        this.launch_menu = None;
+                        cx.notify();
+                    }
+                }))
+                .pad_focus(),
         );
     }
     let mut button_row = div()
         .relative()
-        .mt(px(20.0))
+        .mt(px(24.0))
         .flex()
         .items_center()
         .child(play_group);
@@ -488,27 +776,28 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         let options_id = row.id.clone();
         button_row = button_row.child(
             div().ml(px(8.0)).child(
-                widgets::secondary_icon_button("play-options", "icons/wrench.svg", "Options", p)
+                widgets::secondary_icon_button("play-options", "icons/sliders.svg", "Options", p)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.launch_menu = None;
-                        this.options_view = Some(super::super::options::OptionsView {
-                            port_id: options_id.clone(),
-                        });
+                        this.search_target = None;
+                        this.open_options(&options_id, cx);
                         cx.notify();
-                    })),
+                    }))
+                    .pad_focus(),
             ),
         );
     }
     if repo_visible {
         let repo_port = click_port.clone();
         button_row = button_row.child(
-            div().ml(px(10.0)).child(
+            div().ml(px(8.0)).child(
                 widgets::secondary_icon_button("play-github", "icons/github.svg", "GitHub", p)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(port) = &repo_port {
                             this.open_repo(port, cx);
                         }
-                    })),
+                    }))
+                    .pad_focus(),
             ),
         );
     }
@@ -516,7 +805,9 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         && let Some(row) = play_row
         && row.installed
     {
-        button_row = button_row.child(super::ports::launch_dropdown(&row.id, p, cx));
+        button_row = button_row.child(gpui::deferred(super::ports::launch_dropdown(
+            &row.id, p, cx,
+        )));
     }
 
     let mut eyebrow_row = div()
@@ -543,12 +834,15 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             .installed_only
             .contains(&row.id.trim().to_lowercase())
         {
-            eyebrow_row = eyebrow_row.child(super::ports::local_badge(p));
+            eyebrow_row = eyebrow_row.child(super::ports::local_badge(row, p));
         } else {
             eyebrow_row = eyebrow_row.child(super::ports::portwatch_badge(
                 SharedString::from(format!("portwatch-play-{}", row.id)),
                 p,
             ));
+        }
+        if let Some(chip) = super::ports::linux_badge(row, p) {
+            eyebrow_row = eyebrow_row.child(chip);
         }
     }
 
@@ -561,7 +855,8 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .child(
             div()
                 .mt(px(8.0))
-                .text_size(px(40.0))
+                .text_size(px(32.0))
+                .truncate()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.text))
                 .child(title),
@@ -569,7 +864,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .child(
             div()
                 .mt(px(8.0))
-                .text_size(px(12.5))
+                .text_size(px(13.0))
                 .text_color(rgb(p.muted))
                 .child(status),
         )
@@ -583,117 +878,84 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 .child(hint),
         );
 
+    let live = play_id
+        .and_then(|id| cached.board_port(id))
+        .map_or_else(|| "\u{2014}".to_owned(), |port| port.playing.to_string());
     let stats = div()
-        .flex_none()
-        .w(px(330.0))
-        .pl(px(28.0))
-        .pt(px(2.0))
+        .w_full()
+        .mt(px(24.0))
+        .pt(px(16.0))
+        .border_t_1()
+        .border_color(rgb(p.line))
         .flex()
-        .flex_wrap()
-        .child(stat_value(fit, "FIT FOR THIS PC", true, p))
-        .child(stat_value(board, "BOARD RATING", true, p))
-        .child(stat_value(last, "LAST PLAYED", false, p))
-        .child(stat_value(time, "PLAYTIME", false, p));
-
-    let last_card = widgets::card(p)
-        .px(px(24.0))
-        .py(px(20.0))
-        .flex()
-        .items_center()
-        .child(left)
-        .child(stats);
-
-    // Quick play.
-    let usable: Vec<&PortRow> = app
-        .ports
-        .rows
-        .iter()
-        .filter(|row| row.recipe.is_some() || !row.repo.is_empty())
-        .collect();
-    let picks = pick_tiles(app, &usable, play_row, &app.play.trending);
-    let mut tiles = div().mt(px(8.0)).flex().gap(px(9.0));
-    if picks.is_empty() {
-        if let Some(text) = if app.ports.rows.is_empty() {
-            Some("No ports yet. They appear here once the trackers answer.")
-        } else {
-            None
-        } {
-            tiles = tiles.child(meta(text, 11.0, p));
-        } else {
-            let fallback = quick_runners(&app.snapshot.catalog, app.shell.selected_port.as_deref());
-            for (index, runner) in fallback.into_iter().enumerate() {
-                let id = runner.id.clone();
-                let title = if runner.name.trim().is_empty() {
-                    runner.id.clone()
-                } else {
-                    runner.name.clone()
-                };
-                let tile_id: &'static str = match index {
-                    0 => "quick-0",
-                    1 => "quick-1",
-                    2 => "quick-2",
-                    _ => "quick-3",
-                };
-                tiles = tiles.child(
-                    widgets::quick_tile(tile_id, "MORE TO PLAY", title, &runner.id, p).on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            this.shell.open_port(&id);
-                            cx.notify();
-                        }),
-                    ),
-                );
-            }
-        }
-    } else {
-        for (index, (kicker, row, trend)) in picks.into_iter().enumerate() {
-            let mut detail = String::from(if row.installed {
-                "Installed"
-            } else {
-                "Not installed"
-            });
-            if let Some(score) = row.score
-                && score > 0
-            {
-                detail.push_str(&format!("   ·   fit {score}"));
-            }
-            if let Some(trend) = trend
-                && trend.delta > 0
-            {
-                detail.push_str(&format!("   ·   +{} playing", trend.delta));
-            }
-            let tile_id: &'static str = match index {
-                0 => "quick-0",
-                1 => "quick-1",
-                2 => "quick-2",
-                _ => "quick-3",
-            };
-            let id = row.id.clone();
-            tiles = tiles.child(
-                widgets::quick_tile(tile_id, kicker, row.name.clone(), detail, p).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.shell.open_port(&id);
-                        cx.notify();
-                    }),
-                ),
-            );
-        }
-    }
-
-    let quick_section = div()
-        .mt(px(18.0))
+        .gap(px(16.0))
+        .children(
+            play_row
+                .and_then(|row| row.save_story.as_ref())
+                .map(|(text, _, _)| stat_value(text.clone(), "YOUR STORY", p)),
+        )
+        .children(
+            [
+                (last, "LAST PLAYED"),
+                (time, "TIME PLAYED"),
+                (live, "PLAYING NOW"),
+                (board, "BOARD RATING"),
+            ]
+            .map(|(value, label)| stat_value(value, label, p)),
+        );
+    let score = play_row
+        .filter(|row| row.has_build())
+        .and_then(|row| row.score);
+    let last_card = div()
+        .relative()
+        .flex_1()
+        .min_w(px(0.0))
+        .rounded(px(16.0))
+        .bg(rgb(p.play_card))
+        .map(|card| widgets::raised(card, p))
         .child(
             div()
+                .size_full()
+                .p(px(24.0))
                 .flex()
-                .items_center()
-                .justify_between()
-                .child(widgets::eyebrow("QUICK PLAY", p))
-                .child(meta(
-                    "Choose a port to open its card in Ports, with every action.",
-                    11.0,
-                    p,
-                )),
+                .flex_col()
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .child(left)
+                        .child(super::super::art::fit_gauge(score, 104.0, p).ml(px(24.0))),
+                )
+                .child(div().flex_1())
+                .child(stats),
+        );
+    let top = entrance(
+        pair(narrow, last_card, week_card(app, p, cx)),
+        page_seq,
+        slot,
+        "top",
+    );
+    slot += 1;
+
+    let mine = my_ports(&app.ports.rows, play_id);
+    let picks = suggestions(&app.ports.rows, play_id, |id| {
+        cached
+            .board_port(id)
+            .filter(|port| port.reviews >= 5)
+            .and_then(|port| port.verdict)
+    });
+    let ports_section = entrance(
+        pair(
+            narrow,
+            ports_card(app, &mine, p, cx),
+            try_card(&picks, app.ports.rows.is_empty(), p, cx),
         )
-        .child(tiles);
+        .mt(px(16.0)),
+        page_seq,
+        slot,
+        "ports",
+    );
+    slot += 1;
 
     // Vice Board activity + trending.
     let (activity_line, chart) = if let Some(activity) = &app.play.activity {
@@ -706,8 +968,45 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         )
     } else {
         (
-            "the board cannot be reached right now".to_owned(),
-            div().w_full().h(px(104.0)).into_any_element(),
+            if app.tasks.contains_key("bg:play-refresh") {
+                String::new()
+            } else {
+                "The board cannot be reached right now".to_owned()
+            },
+            div()
+                .w_full()
+                .h(px(104.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(app.tasks.contains_key("bg:play-refresh"), |this| {
+                    this.items_end().gap(px(8.0)).children(
+                        [38.0, 62.0, 50.0, 84.0, 70.0, 96.0, 58.0, 76.0, 44.0]
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, height)| {
+                                widgets::skeleton(
+                                    format!("play-board-loading-{index}"),
+                                    36.0,
+                                    height,
+                                    p,
+                                )
+                            }),
+                    )
+                })
+                .when(!app.tasks.contains_key("bg:play-refresh"), |this| {
+                    this.child(
+                        widgets::secondary_icon_button(
+                            "play-board-retry",
+                            "icons/refresh.svg",
+                            "Try again",
+                            p,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.refresh_play_live(cx)))
+                        .pad_focus(),
+                    )
+                })
+                .into_any_element(),
         )
     };
     let board_header = div()
@@ -720,16 +1019,18 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 .flex()
                 .items_center()
                 .child(meta(activity_line, 11.0, p))
-                .child(div().ml(px(8.0)).child(
-                    small_ghost("play-board-link", "Vice Board ↗", 11.0, p).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            if let Err(error) = vl_platform::open_url(BOARD_SITE) {
-                                this.show_info("Could not open the link", error);
-                                cx.notify();
-                            }
-                        },
-                    )),
-                )),
+                .child(
+                    div().ml(px(8.0)).child(
+                        small_ghost("play-board-link", "Vice Board ↗", 11.0, p)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Err(error) = vl_platform::open_url(BOARD_SITE) {
+                                    this.show_info("Could not open the link", error);
+                                    cx.notify();
+                                }
+                            }))
+                            .pad_focus(),
+                    ),
+                ),
         );
     let legend = div()
         .mt(px(8.0))
@@ -744,33 +1045,40 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     div()
                         .size(px(8.0))
                         .rounded_full()
-                        .bg(rgb(p.accent))
-                        .mr(px(5.0)),
+                        .bg(rgb(widgets::chart_ink(p)))
+                        .mr(px(4.0)),
                 )
                 .child(meta("Online", 11.0, p))
                 .child(
                     div()
                         .w(px(14.0))
                         .h(px(2.0))
-                        .ml(px(14.0))
-                        .mr(px(5.0))
+                        .ml(px(12.0))
+                        .mr(px(4.0))
                         .bg(rgb(p.chart_pink)),
                 )
                 .child(meta("Playing", 11.0, p)),
-        )
-        .child(meta("48 h ago · now · peak on the right", 11.0, p));
-    let board_card = widgets::card(p)
-        .flex_1()
-        .min_w(px(0.0))
-        .rounded(px(12.0))
-        .px(px(14.0))
-        .py(px(12.0))
-        .child(board_header)
-        .child(div().mt(px(10.0)).child(chart))
-        .child(legend);
+        );
+    let board_card = entrance(
+        widgets::card(p)
+            .flex_1()
+            .min_w(px(0.0))
+            .rounded(px(16.0))
+            .px(px(16.0))
+            .py(px(12.0))
+            .child(board_header)
+            .child(div().mt(px(8.0)).child(chart))
+            .child(legend),
+        page_seq,
+        slot,
+        "board",
+    );
+    slot += 1;
 
     let mut trend_rows = div().mt(px(8.0)).flex().flex_col();
-    if app.play.trending.is_empty() {
+    if app.play.trending.is_empty() && app.tasks.contains_key("bg:play-refresh") {
+        trend_rows = trend_rows.child(widgets::skeleton_rows("trend-loading", 3, 24.0, p));
+    } else if app.play.trending.is_empty() {
         trend_rows = trend_rows.child(meta(
             "No port is gaining players over the last day.",
             11.0,
@@ -802,13 +1110,13 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     .items_center()
                     .justify_between()
                     .px(px(8.0))
-                    .py(px(5.0))
-                    .mb(px(2.0))
-                    .rounded(px(8.0))
+                    .py(px(4.0))
+                    .mb(px(4.0))
+                    .rounded(px(10.0))
                     .hover(|style| style.bg(rgb(p.panel2)))
                     .child(
                         div()
-                            .text_size(px(12.0))
+                            .text_size(px(13.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(p.text))
                             .child(name),
@@ -827,30 +1135,39 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.shell.open_port(&id);
                         cx.notify();
-                    })),
+                    }))
+                    .pad_focus(),
             );
         }
     }
-    let trending_card = widgets::card(p)
-        .flex_none()
-        .w(px(300.0))
-        .ml(px(12.0))
-        .rounded(px(12.0))
-        .px(px(14.0))
-        .py(px(12.0))
-        .flex()
-        .flex_col()
-        .child(widgets::eyebrow("TRENDING · LAST 24 HOURS", p))
-        .child(trend_rows);
+    let trending_card = entrance(
+        widgets::card(p)
+            .flex_none()
+            .when(!narrow, |card| card.w(px(SIDE_WIDTH)))
+            .when(narrow, |card| card.w_full())
+            .rounded(px(16.0))
+            .px(px(16.0))
+            .py(px(12.0))
+            .flex()
+            .flex_col()
+            .child(widgets::eyebrow("TRENDING · LAST 24 HOURS", p))
+            .child(trend_rows),
+        page_seq,
+        slot,
+        "trending",
+    );
+    slot += 1;
 
     let board_section = div()
-        .mt(px(18.0))
+        .mt(px(16.0))
         .flex()
+        .gap(px(16.0))
+        .when(narrow, |row| row.flex_col())
         .child(board_card)
         .child(trending_card);
 
     // What's new.
-    let mut whats_new = div().mt(px(18.0));
+    let mut whats_new = div().mt(px(16.0));
     if !app.play.releases.is_empty() {
         whats_new = whats_new.child(
             div()
@@ -882,7 +1199,8 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                                 this.show_info("Could not open the releases page", error);
                                 cx.notify();
                             }
-                        })),
+                        }))
+                        .pad_focus_ring(6.0),
                 ),
         );
         let mut list = div().flex().flex_col();
@@ -907,8 +1225,8 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 .items_center()
                 .w_full()
                 .px(px(8.0))
-                .py(px(6.0))
-                .rounded(px(8.0))
+                .py(px(4.0))
+                .rounded(px(10.0))
                 .hover(|style| style.bg(rgb(p.panel2)))
                 .child(
                     div()
@@ -916,7 +1234,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         .mr(px(12.0))
                         .font_family(super::super::fonts::mono())
                         .text_size(px(11.0))
-                        .text_color(rgb(p.accent))
+                        .text_color(rgb(p.text))
                         .child(tag.clone()),
                 )
                 .child(
@@ -926,7 +1244,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
-                        .text_size(px(12.5))
+                        .text_size(px(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
                         .child(name.clone()),
@@ -934,7 +1252,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 .child(
                     div()
                         .flex_none()
-                        .ml(px(10.0))
+                        .ml(px(8.0))
                         .text_size(px(11.0))
                         .text_color(rgb(p.muted))
                         .child(if date.is_empty() {
@@ -950,17 +1268,18 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         Some(index)
                     };
                     cx.notify();
-                }));
-            let mut note_row = div().mb(px(6.0)).flex().flex_col().child(head);
+                }))
+                .pad_focus();
+            let mut note_row = div().mb(px(4.0)).flex().flex_col().child(head);
             if expanded {
                 let body_text = strip_release_body(body);
                 if !body_text.is_empty() {
                     note_row = note_row.child(
                         div()
-                            .mt(px(6.0))
-                            .mx(px(2.0))
+                            .mt(px(4.0))
+                            .mx(px(4.0))
                             .mb(px(8.0))
-                            .text_size(px(12.5))
+                            .text_size(px(13.0))
                             .text_color(rgb(p.text))
                             .child(body_text),
                     );
@@ -976,11 +1295,11 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         .role(Role::Button)
                         .aria_label("Open release on GitHub")
                         .cursor_pointer()
-                        .mx(px(2.0))
+                        .mx(px(4.0))
                         .mb(px(4.0))
                         .text_size(px(11.0))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(p.accent))
+                        .text_color(rgb(p.text))
                         .hover(|style| style.opacity(0.8))
                         .child("Open on GitHub ↗")
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -988,70 +1307,24 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                                 this.show_info("Could not open the release", error);
                                 cx.notify();
                             }
-                        })),
+                        }))
+                        .pad_focus(),
                 );
             }
             list = list.child(note_row);
         }
-        whats_new = whats_new.child(
+        whats_new = whats_new.child(entrance(
             widgets::card(p)
                 .mt(px(8.0))
-                .rounded(px(12.0))
-                .px(px(6.0))
+                .rounded(px(16.0))
+                .px(px(8.0))
                 .py(px(4.0))
                 .child(list),
-        );
+            page_seq,
+            slot,
+            "releases",
+        ));
     }
-
-    // Recently played tiles.
-    let recent_rows: Vec<&PortRow> = recent
-        .iter()
-        .filter_map(|id| app.ports.find(id))
-        .filter(|row| {
-            play_id.is_none_or(|play_id| !row.id.eq_ignore_ascii_case(play_id))
-                && (row.recipe.is_some() || !row.repo.is_empty())
-        })
-        .take(3)
-        .collect();
-    let mut recent_row = div().mt(px(8.0)).flex().gap(px(9.0));
-    if recent_rows.is_empty() {
-        recent_row = recent_row.child(div().flex_1().child(widgets::empty_note(
-            "icons/play.svg",
-            "Nothing else yet. Play another port and it lands here.",
-            p,
-        )));
-    } else {
-        for (index, row) in recent_rows.iter().enumerate() {
-            let mut detail = String::from(if row.installed {
-                "Installed"
-            } else {
-                "Not installed"
-            });
-            if let Some(last) = row.last_run_utc.as_deref().map(ports::ago_text)
-                && !last.is_empty()
-            {
-                detail.push_str(&format!("   ·   {last}"));
-            }
-            let tile_id: &'static str = match index {
-                0 => "recent-0",
-                1 => "recent-1",
-                _ => "recent-2",
-            };
-            let id = row.id.clone();
-            recent_row = recent_row.child(
-                widgets::recent_tile(tile_id, row.name.clone(), detail, p).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.shell.open_port(&id);
-                        cx.notify();
-                    },
-                )),
-            );
-        }
-    }
-    let recent_section = div()
-        .mt(px(18.0))
-        .child(widgets::eyebrow("RECENTLY PLAYED", p))
-        .child(recent_row);
 
     div()
         .relative()
@@ -1072,22 +1345,69 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         .flex()
                         .justify_center()
                         .pl(px(44.0))
-                        .pr(px(62.0))
-                        .pt(px(22.0))
-                        .pb(px(28.0))
+                        .pr(px(44.0))
+                        .pt(px(24.0))
+                        .pb(px(24.0))
                         .child(
                             div()
                                 .w_full()
                                 .max_w(px(1180.0))
                                 .flex()
                                 .flex_col()
-                                .child(last_card)
-                                .child(quick_section)
+                                .child(top)
+                                .child(ports_section)
                                 .child(board_section)
-                                .child(whats_new)
-                                .child(recent_section),
+                                .child(whats_new),
                         ),
                 ),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn port(id: &str, installed: bool, score: i32, percent: f64, last: Option<&str>) -> PortRow {
+        PortRow {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            installed,
+            score: Some(score),
+            percent,
+            last_run_utc: last.map(str::to_owned),
+            recipe: Some(vl_core::recipe::Recipe::default()),
+            ..PortRow::default()
+        }
+    }
+
+    #[test]
+    fn my_ports_start_with_the_last_played_and_leave_out_the_one_on_top() {
+        let rows = [
+            port("never", true, 1, 1.0, None),
+            port("old", true, 1, 1.0, Some("2026-12-01T10:00:00Z")),
+            port("new", true, 1, 1.0, Some("2026-12-20T10:00:00Z")),
+            port("top", true, 1, 1.0, Some("2026-12-24T10:00:00Z")),
+            port("absent", false, 99, 99.0, None),
+        ];
+        let ids: Vec<&str> = my_ports(&rows, Some("TOP"))
+            .iter()
+            .map(|row| row.id.as_str())
+            .collect();
+        assert_eq!(ids, ["new", "old", "never"]);
+    }
+
+    #[test]
+    fn suggestions_name_each_port_once_and_never_one_that_is_installed() {
+        let rows = [
+            port("mine", true, 100, 100.0, None),
+            port("fit", false, 95, 98.0, None),
+            port("far", false, 40, 97.0, None),
+            port("liked", false, 30, 20.0, None),
+        ];
+        let picks = suggestions(&rows, None, |id| (id == "liked").then_some(4.8));
+        let ids: Vec<&str> = picks.iter().map(|(_, row)| row.id.as_str()).collect();
+        assert_eq!(ids, ["fit", "liked", "far"]);
+        assert!(suggestions(&rows[..1], None, |_| None).is_empty());
+    }
 }

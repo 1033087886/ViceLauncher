@@ -61,6 +61,9 @@ pub struct ModEntry {
     pub stars: i64,
     pub release_tag: String,
     pub listed_at: String,
+    /// Where it lives when that is not GitHub: the site's short name and the page.
+    pub forge: String,
+    pub repo_url: String,
     pub ports: Vec<ModAnswer>,
     pub installable: bool,
 }
@@ -92,6 +95,18 @@ impl ModEntry {
             self.blurb()
         } else {
             "No description in the catalogue."
+        }
+    }
+
+    /// The mod's own page; empty when the list has none.
+    pub fn web_url(&self) -> String {
+        let repo = self.repo.trim();
+        if !self.repo_url.is_empty() {
+            self.repo_url.clone()
+        } else if repo.is_empty() || repo.starts_with("https://") {
+            repo.to_owned()
+        } else {
+            format!("https://github.com/{repo}")
         }
     }
 
@@ -144,6 +159,8 @@ pub struct InstalledMod {
     pub name: String,
     pub version: String,
     pub port_id: String,
+    /// Switched off: its files wait outside the port until it is switched on again.
+    pub off: bool,
 }
 
 /// One entry from `Data/mod-rules.json` as far as the catalogue pages need it.
@@ -218,7 +235,7 @@ impl ModsSnapshot {
             if url.is_empty() {
                 continue;
             }
-            let path = image_dir.join(image_cache_key(url));
+            let path = image_dir.join(small_image_name(url));
             if path.is_file() {
                 entry.image_path = Some(path);
             }
@@ -239,7 +256,13 @@ impl ModsSnapshot {
             }
         }
 
-        let installed = read_installed(&local_root.join("mods").join("installed.json"));
+        mods.retain(|entry| !is_launcher(entry, rules.get(&entry.id.to_lowercase())));
+
+        let mut installed = read_installed(&local_root.join("mods").join("installed.json"));
+        for entry in &mut installed {
+            entry.off =
+                crate::mods_actions::off_dir(local_root, &entry.port_id, &entry.mod_id).is_dir();
+        }
         let mut installed_ports = Vec::new();
         for entry in &installed {
             let port = entry.port_id.trim();
@@ -272,11 +295,44 @@ impl ModsSnapshot {
         })
     }
 
-    pub fn installable_count(&self) -> usize {
-        self.mods.iter().filter(|entry| entry.installable).count()
+    pub fn on_port<'a>(&'a self, port_id: &'a str) -> impl Iterator<Item = &'a InstalledMod> {
+        self.installed
+            .iter()
+            .filter(move |entry| entry.port_id.eq_ignore_ascii_case(port_id.trim()))
     }
 
-    /// Installable cards after the toolbar's search, port filter and sort.
+    /// Mods on other ports that this one does not have, each with the ports that do.
+    pub fn elsewhere(&self, port_id: &str) -> Vec<(&ModEntry, Vec<&str>)> {
+        let mut found: Vec<(&ModEntry, Vec<&str>)> = Vec::new();
+        for entry in self.mods.iter().filter(|entry| entry.installable) {
+            let on: Vec<&str> = self
+                .installed
+                .iter()
+                .filter(|item| item.mod_id.eq_ignore_ascii_case(&entry.id))
+                .map(|item| item.port_id.as_str())
+                .collect();
+            if !on.is_empty() && !on.iter().any(|id| id.eq_ignore_ascii_case(port_id)) {
+                found.push((entry, on));
+            }
+        }
+        found.sort_by_key(|(entry, _)| entry.name.to_lowercase());
+        found
+    }
+
+    /// Why a mod cannot be added with a click, in two words. None when it can.
+    pub fn by_hand(&self, entry: &ModEntry) -> Option<&'static str> {
+        if !entry.installable {
+            return Some("Own app");
+        }
+        let rule = self.rule(&entry.id).filter(|rule| rule.blocked)?;
+        Some(match rule.kind.as_str() {
+            "external" => "Own app",
+            "no-release" => "No download yet",
+            _ => "Install by hand",
+        })
+    }
+
+    /// Cards after the toolbar's search, port filter and sort.
     pub fn catalogue(
         &self,
         search: &str,
@@ -287,7 +343,6 @@ impl ModsSnapshot {
         let mut list: Vec<&ModEntry> = self
             .mods
             .iter()
-            .filter(|entry| entry.installable)
             .filter(|entry| {
                 query.is_empty()
                     || entry.name.to_lowercase().contains(&query)
@@ -300,10 +355,10 @@ impl ModsSnapshot {
             })
             .collect();
         match sort {
-            ModSort::MostUsed => list.sort_by_key(|entry| std::cmp::Reverse(sum_yes(entry))),
-            ModSort::MostStars => list.sort_by_key(|entry| std::cmp::Reverse(entry.stars)),
+            ModSort::MostUsed => list.sort_by_cached_key(|entry| std::cmp::Reverse(sum_yes(entry))),
+            ModSort::MostStars => list.sort_by_cached_key(|entry| std::cmp::Reverse(entry.stars)),
             ModSort::Newest => list.sort_by(|a, b| b.listed_at.cmp(&a.listed_at)),
-            ModSort::Name => list.sort_by_key(|entry| entry.name.to_lowercase()),
+            ModSort::Name => list.sort_by_cached_key(|entry| entry.name.to_lowercase()),
         }
         list
     }
@@ -313,13 +368,58 @@ fn sum_yes(entry: &ModEntry) -> i64 {
     entry.ports.iter().map(|answer| answer.yes).sum()
 }
 
-fn image_cache_key(url: &str) -> String {
+/// PortWatch lists other launchers between the mods, some of them as multiplayer.
+fn is_launcher(entry: &ModEntry, rule: Option<&ModRuleInfo>) -> bool {
+    entry.category.eq_ignore_ascii_case("launchers")
+        || rule.is_some_and(|rule| {
+            // "ViceLauncher" in a note is this program.
+            let note = rule.note.to_lowercase().replace("vicelauncher", "");
+            rule.kind == "external" && note.contains("launcher")
+        })
+}
+
+/// The reduced copy of a mod's picture, the only one the pages load.
+pub(crate) fn small_image_name(url: &str) -> String {
+    format!("{}.small", image_cache_key(url))
+}
+
+pub(crate) fn image_cache_key(url: &str) -> String {
     let digest = Sha256::digest(url.as_bytes());
     let mut key = String::with_capacity(64);
     for byte in digest {
         let _ = write!(key, "{byte:02x}");
     }
     key
+}
+
+/// The most mods one board report may name; the board refuses a longer list.
+const REPORT_MAX: usize = 100;
+
+/// The mods switched on in a port, for the board: only ids on PortWatch's public list, so a
+/// file of the player's own is never named.
+pub(crate) fn listed_on_port(local_root: &Path, port_id: &str) -> Vec<String> {
+    let mut on: Vec<String> = read_installed(&local_root.join("mods").join("installed.json"))
+        .into_iter()
+        .filter(|entry| {
+            entry.port_id.eq_ignore_ascii_case(port_id.trim())
+                && !entry.mod_id.is_empty()
+                && !crate::mods_actions::off_dir(local_root, &entry.port_id, &entry.mod_id).is_dir()
+        })
+        .map(|entry| entry.mod_id.to_lowercase())
+        .collect();
+    if on.is_empty() {
+        return on;
+    }
+    let listed: std::collections::HashSet<String> =
+        read_mods(&local_root.join("cache").join("mods.json"))
+            .into_iter()
+            .map(|entry| entry.id.to_lowercase())
+            .collect();
+    on.retain(|id| listed.contains(id));
+    on.sort();
+    on.dedup();
+    on.truncate(REPORT_MAX);
+    on
 }
 
 fn read_mods(path: &Path) -> Vec<ModEntry> {
@@ -347,6 +447,11 @@ fn parse_mod(item: &Json) -> Option<ModEntry> {
         repo: item.text("repo").to_owned(),
         category: category.to_owned(),
         listed_at: item.text("listedAt").to_owned(),
+        forge: item.text("forge").trim().to_owned(),
+        repo_url: Some(item.text("repoUrl").trim())
+            .filter(|url| url.starts_with("https://"))
+            .unwrap_or("")
+            .to_owned(),
         installable: INSTALLABLE_CATEGORIES
             .iter()
             .any(|allowed| category.eq_ignore_ascii_case(allowed)),
@@ -459,6 +564,7 @@ fn read_installed(path: &Path) -> Vec<InstalledMod> {
                     .unwrap_or("")
                     .to_owned(),
                 port_id: port_id.to_owned(),
+                off: false,
             })
         })
         .collect()
@@ -794,6 +900,45 @@ mod tests {
     }
 
     #[test]
+    fn mods_of_other_ports_are_offered_until_this_port_has_them() {
+        let entry = |id: &str, installable| ModEntry {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            installable,
+            ..Default::default()
+        };
+        let here = |id: &str, port: &str| InstalledMod {
+            mod_id: id.to_owned(),
+            port_id: port.to_owned(),
+            ..Default::default()
+        };
+        let mods = ModsSnapshot {
+            mods: vec![
+                entry("b", true),
+                entry("a", true),
+                entry("tool", false),
+                entry("c", true),
+            ],
+            installed: vec![
+                here("A", "vodka"),
+                here("b", "vodka"),
+                here("b", "cnf"),
+                here("tool", "vodka"),
+            ],
+            ..Default::default()
+        };
+        let names = |port| -> Vec<&str> {
+            mods.elsewhere(port)
+                .iter()
+                .map(|(entry, _)| entry.id.as_str())
+                .collect()
+        };
+        assert_eq!(names("cnf"), ["a"]);
+        assert_eq!(names("darner"), ["a", "b"]);
+        assert!(names("vodka").is_empty());
+    }
+
+    #[test]
     fn answer_lookup_uses_build_aliases_then_port_name() {
         assert_eq!(build_ids("cnf-amd"), ["larp-amd", "cnf"]);
         assert_eq!(build_ids("CNF-AMD"), ["larp-amd", "cnf"]);
@@ -869,7 +1014,7 @@ mod tests {
     }
 
     #[test]
-    fn real_fallback_has_80_installable_mods_from_109_and_rules() {
+    fn shipped_list_has_every_mod_and_each_can_be_added_or_says_why() {
         let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
         let raw = fs::read_to_string(repo_root.join("Data/mods-fallback.json")).unwrap();
         let parsed = parse_json(&raw).expect("shipped fallback is valid JSON");
@@ -877,15 +1022,31 @@ mod tests {
             .get("mods")
             .and_then(Json::as_arr)
             .expect("mods array");
-        assert_eq!(raw_mods.len(), 109);
+        assert_eq!(raw_mods.len(), 386);
 
         let local = temp_root("fallback");
         let layout = AssetLayout::from_root(&repo_root);
         let snapshot = ModsSnapshot::load(&local, Some(&layout));
 
         assert!(snapshot.offline);
-        assert_eq!(snapshot.mods.len(), 106, "three hidden entries are skipped");
-        assert_eq!(snapshot.installable_count(), 80);
+        // The 45 launchers and four multiplayer launchers are left out.
+        assert_eq!(snapshot.mods.len(), raw_mods.len() - 49);
+        for launcher in ["americaslauncher", "6mp-smp-launcher", "grass"] {
+            assert!(snapshot.mods.iter().all(|entry| entry.id != launcher));
+        }
+        assert!(
+            snapshot
+                .mods
+                .iter()
+                .any(|entry| entry.id == "discord-rich-presence-gta-vi")
+        );
+        for entry in snapshot.mods.iter().filter(|entry| entry.installable) {
+            assert!(
+                snapshot.rule(&entry.id).is_some(),
+                "{} has no rule",
+                entry.id
+            );
+        }
         assert!(
             snapshot
                 .mods
@@ -972,7 +1133,11 @@ mod tests {
                 .bytes()
                 .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
         );
-        write(&local, &format!("cache/mod-images/{image_key}"), "PNG");
+        write(
+            &local,
+            &format!("cache/mod-images/{image_key}.small"),
+            "PNG",
+        );
         write(
             &local,
             "mods/installed.json",
@@ -988,7 +1153,14 @@ mod tests {
 
         assert!(!snapshot.offline, "local cache is preferred over fallback");
         assert_eq!(snapshot.mods.len(), 3);
-        assert_eq!(snapshot.installable_count(), 2);
+        assert_eq!(
+            snapshot
+                .mods
+                .iter()
+                .filter(|entry| entry.installable)
+                .count(),
+            2
+        );
         assert!(snapshot.mods.iter().all(|entry| entry.id != "hidden-one"));
         assert_eq!(snapshot.installed.len(), 3);
         assert_eq!(snapshot.installed_ports, ["cnf-amd", "gimzzy"]);
@@ -1043,6 +1215,27 @@ mod tests {
 
         let _ = fs::remove_dir_all(local);
         let _ = fs::remove_dir_all(assets);
+    }
+
+    #[test]
+    fn a_board_report_names_only_listed_mods_that_are_on() {
+        let local = temp_root("report");
+        write(
+            &local,
+            "cache/mods.json",
+            r#"{"mods":[{"id":"vise","name":"VISE"},{"id":"trainer","name":"T"},{"id":"other","name":"O"}]}"#,
+        );
+        write(
+            &local,
+            "mods/installed.json",
+            r#"[{"ModId":"VISE","PortId":"darner"},{"ModId":"trainer","PortId":"darner"},
+                {"ModId":"my-own-file","PortId":"darner"},{"ModId":"other","PortId":"vodka"}]"#,
+        );
+        assert_eq!(listed_on_port(&local, "Darner"), ["trainer", "vise"]);
+        std::fs::create_dir_all(crate::mods_actions::off_dir(&local, "darner", "trainer")).unwrap();
+        assert_eq!(listed_on_port(&local, "darner"), ["vise"]);
+        std::fs::remove_file(local.join("cache/mods.json")).unwrap();
+        assert!(listed_on_port(&local, "darner").is_empty());
     }
 
     #[test]
@@ -1118,19 +1311,19 @@ mod tests {
         // Most used is the sum of yes across every build.
         assert_eq!(
             ids(snapshot.catalogue("", None, ModSort::MostUsed)),
-            ["beta", "gamma", "alpha"]
+            ["beta", "gamma", "alpha", "tool"]
         );
         assert_eq!(
             ids(snapshot.catalogue("", None, ModSort::MostStars)),
-            ["beta", "alpha", "gamma"]
+            ["beta", "alpha", "gamma", "tool"]
         );
         assert_eq!(
             ids(snapshot.catalogue("", None, ModSort::Newest)),
-            ["beta", "alpha", "gamma"]
+            ["beta", "alpha", "gamma", "tool"]
         );
         assert_eq!(
             ids(snapshot.catalogue("", None, ModSort::Name)),
-            ["alpha", "beta", "gamma"]
+            ["alpha", "beta", "gamma", "tool"]
         );
         assert_eq!(
             ids(snapshot.catalogue("quest", None, ModSort::MostUsed)),

@@ -1,5 +1,6 @@
 //! The public review form, ported from the WPF ReviewWindow: verdict, progress stage,
 //! optional fps/resolution, fixed issue checkboxes and the machine note.
+use super::pad::PadFocusExt;
 
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, FontWeight, KeyDownEvent, Role, SharedString, div, px, rgb, rgba};
@@ -8,6 +9,7 @@ use vl_services::progress::RefreshKind;
 
 use super::app::LauncherApp;
 use super::palette::Palette;
+use super::widgets;
 
 pub const VERDICTS: [(i64, &str); 5] = [
     (1, "Broken"),
@@ -69,6 +71,8 @@ impl LauncherApp {
         self.failure_view = None;
         self.dialog = None;
         self.dialog_needs_focus = true;
+        self.search_target = None;
+        self.launch_menu = None;
         cx.notify();
     }
 
@@ -239,7 +243,7 @@ impl LauncherApp {
         if !share_on {
             fail(
                 self,
-                "Turn on sharing in Settings → General before sending a review to the Vice Board.",
+                "Turn on sharing on the General page of Settings before sending a review to the Vice Board.",
                 cx,
             );
             return;
@@ -269,7 +273,7 @@ impl LauncherApp {
         let task = format!("review:{port_id}");
         self.start_task(
             &task,
-            format!("Sending review for {port_id}"),
+            format!("Sending the review for {}", view.port_name),
             None,
             RefreshKind::None,
             cx,
@@ -301,11 +305,11 @@ fn choice_button(
         .min_h(px(32.0))
         .px(px(12.0))
         .py(px(4.0))
-        .rounded(px(7.0))
+        .rounded(px(6.0))
         .bg(rgb(if selected { p.accent } else { p.panel }))
         .border_1()
         .border_color(rgb(if selected { p.accent } else { p.line }))
-        .text_size(px(12.0))
+        .text_size(px(13.0))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(if selected { p.accent_text } else { p.text }))
         .hover(|style| style.opacity(0.86))
@@ -318,72 +322,48 @@ fn input_box(
     value: &str,
     active: bool,
     p: &Palette,
+    reduce_motion: bool,
 ) -> gpui::Stateful<gpui::Div> {
+    let content = if active {
+        widgets::single_line_with_caret(
+            SharedString::from(format!("{id}-text")),
+            value,
+            value.chars().count(),
+            true,
+            12.5,
+            32,
+            p,
+            reduce_motion,
+        )
+    } else if value.is_empty() {
+        div().text_color(rgb(p.muted)).child("Optional")
+    } else {
+        div().child(value.to_owned())
+    };
     div()
         .id(id)
         .role(Role::Button)
         .cursor_text()
         .w_full()
         .h(px(32.0))
-        .px(px(9.0))
+        .px(px(8.0))
         .flex()
         .items_center()
+        .overflow_hidden()
         .rounded(px(6.0))
         .bg(rgb(p.panel))
         .border_1()
         .border_color(rgb(if active { p.accent } else { p.line }))
-        .text_size(px(12.5))
-        .text_color(rgb(if value.is_empty() { p.muted } else { p.text }))
-        .child(if active && value.is_empty() {
-            "|".to_owned()
-        } else if active {
-            format!("{value}|")
-        } else if value.is_empty() {
-            "Optional".to_owned()
-        } else {
-            value.to_owned()
-        })
-}
-
-fn review_button(
-    id: SharedString,
-    label: impl Into<SharedString>,
-    primary: bool,
-    p: &Palette,
-) -> gpui::Stateful<gpui::Div> {
-    let label: SharedString = label.into();
-    let style = if primary {
-        div().bg(rgb(p.accent)).text_color(rgb(p.accent_text))
-    } else {
-        div()
-            .bg(rgb(p.panel2))
-            .border_1()
-            .border_color(rgb(p.line))
-            .text_color(rgb(p.text))
-    };
-    style
-        .id(id)
-        .role(Role::Button)
-        .aria_label(label.clone())
-        .cursor_pointer()
-        .flex()
-        .items_center()
-        .justify_center()
-        .min_h(px(34.0))
-        .px(px(15.0))
-        .py(px(6.0))
-        .rounded(px(8.0))
-        .text_size(px(12.5))
-        .font_weight(FontWeight::SEMIBOLD)
-        .hover(|style| style.opacity(0.86))
-        .active(|style| style.opacity(0.72))
-        .child(label)
+        .text_size(px(13.0))
+        .text_color(rgb(p.text))
+        .child(content)
 }
 
 pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> AnyElement {
     let Some(view) = app.review_view.clone() else {
         return div().into_any_element();
     };
+    let reduce_motion = cx.reduce_motion();
     let machine = vl_services::board::review_machine_line(&app.snapshot.settings);
     let public_line = format!(
         "This review is public, and shows the machine it ran on: {machine}. It carries no name and no address, and you can write another for this port tomorrow."
@@ -393,29 +373,29 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
         .flex_col()
         .child(
             div()
-                .text_size(px(19.0))
+                .text_size(px(24.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.text))
                 .child("How did it run?"),
         )
         .child(
             div()
-                .mt(px(6.0))
-                .text_size(px(11.5))
+                .mt(px(4.0))
+                .text_size(px(11.0))
                 .text_color(rgb(p.muted))
                 .child(format!("{} · {}", view.port_name, view.port_id)),
         )
         .child(
             div()
                 .mt(px(16.0))
-                .mb(px(7.0))
-                .text_size(px(12.5))
+                .mb(px(8.0))
+                .text_size(px(13.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.text))
                 .child("How it ran"),
         );
 
-    let mut verdict_row = div().flex().items_center().gap(px(6.0));
+    let mut verdict_row = div().flex().items_center().gap(px(8.0));
     for (score, label) in VERDICTS {
         let selected = view.verdict == score;
         let disabled = view.sending;
@@ -432,7 +412,8 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 if !this.review_view.as_ref().is_some_and(|view| view.sending) {
                     this.review_set_verdict(score, cx);
                 }
-            })),
+            }))
+            .pad_focus(),
         );
     }
     card = card.child(verdict_row);
@@ -440,13 +421,13 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     card = card.child(
         div()
             .mt(px(16.0))
-            .mb(px(7.0))
-            .text_size(px(12.5))
+            .mb(px(8.0))
+            .text_size(px(13.0))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(p.text))
             .child("How far it got"),
     );
-    let mut stage_row = div().flex().items_center().gap(px(6.0));
+    let mut stage_row = div().flex().items_center().gap(px(8.0));
     for (id, label) in STAGES {
         let selected = view.stage == Some(id);
         let disabled = view.sending;
@@ -463,7 +444,8 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 if !this.review_view.as_ref().is_some_and(|view| view.sending) {
                     this.review_set_stage(id, cx);
                 }
-            })),
+            }))
+            .pad_focus(),
         );
     }
     card = card.child(stage_row);
@@ -481,7 +463,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 .flex_col()
                 .child(
                     div()
-                        .mb(px(5.0))
+                        .mb(px(4.0))
                         .text_size(px(11.0))
                         .text_color(rgb(p.muted))
                         .child("Frames per second (optional)"),
@@ -492,10 +474,12 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                         &view.fps,
                         view.active_field == Some(0),
                         p,
+                        reduce_motion,
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.review_focus_field(0, cx);
-                    })),
+                    }))
+                    .pad_focus(),
                 ),
         )
         .child(
@@ -506,7 +490,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 .flex_col()
                 .child(
                     div()
-                        .mb(px(5.0))
+                        .mb(px(4.0))
                         .text_size(px(11.0))
                         .text_color(rgb(p.muted))
                         .child("Resolution (optional)"),
@@ -517,10 +501,12 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                         &view.resolution,
                         view.active_field == Some(1),
                         p,
+                        reduce_motion,
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.review_focus_field(1, cx);
-                    })),
+                    }))
+                    .pad_focus(),
                 ),
         );
     card = card.child(fields);
@@ -528,13 +514,18 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     card = card.child(
         div()
             .mt(px(16.0))
-            .mb(px(6.0))
-            .text_size(px(12.5))
+            .mb(px(4.0))
+            .text_size(px(13.0))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(p.text))
             .child("What went wrong (optional)"),
     );
-    let mut issues = div().flex().flex_wrap().gap_x(px(14.0)).gap_y(px(6.0));
+    let mut issues = div()
+        .mt(px(8.0))
+        .flex()
+        .flex_wrap()
+        .gap_x(px(12.0))
+        .gap_y(px(8.0));
     for (id, label) in ISSUES {
         let on = view.issues.contains(&id);
         let disabled = view.sending;
@@ -546,7 +537,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 .cursor_pointer()
                 .flex()
                 .items_center()
-                .gap(px(6.0))
+                .gap(px(8.0))
                 .when(disabled, |this| this.opacity(0.55))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if !this.review_view.as_ref().is_some_and(|view| view.sending) {
@@ -564,16 +555,17 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(10.0))
+                        .text_size(px(11.0))
                         .text_color(rgb(p.accent_text))
                         .when(on, |this| this.child("✓")),
                 )
                 .child(
                     div()
-                        .text_size(px(12.0))
+                        .text_size(px(13.0))
                         .text_color(rgb(p.text))
                         .child(label),
-                ),
+                )
+                .pad_focus(),
         );
     }
     card = card.child(issues);
@@ -581,12 +573,12 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     card = card.child(
         div()
             .mt(px(16.0))
-            .rounded(px(8.0))
+            .rounded(px(10.0))
             .bg(rgb(p.panel))
             .border_1()
             .border_color(rgb(p.line))
             .px(px(12.0))
-            .py(px(10.0))
+            .py(px(8.0))
             .text_size(px(11.0))
             .line_height(px(17.0))
             .text_color(rgb(p.muted))
@@ -596,8 +588,8 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     if let Some(error) = &view.error {
         card = card.child(
             div()
-                .mt(px(10.0))
-                .text_size(px(12.0))
+                .mt(px(8.0))
+                .text_size(px(13.0))
                 .text_color(rgb(p.warn))
                 .child(error.clone()),
         );
@@ -610,15 +602,17 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
         .justify_end()
         .gap(px(8.0));
     buttons = buttons.child(
-        review_button(SharedString::from("review-cancel"), "Cancel", false, p)
+        widgets::action_button("review-cancel", None, "Cancel", false, p)
             .when(view.sending, |this| this.opacity(0.5))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.close_review_view(cx);
-            })),
+            }))
+            .pad_focus(),
     );
     buttons = buttons.child(
-        review_button(
-            SharedString::from("review-send"),
+        widgets::action_button(
+            "review-send",
+            None,
             if view.sending {
                 "Sending…"
             } else {
@@ -631,7 +625,8 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
         .when(view.sending, |this| this.opacity(0.6))
         .on_click(cx.listener(|this, _, _, cx| {
             this.review_send(cx);
-        })),
+        }))
+        .pad_focus(),
     );
     card = card.child(buttons);
 
@@ -653,10 +648,9 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 .max_h(gpui::relative(0.94))
                 .id("review-scroll")
                 .overflow_y_scroll()
-                .rounded(px(14.0))
+                .rounded(px(16.0))
                 .bg(rgb(p.window))
-                .border_1()
-                .border_color(rgb(p.line))
+                .map(|card| widgets::floating(card, p))
                 .p(px(24.0))
                 .child(card),
         )

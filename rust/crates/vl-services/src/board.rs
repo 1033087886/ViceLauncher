@@ -11,7 +11,10 @@ use crate::sessions::SessionReport;
 use crate::store;
 use serde_json::{Value, json};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 use vl_core::settings::Settings;
 
 pub const DEFAULT_URL: &str = "https://vice.kirbybirdies.com";
@@ -324,6 +327,14 @@ pub fn refresh_play(
         }
     }
 
+    if board_readable {
+        progress.progress(Some(60.0), "Reading the reviews\u{2026}");
+        match crate::community::refresh(&cache, &base, settings) {
+            Ok(()) => refreshed.push("reviews".to_owned()),
+            Err(error) => failed.push(format!("reviews ({error})")),
+        }
+    }
+
     progress.progress(Some(75.0), "Reading the release notes\u{2026}");
     match fetch_releases(settings, &cache) {
         Ok((body, count, cached)) => match save_cache(&cache.join(RELEASES_CACHE), &body) {
@@ -626,12 +637,16 @@ fn decode_entities(input: &str) -> String {
 /// The random id this install is counted by; made once and saved to settings
 /// (`BoardClient.InstallId`). Never derived from the machine.
 pub fn install_id(local_root: &Path, settings: &Settings) -> String {
-    if let Some(id) = settings
-        .string("installId")
-        .map(str::trim)
-        .filter(|id| !id.is_empty())
-    {
-        return id.to_owned();
+    let known = |settings: &Settings| {
+        settings
+            .string("installId")
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+    };
+    // The caller's copy can be older than the id another task just saved.
+    if let Some(id) = known(settings).or_else(|| known(&store::load_settings(local_root))) {
+        return id;
     }
     let id = new_install_id();
     let _ = store::set_setting(local_root, "installId", json!(id));
@@ -780,6 +795,186 @@ pub fn can_share(settings: &Settings) -> bool {
     settings.boolean("shareData", false)
 }
 
+fn launcher_ping_body(install: &str) -> Value {
+    json!({
+        "install": install,
+        "version": env!("CARGO_PKG_VERSION"),
+        "os": os_name(),
+    })
+}
+
+/// One minimal board heartbeat so launch installs are counted once. It runs on the
+/// first launch before any sharing choice, and carries only the random install id,
+/// version and OS: no hardware, port, session or settings data.
+pub fn record_launcher_ping(local_root: &Path, settings: &Settings) -> bool {
+    let install = install_id(local_root, settings);
+    let body = launcher_ping_body(&install);
+    let url = format!("{}/api/heartbeat", base_url(settings));
+    matches!(
+        post_json(settings, &url, &body),
+        Ok((status, _)) if (200..300).contains(&status)
+    )
+}
+
+/// The port the board shows as being played on this PC.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Playing {
+    pub id: String,
+    pub name: String,
+    pub gpu: String,
+    /// Seconds played in all sessions together.
+    pub playtime: i64,
+}
+
+const PRESENCE_TICK: Duration = Duration::from_secs(15);
+const PRESENCE_IDLE: Duration = Duration::from_secs(5 * 60);
+const PRESENCE_PLAYING: Duration = Duration::from_secs(60);
+
+static NOW_PLAYING: Mutex<Option<Playing>> = Mutex::new(None);
+/// Reports on their way to the board, so a headless run can let the last one out.
+static SENDING: AtomicUsize = AtomicUsize::new(0);
+
+/// Names the running port, or none; the next presence beat reports it.
+pub fn set_playing(playing: Option<Playing>) {
+    *NOW_PLAYING
+        .lock()
+        .unwrap_or_else(|error| error.into_inner()) = playing;
+}
+
+/// Keeps this launcher counted as open while sharing is on (`BoardClient.Start`): every five
+/// minutes, or every minute with a port running. Settings are read again for each beat, so
+/// turning sharing off stops it at once.
+pub fn start_presence(local_root: PathBuf) {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(3));
+            let mut last: Option<(Instant, Option<String>)> = None;
+            loop {
+                let playing = NOW_PLAYING
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .clone();
+                let id = playing.as_ref().map(|playing| playing.id.clone());
+                if presence_due(last.as_ref().map(|(at, id)| (at.elapsed(), id)), &id) {
+                    let settings = store::load_settings(&local_root);
+                    if can_share(&settings) {
+                        last = Some((Instant::now(), id));
+                        send_presence(&local_root, &settings, playing.as_ref(), 0);
+                    }
+                }
+                std::thread::sleep(PRESENCE_TICK);
+            }
+        });
+    });
+}
+
+/// Starting or stopping a port shows up at the next tick, not at the next idle beat.
+fn presence_due(last: Option<(Duration, &Option<String>)>, port: &Option<String>) -> bool {
+    let wait = if port.is_some() {
+        PRESENCE_PLAYING
+    } else {
+        PRESENCE_IDLE
+    };
+    last.is_none_or(|(ago, before)| before != port || ago >= wait)
+}
+
+/// Sends the length of a finished run in the background, when sharing is on.
+pub fn report_playtime(local_root: &Path, settings: &Settings, playing: Playing, run_seconds: i64) {
+    if !can_share(settings) || playing.playtime <= 0 {
+        return;
+    }
+    let local_root = local_root.to_path_buf();
+    let settings = settings.clone();
+    SENDING.fetch_add(1, Ordering::SeqCst);
+    std::thread::spawn(move || {
+        send_presence(&local_root, &settings, Some(&playing), run_seconds);
+        SENDING.fetch_sub(1, Ordering::SeqCst);
+    });
+}
+
+/// Waits for reports that are still being sent, at most `wait`.
+pub fn flush(wait: Duration) {
+    let deadline = Instant::now() + wait;
+    while SENDING.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn send_presence(
+    local_root: &Path,
+    settings: &Settings,
+    playing: Option<&Playing>,
+    run_seconds: i64,
+) {
+    let custom = playing.is_some_and(|playing| is_user_runner(local_root, &playing.id));
+    let mods = playing
+        .filter(|_| !custom)
+        .map(|playing| crate::mods::listed_on_port(local_root, &playing.id))
+        .unwrap_or_default();
+    let mut body = presence_body(
+        &install_id(local_root, settings),
+        &cpu_name(),
+        &score::detect_rig(settings.string("gpuAdapter")),
+        playing,
+        run_seconds,
+        custom,
+    );
+    if let Some(map) = body.as_object_mut()
+        && !mods.is_empty()
+    {
+        map.insert("mods".to_owned(), json!(mods));
+    }
+    let url = format!("{}/api/heartbeat", base_url(settings));
+    match post_json(settings, &url, &body) {
+        Ok((status, _)) if (200..300).contains(&status) => {}
+        Ok((status, _)) => {
+            crate::debug_log::write("board", &format!("heartbeat answered {status}"));
+        }
+        Err(error) => crate::debug_log::write("board", &format!("heartbeat failed: {error}")),
+    }
+}
+
+fn presence_body(
+    install: &str,
+    cpu: &str,
+    rig: &Rig,
+    playing: Option<&Playing>,
+    run_seconds: i64,
+    custom: bool,
+) -> Value {
+    let port = playing.map(|playing| {
+        (
+            playing.id.as_str(),
+            playing.name.as_str(),
+            playing.gpu.as_str(),
+        )
+    });
+    let mut body = heartbeat_body(install, cpu, rig, port);
+    if let (Some(playing), Some(map)) = (playing, body.as_object_mut()) {
+        map.insert("playtime".to_owned(), json!(playing.playtime.max(0)));
+        if run_seconds > 0 {
+            map.insert("run_seconds".to_owned(), json!(run_seconds.min(86400)));
+        }
+        // A runner the launcher does not ship: counted, never listed with the real ports.
+        if custom {
+            map.insert("custom".to_owned(), Value::Bool(true));
+        }
+    }
+    body
+}
+
+fn is_user_runner(local_root: &Path, id: &str) -> bool {
+    let dir = local_root.join("runners");
+    dir.join(format!("{id}.json")).is_file()
+        || read_json(&dir.join("index.json"))
+            .and_then(|list| list.as_array().cloned())
+            .is_some_and(|list| {
+                list.iter()
+                    .any(|item| str_of(item, "id").eq_ignore_ascii_case(id))
+            })
+}
+
 /// Sends one session report with up to five chosen screenshots
 /// (`BoardClient.ShareSessionAsync`).
 pub fn share_session(
@@ -808,12 +1003,15 @@ pub fn share_session(
     // A launcher that just turned sharing on has not checked in yet; the board needs that
     // row before it accepts a report from it. The port row too, if the periodic beat has
     // not run since the port was last played.
-    let beat = heartbeat_body(
+    let mut beat = heartbeat_body(
         &install,
         &cpu_name(),
         &rig,
         Some((&report.port_id, &report.port_name, &report.gpu)),
     );
+    if is_user_runner(local_root, &report.port_id) {
+        beat["custom"] = Value::Bool(true);
+    }
     let _ = post_json(settings, &format!("{base}/api/heartbeat"), &beat);
     let body = share_body(&install, report, &chosen);
     match post_json(settings, &format!("{base}/api/session"), &body) {
@@ -901,7 +1099,7 @@ fn heartbeat_body(install: &str, cpu: &str, rig: &Rig, port: Option<(&str, &str,
         "install": install,
         "version": env!("CARGO_PKG_VERSION"),
         "os": os_name(),
-        "deck": false,
+        "deck": crate::device::is_steam_deck(),
         "cpu": cpu,
         "pc_gpu": rig.gpu_name,
     });
@@ -1017,22 +1215,7 @@ pub fn review_machine_line(settings: &Settings) -> String {
 }
 
 pub fn cpu_name() -> String {
-    #[cfg(target_os = "windows")]
-    {
-        std::env::var("PROCESSOR_IDENTIFIER").unwrap_or_default()
-    }
-    #[cfg(target_os = "linux")]
-    {
-        fs::read_to_string("/proc/cpuinfo")
-            .ok()
-            .and_then(|raw| {
-                raw.lines()
-                    .find(|line| line.starts_with("model name"))
-                    .and_then(|line| line.split_once(':'))
-                    .map(|(_, value)| value.trim().to_owned())
-            })
-            .unwrap_or_default()
-    }
+    crate::score::cpu_name()
 }
 
 fn round_to(value: f64, digits: i32) -> f64 {
@@ -1402,6 +1585,43 @@ mod tests {
             share_result(500, "{}", 0),
             Err("The board refused the report (500).".to_owned())
         );
+    }
+
+    #[test]
+    fn launcher_ping_sends_only_the_count_fields() {
+        let body = launcher_ping_body("install-1");
+        assert_eq!(body["install"], "install-1");
+        assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(body["os"], os_name());
+        for omitted in ["cpu", "pc_gpu", "ram_gb", "port", "playtime", "deck"] {
+            assert!(
+                body.get(omitted).is_none(),
+                "startup count ping must not send {omitted}"
+            );
+        }
+    }
+
+    #[test]
+    fn presence_reports_the_port_and_beats_when_it_changes() {
+        let playing = Playing {
+            id: "mine".to_owned(),
+            name: "Mine".to_owned(),
+            gpu: "AMD".to_owned(),
+            playtime: 120,
+        };
+        let body = presence_body("i", "", &rig(), Some(&playing), 90_000, true);
+        assert_eq!(body["playtime"], 120);
+        assert_eq!(body["run_seconds"], 86_400);
+        assert_eq!(body["custom"], true);
+        let idle = presence_body("i", "", &rig(), None, 0, false);
+        assert!(idle.get("port").is_none() && idle.get("playtime").is_none());
+
+        let port = Some("mine".to_owned());
+        assert!(presence_due(None, &None));
+        assert!(!presence_due(Some((Duration::from_secs(60), &None)), &None));
+        assert!(presence_due(Some((Duration::from_secs(1), &None)), &port));
+        assert!(presence_due(Some((Duration::from_secs(60), &port)), &port));
+        assert!(presence_due(Some((Duration::from_secs(1), &port)), &None));
     }
 
     #[test]

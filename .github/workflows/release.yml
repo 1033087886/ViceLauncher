@@ -49,18 +49,36 @@ jobs:
     needs: meta
     if: needs.meta.outputs.run == 'true'
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       VERSION: ${{ needs.meta.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "6.0.x"
+      # The same toolchain the launcher is built and tested with every day; it needs no runtime.
+      - name: Install Rust
+        run: rustup toolchain install 1.100.1-x86_64-pc-windows-gnu --profile minimal
 
-      - name: Build the self-contained app
-        run: dotnet publish src/ViceLauncher.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist/win-x64
+      - name: Build the launcher
+        working-directory: rust
+        run: cargo +1.100.1-x86_64-pc-windows-gnu build --release --locked -p vicelauncher
+
+      - name: Put the app together
+        shell: pwsh
+        run: |
+          $app = "dist/win-x64"
+          New-Item -ItemType Directory -Force $app | Out-Null
+          Copy-Item rust/target/release/vicelauncher.exe "$app/ViceLauncher.exe"
+          Copy-Item -Recurse Recipes, Data $app
+          Copy-Item runners.json, game-builds.json, src/logo.png, src/logo-christmas.png, LICENSE $app
+          $version = (& "$app/ViceLauncher.exe" --version | Out-String).Trim()
+          if ($version -ne "ViceLauncher $env:VERSION") { throw "The app says '$version', not $env:VERSION" }
+
+      - name: Self-test
+        shell: pwsh
+        run: |
+          $test = Start-Process dist/win-x64/ViceLauncher.exe -ArgumentList '--selftest' -Wait -PassThru
+          if ($test.ExitCode -ne 0) { throw "The self-test failed ($($test.ExitCode))" }
 
       - name: Portable zip
         shell: pwsh
@@ -106,9 +124,9 @@ jobs:
           Source: "$work\dist\win-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
           [Icons]
-          Name: "{group}\ViceLauncher"; Filename: "{app}\ViceLauncher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\Data\app.ico"
+          Name: "{group}\ViceLauncher"; Filename: "{app}\ViceLauncher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\ViceLauncher.exe"
           Name: "{group}\Uninstall ViceLauncher"; Filename: "{uninstallexe}"
-          Name: "{autodesktop}\ViceLauncher"; Filename: "{app}\ViceLauncher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\Data\app.ico"; Tasks: desktopicon
+          Name: "{autodesktop}\ViceLauncher"; Filename: "{app}\ViceLauncher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\ViceLauncher.exe"; Tasks: desktopicon
 
           [Run]
           Filename: "{app}\ViceLauncher.exe"; Description: "Start ViceLauncher"; Flags: nowait postinstall skipifsilent
@@ -136,7 +154,7 @@ jobs:
     needs: meta
     if: needs.meta.outputs.run == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       VERSION: ${{ needs.meta.outputs.version }}
     steps:
@@ -145,11 +163,17 @@ jobs:
       - name: Build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends rpm zip desktop-file-utils
+          sudo apt-get install -y --no-install-recommends rpm zip desktop-file-utils \
+            build-essential pkg-config libfontconfig-dev libwayland-dev \
+            libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev libvulkan1 libdbus-1-dev
+
+      - name: Build the launcher
+        working-directory: rust
+        run: cargo build --release --locked -p vicelauncher
 
       - name: Build every Linux package
         run: |
-          chmod +x vicelauncher scripts/build-linux.sh install-linux.sh
+          chmod +x scripts/build-linux.sh install-linux.sh uninstall-linux.sh
           ./scripts/build-linux.sh --version "$VERSION" --fetch-appimagetool
 
       - name: Verify what was built
@@ -160,6 +184,9 @@ jobs:
           unzip -l "dist/ViceLauncher-${V}-linux-x86_64.zip" | grep -q "ViceLauncher-${V}-linux-x86_64/vicelauncher"
           tar -tzf "dist/ViceLauncher-${V}-linux-x86_64.tar.gz" | grep -q uninstall-linux.sh
           test -s "dist/ViceLauncher-${V}-linux-x86_64.AppImage"
+          test "$(rust/target/release/vicelauncher --version)" = "ViceLauncher ${V}"
+          XDG_DATA_HOME="$(mktemp -d)" \
+            "./dist/ViceLauncher-${V}-linux-x86_64.AppImage" --appimage-extract-and-run --selftest
 
       - uses: actions/upload-artifact@v4
         with:

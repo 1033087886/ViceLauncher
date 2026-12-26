@@ -86,7 +86,8 @@ impl Settings {
     }
 
     pub fn reduce_motion(&self) -> bool {
-        self.boolean("reduceMotion", false)
+        // The older Linux client called it "reducedMotion".
+        self.boolean("reduceMotion", self.boolean("reducedMotion", false))
     }
 
     pub fn christmas_decorations(&self) -> bool {

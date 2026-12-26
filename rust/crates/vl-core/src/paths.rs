@@ -45,7 +45,23 @@ pub fn validate_workspace(
 
 /// A port ID must stay a single ordinary folder name on Windows and Linux.
 pub fn is_valid_port_id(id: &str) -> bool {
-    if id.is_empty() || id == "." || id == ".." || id.trim() != id {
+    const RESERVED: [&str; 22] = [
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ];
+    if id.is_empty()
+        || id.len() > 64
+        || id == "."
+        || id == ".."
+        || id.trim() != id
+        || id.ends_with('.')
+    {
+        return false;
+    }
+    if RESERVED
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(id.trim()))
+    {
         return false;
     }
     !id.chars().any(|c| {
@@ -117,8 +133,21 @@ mod tests {
     #[test]
     fn rejects_traversal_and_separator_port_ids() {
         for bad in [
-            "", ".", "..", "../evil", "a/b", "a\\b", "C:evil", " padded", "padded ", "tab\tid",
+            "",
+            ".",
+            "..",
+            "../evil",
+            "a/b",
+            "a\\b",
+            "C:evil",
+            " padded",
+            "padded ",
+            "tab\tid",
             "nul\0id",
+            "trailing.",
+            "CON",
+            "nul",
+            &"a".repeat(65),
         ] {
             assert!(!is_valid_port_id(bad), "accepted {bad:?}");
         }

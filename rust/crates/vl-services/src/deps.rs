@@ -4,10 +4,14 @@
 //! Windows; on Linux they return the distro command to run instead.
 
 use crate::progress::Reporter;
+#[cfg(any(target_os = "windows", test))]
 use serde_json::Value;
+#[cfg(target_os = "windows")]
 use std::fs;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+#[cfg(target_os = "windows")]
+use std::process::Command;
+use std::process::Stdio;
 
 #[derive(Clone, Debug, Default)]
 pub struct DepItem {
@@ -18,7 +22,47 @@ pub struct DepItem {
     pub installable: bool,
 }
 
-const IDS: [&str; 4] = ["git", "rust", "vcredist", "dxc"];
+const IDS: [&str; 5] = ["git", "rust", "vcredist", "dxc", NV_HEAP];
+
+/// A driver setting that LARP ports crash or refuse to start without on NVIDIA cards.
+pub const NV_HEAP: &str = "nvheap";
+/// The command line flag that changes it, for the copy of the launcher Windows gives
+/// administrator rights.
+pub const NV_HEAP_FLAG: &str = "--nvidia-heap";
+/// The driver goes by file name, so one setting covers every port with that program. The second
+/// one is what larp-more-better runs on AMD Zen 5 processors.
+const NV_HEAP_EXES: [&str; 6] = [
+    "larp.exe",
+    "larp-znver5.exe",
+    "kestrel-next.exe",
+    "coroq-engine.exe",
+    "tequila.exe",
+    "victory-suspect.exe",
+];
+
+/// How much LARP's own guide asks for: 1024 MB on cards with up to 10 GB, else 2048 MB.
+fn nv_heap_mb(vram_gb: i32) -> u32 {
+    if (1..=10).contains(&vram_gb) {
+        1024
+    } else {
+        2048
+    }
+}
+
+fn nv_heap_needed() -> u32 {
+    let vram = crate::score::gpu_adapters()
+        .into_iter()
+        .find(|(name, _)| name.to_ascii_uppercase().contains("NVIDIA"))
+        .map_or(0, |(_, vram)| vram);
+    nv_heap_mb(vram)
+}
+
+/// Runs in the copy of the launcher with administrator rights.
+pub fn raise_nv_heap() -> Result<String, String> {
+    let mb = nv_heap_needed();
+    vl_platform::nvidia::raise_shader_heap(&NV_HEAP_EXES, mb)?;
+    Ok(format!("NVIDIA shader heap set to {mb} MB."))
+}
 
 fn dep_name(id: &str) -> &'static str {
     match id {
@@ -26,6 +70,7 @@ fn dep_name(id: &str) -> &'static str {
         "rust" => "Rust",
         "vcredist" => "Visual C++ runtime",
         "dxc" => "DirectX Shader Compiler",
+        NV_HEAP => "NVIDIA shader heap",
         _ => "Dependency",
     }
 }
@@ -47,7 +92,7 @@ fn installable_for(id: &str, winget: bool) -> bool {
     match id {
         "git" => winget,
         // Rust falls back to rustup-init.exe; vcredist and dxc download directly.
-        "rust" | "vcredist" | "dxc" => true,
+        "rust" | "vcredist" | "dxc" | NV_HEAP => true,
         _ => false,
     }
 }
@@ -60,35 +105,89 @@ pub fn can_install(id: &str) -> bool {
     }
     match id.as_str() {
         "git" if cfg!(target_os = "windows") => has_winget(),
-        "rust" | "vcredist" | "dxc" if cfg!(target_os = "windows") => true,
+        "rust" | "vcredist" | "dxc" | NV_HEAP if cfg!(target_os = "windows") => true,
         _ => false,
     }
 }
 
-/// Checks the four things a source build / run may need.
+/// Checks what a source build or a run may need. The NVIDIA setting is listed only on a PC with
+/// an NVIDIA card.
 pub fn check() -> Vec<DepItem> {
     let winget = cfg!(target_os = "windows") && has_winget();
-    vec![
+    let mut items = vec![
         check_git(winget),
         check_rust(winget),
         check_vcredist(winget),
         check_dxc(winget),
-    ]
+    ];
+    items.extend(check_nv_heap());
+    items
+}
+
+fn check_nv_heap() -> Option<DepItem> {
+    let lowest = NV_HEAP_EXES
+        .iter()
+        .filter_map(|exe| vl_platform::nvidia::shader_heap_mb(exe))
+        .min()?;
+    let needed = nv_heap_needed();
+    let ok = lowest >= needed;
+    let detail = if ok {
+        format!("{lowest} MB for LARP ports")
+    } else {
+        format!(
+            "LARP ports need {needed} MB and the driver gives them {lowest} MB, so they can crash. {}",
+            if vl_platform::is_administrator() {
+                "Windows asks for permission once."
+            } else {
+                "Your Windows account is not an administrator, so changing it needs the password of one."
+            }
+        )
+    };
+    Some(item(NV_HEAP, ok, detail, installable_for(NV_HEAP, false)))
+}
+
+/// Starts this launcher once more with administrator rights, only to change the setting.
+#[cfg(any(target_os = "windows", test))]
+fn nv_heap_script(launcher: &std::path::Path) -> String {
+    format!(
+        "$ErrorActionPreference = 'Stop'; Start-Process -FilePath '{}' -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '{NV_HEAP_FLAG}'",
+        launcher.display().to_string().replace('\'', "''")
+    )
+}
+
+#[cfg(target_os = "windows")]
+fn install_nv_heap(progress: &Reporter) -> Result<String, String> {
+    let launcher = std::env::current_exe().map_err(|error| error.to_string())?;
+    progress.progress(None, "Waiting for the Windows administrator prompt…");
+    let mut command = vl_platform::command("powershell");
+    command.args(["-NoProfile", "-NonInteractive", "-Command"]);
+    command.arg(nv_heap_script(&launcher));
+    let ran = run_streaming(command, progress);
+    // The driver has the last word, whatever the program answered.
+    match check_nv_heap() {
+        Some(heap) if heap.ok => Ok(format!("NVIDIA shader heap set: {}.", heap.detail)),
+        _ => Err(format!(
+            "The NVIDIA shader heap was not changed, so LARP ports may crash. {}{}",
+            if vl_platform::is_administrator() {
+                "Press Fix in Settings, Runtime and say yes to the Windows prompt."
+            } else {
+                "Changing it needs the password of a Windows administrator."
+            },
+            ran.err()
+                .map(|error| format!(" {error}"))
+                .unwrap_or_default()
+        )),
+    }
 }
 
 /// Run `program args` without a console window; `Some(stdout)` on exit code 0.
 fn probe_all(program: &str, args: &[&str]) -> Option<String> {
-    let mut command = Command::new(program);
+    let mut command = vl_platform::command(program);
     command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
-    }
     let output = command.output().ok()?;
     if !output.status.success() {
         return None;
@@ -103,7 +202,8 @@ fn probe(program: &str, args: &[&str]) -> Option<String> {
 }
 
 fn has_winget() -> bool {
-    probe("winget", &["--version"]).is_some()
+    static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FOUND.get_or_init(|| probe("winget", &["--version"]).is_some())
 }
 
 // ------------------------------------------------------------------------------------ checks
@@ -227,27 +327,46 @@ fn check_dxc(winget: bool) -> DepItem {
         None => item(
             "dxc",
             false,
-            missing_detail("dxc", "dxc.exe not found."),
+            missing_detail("dxc", "No recent enough dxc found."),
             installable_for("dxc", winget),
         ),
     }
 }
 
+/// Whether this compiler knows HLSL 2021 and shader model 6.6, which ports ask for. The one in
+/// older Windows SDKs starts fine and then turns every shader down.
+fn dxc_is_current(dxc: &std::path::Path) -> bool {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let file = std::env::temp_dir().join(format!(
+        "vicelauncher-dxc-{}-{}.hlsl",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    if std::fs::write(&file, "[numthreads(1, 1, 1)] void main() {}\n").is_err() {
+        return false;
+    }
+    let works = vl_platform::command(dxc)
+        .args(["-nologo", "-T", "cs_6_6", "-E", "main", "-HV", "2021"])
+        .arg(&file)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    let _ = std::fs::remove_file(&file);
+    works
+}
+
+/// Every dxc on this PC, the preferred one first.
 #[cfg(target_os = "windows")]
-pub(crate) fn find_dxc() -> Option<PathBuf> {
+fn dxc_candidates() -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
     if let Some(named) = std::env::var_os("DXC") {
-        let path = PathBuf::from(named);
-        if path.is_file() {
-            return Some(path);
-        }
+        found.push(PathBuf::from(named));
     }
     if let Some(paths) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&paths) {
-            let candidate = dir.join("dxc.exe");
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
+        found.extend(std::env::split_paths(&paths).map(|dir| dir.join("dxc.exe")));
     }
     let mut kits: Vec<PathBuf> = Vec::new();
     for key in ["ProgramFiles(x86)", "ProgramFiles"] {
@@ -257,35 +376,39 @@ pub(crate) fn find_dxc() -> Option<PathBuf> {
                 .join("10")
                 .join("bin");
             if let Ok(entries) = fs::read_dir(&bin) {
-                for entry in entries.flatten() {
-                    let candidate = entry.path().join("x64").join("dxc.exe");
-                    if candidate.is_file() {
-                        kits.push(candidate);
-                    }
-                }
+                kits.extend(
+                    entries
+                        .flatten()
+                        .map(|entry| entry.path().join("x64").join("dxc.exe")),
+                );
             }
         }
     }
     kits.sort();
-    if let Some(newest) = kits.pop() {
-        return Some(newest);
+    found.extend(kits.into_iter().rev());
+    // All three files, so an extraction that was cut short does not count as installed.
+    let local = vl_platform::app_local_root().join("tools").join("dxc");
+    if ["dxc.exe", "dxcompiler.dll", "dxil.dll"]
+        .iter()
+        .all(|name| local.join(name).is_file())
+    {
+        found.push(local.join("dxc.exe"));
     }
-    let local = vl_platform::app_local_root()
-        .join("tools")
-        .join("dxc")
-        .join("dxc.exe");
-    local.is_file().then_some(local)
+    found.retain(|path| path.is_file());
+    found
 }
 
 #[cfg(not(target_os = "windows"))]
+fn dxc_candidates() -> Vec<PathBuf> {
+    let named = std::env::var_os("DXC")
+        .map(PathBuf::from)
+        .filter(|path| path.is_file());
+    named.into_iter().chain([PathBuf::from("dxc")]).collect()
+}
+
+/// The first shader compiler here that is new enough for the ports.
 pub(crate) fn find_dxc() -> Option<PathBuf> {
-    if let Some(named) = std::env::var_os("DXC") {
-        let path = PathBuf::from(named);
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    probe("dxc", &["--version"]).map(|_| PathBuf::from("dxc"))
+    dxc_candidates().into_iter().find(|dxc| dxc_is_current(dxc))
 }
 
 #[cfg(target_os = "windows")]
@@ -302,7 +425,7 @@ fn missing_detail(id: &str, reason: &str) -> String {
 fn linux_hint(id: &str) -> &'static str {
     match id {
         "git" => {
-            "Install Git with your package manager (sudo apt install git, sudo dnf install git, or sudo pacman -S git)."
+            "Install Git with your package manager (sudo apt-get install -y git, sudo dnf install -y git, or sudo pacman -S --noconfirm git)."
         }
         "rust" => {
             "Install Rust with rustup (https://rustup.rs), or from your distro's rust/cargo package."
@@ -349,11 +472,13 @@ pub fn install(id: &str, progress: &Reporter) -> Result<String, String> {
             "rust" => install_rust(progress),
             "vcredist" => install_vcredist(progress),
             "dxc" => install_dxc(progress),
+            NV_HEAP => install_nv_heap(progress),
             _ => Err(format!("unknown dependency: {id}")),
         }
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
 fn winget_args(package: &str) -> Vec<String> {
     vec![
         "install".to_owned(),
@@ -369,6 +494,7 @@ fn winget_args(package: &str) -> Vec<String> {
 }
 
 /// Picks the x64 Windows release zip from the DXC latest-release JSON.
+#[cfg(any(target_os = "windows", test))]
 fn dxc_asset(root: &Value) -> Option<(String, String, Option<String>)> {
     let items = root.get("assets")?.as_array()?;
     items
@@ -398,9 +524,19 @@ fn dxc_asset(root: &Value) -> Option<(String, String, Option<String>)> {
         .max_by(|left, right| left.0.cmp(&right.0))
 }
 
+/// Lines of a program's output. One that is not UTF-8 must not end the reading: the program would
+/// wait forever for somebody to take the rest.
+#[cfg(target_os = "windows")]
+fn lossy_lines(source: impl std::io::Read) -> impl Iterator<Item = String> {
+    use std::io::BufRead;
+    std::io::BufReader::new(source)
+        .split(b'\n')
+        .map_while(Result::ok)
+        .map(|line| String::from_utf8_lossy(&line).trim_end().to_owned())
+}
+
 #[cfg(target_os = "windows")]
 fn run_streaming(mut command: Command, progress: &Reporter) -> Result<(i32, Vec<String>), String> {
-    use std::io::{BufRead, BufReader};
     use std::os::windows::process::CommandExt;
 
     command
@@ -417,7 +553,7 @@ fn run_streaming(mut command: Command, progress: &Reporter) -> Result<(i32, Vec<
         let reporter = progress.clone();
         handles.push(std::thread::spawn(move || {
             let mut lines = Vec::new();
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            for line in lossy_lines(stdout) {
                 if !line.trim().is_empty() {
                     reporter.log(line.clone());
                     lines.push(line);
@@ -430,7 +566,7 @@ fn run_streaming(mut command: Command, progress: &Reporter) -> Result<(i32, Vec<
         let reporter = progress.clone();
         handles.push(std::thread::spawn(move || {
             let mut lines = Vec::new();
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            for line in lossy_lines(stderr) {
                 if !line.trim().is_empty() {
                     reporter.log(line.clone());
                     lines.push(line);
@@ -460,6 +596,8 @@ fn download_with_progress(
 ) -> Result<(), String> {
     let mut last = -1_i64;
     progress.progress(Some(0.0), format!("Downloading {label}…"));
+    // These addresses always serve the newest installer, so half of an older one is no use.
+    let _ = std::fs::remove_file(crate::net::part_path(dest));
     crate::net::download_to_resume(url, dest, None, &mut |done, total| match total
         .filter(|total| *total > 0)
     {
@@ -467,13 +605,10 @@ fn download_with_progress(
             let whole = ((done as f64 * 100.0 / total as f64).round() as i64).min(100);
             if whole != last {
                 last = whole;
-                progress.progress(
-                    Some(whole as f64),
-                    format!("Downloading {label} — {whole}%"),
-                );
+                progress.progress(Some(whole as f64), format!("Downloading {label}: {whole}%"));
             }
         }
-        None => progress.progress(None, format!("Downloading {label} — {done} bytes")),
+        None => progress.progress(None, format!("Downloading {label}: {done} bytes")),
     })
 }
 
@@ -710,10 +845,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_nvidia_script_asks_once_and_keeps_odd_paths_whole() {
+        let script = nv_heap_script(std::path::Path::new(r"J:\my ports\Sam's\vicelauncher.exe"));
+        assert_eq!(script.matches("-Verb RunAs").count(), 1);
+        assert!(script.contains(r"-FilePath 'J:\my ports\Sam''s\vicelauncher.exe' "));
+        assert!(script.ends_with("-ArgumentList '--nvidia-heap'"));
+    }
+
+    #[test]
+    fn small_nvidia_cards_get_the_smaller_heap() {
+        assert_eq!(nv_heap_mb(8), 1024);
+        assert_eq!(nv_heap_mb(10), 1024);
+        assert_eq!(nv_heap_mb(12), 2048);
+        assert_eq!(nv_heap_mb(0), 2048, "unknown card");
+    }
+
+    #[test]
+    fn a_shader_compiler_that_is_found_is_new_enough() {
+        assert!(!super::dxc_is_current(std::path::Path::new("no-such-dxc")));
+        if let Some(dxc) = super::find_dxc() {
+            assert!(super::dxc_is_current(&dxc));
+        }
+    }
+
+    #[test]
     fn check_lists_the_four_dependencies() {
         let items = check();
         let ids: Vec<&str> = items.iter().map(|entry| entry.id.as_str()).collect();
-        assert_eq!(ids, vec!["git", "rust", "vcredist", "dxc"]);
+        assert_eq!(ids[..4], ["git", "rust", "vcredist", "dxc"]);
         for entry in &items {
             assert!(!entry.name.is_empty());
             assert!(!entry.detail.is_empty(), "{} has no detail", entry.id);

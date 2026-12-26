@@ -223,7 +223,7 @@ class SettingsWindow(Gtk.Window):
         motion_card = card("Motion")
         motion_card.append(check("Reduce motion", getattr(settings, "reduced_motion", False),
                                  flag("reduced_motion")))
-        motion_card.append(note("Turns off tab and page transition animations."))
+        motion_card.append(note("Turns off transitions and decorative motion across the launcher."))
         appearance.append(margins(motion_card, bottom=14))
 
         self.festive_card = card("Winter")

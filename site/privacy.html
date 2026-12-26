@@ -14,7 +14,7 @@
 <meta name="theme-color" content="#0E1012">
 <link rel="icon" href="assets/logo.png" type="image/png">
 <link rel="apple-touch-icon" href="assets/logo.png">
-<link rel="stylesheet" href="assets/style.css?v=20">
+<link rel="stylesheet" href="assets/style.css?v=21">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
@@ -26,6 +26,7 @@
       <a href="pc.html">My PC</a>
       <a href="compare.html">Compare</a>
       <a href="reviews.html">Reviews</a>
+      <a href="mods.html">Mods</a>
       <a href="hardware.html">Hardware</a>
       <a href="history.html">Activity</a>
       <a href="sessions.html">Sessions</a>
@@ -39,8 +40,9 @@
     <h1>What is sent, exactly</h1>
     <p>
       Taking part is a choice, and this page is the whole of the offer: every field, in the order it
-      is sent, with an example. If something here is not worth it to you, say no — the launcher works
-      exactly as it did before, and it will not ask again.
+      is sent, with an example. If something here is not worth it to you, say no. The launcher works
+      exactly the same without it. The only thing sent either way is one small ping on the first
+      start, shown below, which counts the launcher once.
     </p>
 
     <h2>When the launcher opens, and while a port runs</h2>
@@ -48,7 +50,7 @@
       <thead><tr><th>Field</th><th>Example</th><th>Why</th></tr></thead>
       <tbody>
         <tr><td>install</td><td>7f3c1a9e-…</td><td>A random id the launcher makes for itself. It is not derived from your hardware, your name or your network. It exists so one person is counted once.</td></tr>
-        <tr><td>version</td><td>2.6.5</td><td>Which launcher build sent it.</td></tr>
+        <tr><td>version</td><td>3.0.0</td><td>Which launcher build sent it.</td></tr>
         <tr><td>os</td><td>windows</td><td>Windows or Linux, so the counts can be read separately.</td></tr>
         <tr><td>port</td><td>victory-nvidia</td><td>Which port is running, if one is.</td></tr>
         <tr><td>name</td><td>VIctory-NVIDIA</td><td>The port's display name, so the board can list it before anyone has reviewed it.</td></tr>
@@ -59,6 +61,7 @@
         <tr><td>playtime</td><td>5400</td><td>The seconds this launcher has played the running port, cumulatively, so the board's total hours and each port's hours include it. It is a duration, not a session history.</td></tr>
         <tr><td>distro</td><td>Arch Linux</td><td>Linux only: the distribution the port ran on, so the port page can say how many people got it working per distribution. Windows sends nothing here.</td></tr>
         <tr><td>deck</td><td>true</td><td>Whether this machine is a Steam Deck, so the board can count Deck users. It is a device flag from the firmware name or SteamOS, not a serial, model or hardware id.</td></tr>
+        <tr><td>mods</td><td>vise, menyoo-dx12</td><td>Launchers newer than 2.6.5 only: which mods from PortWatch's public list are switched on in the running port, so the board can show the most used ones. A mod you added from your own file is never named.</td></tr>
         <tr><td>run_seconds</td><td>1800</td><td>How long the run that just ended lasted, sent once when the port closes. This is sent even if you do not share a session report: the length only, with no frame rates, screenshots, logs, settings or paths.</td></tr>
       </tbody>
     </table></div>
@@ -83,7 +86,7 @@
         <tr><td>ram_gb</td><td>32</td><td>How much memory the machine has.</td></tr>
         <tr><td>gpu</td><td>NVIDIA GeForce RTX 3070</td><td>The graphics card the port ran on.</td></tr>
         <tr><td>os</td><td>windows</td><td>Windows or Linux.</td></tr>
-        <tr><td>version</td><td>2.6.5</td><td>Which launcher build sent it.</td></tr>
+        <tr><td>version</td><td>3.0.0</td><td>Which launcher build sent it.</td></tr>
         <tr><td>build</td><td>1a2b3c4</td><td>Which build of the port the review is about.</td></tr>
       </tbody>
     </table></div>
@@ -106,17 +109,22 @@
         <tr><td>avg, median, low5, low1, frames</td><td>27.4, 28.1, 22.0, 18.3, 46000</td><td>The session's frame-rate figures, from the build's own readings.</td></tr>
         <tr><td>peak_working_set, peak_ram, peak_vram, avg_cpu</td><td>12000000000, 78.2, 10.3, 42.0</td><td>The port's peak memory and the machine's peaks and average CPU.</td></tr>
         <tr><td>bands, samples, notes</td><td>…</td><td>The time in each frame-rate band, the frame-rate line and the build's own notes.</td></tr>
-        <tr><td>version</td><td>2.6.5</td><td>Which launcher build sent it.</td></tr>
+        <tr><td>version</td><td>3.0.0</td><td>Which launcher build sent it.</td></tr>
         <tr><td>screenshots</td><td>up to five images</td><td>Only the frames you ticked in the share window, as JPEG, with how far into the session each was taken. No file path, folder or save is included.</td></tr>
       </tbody>
     </table></div>
 
     <h2>The exact request</h2>
-    <p>This is a heartbeat, byte for byte:</p>
+    <p>On the first start, before any sharing choice, one minimal heartbeat counts the launcher:</p>
 <pre>POST /api/heartbeat
 Content-Type: application/json
 
-{"install":"7f3c1a9e-2b44-4f0a-9d55-1c0b2f7a8e31","version":"2.6.5",
+{"install":"7f3c1a9e-2b44-4f0a-9d55-1c0b2f7a8e31","version":"3.0.0","os":"linux"}</pre>
+    <p>Nothing else is in that startup ping. While sharing is on, the regular heartbeat looks like this:</p>
+<pre>POST /api/heartbeat
+Content-Type: application/json
+
+{"install":"7f3c1a9e-2b44-4f0a-9d55-1c0b2f7a8e31","version":"3.0.0",
  "os":"linux","deck":true,"distro":"SteamOS","cpu":"AMD Custom APU 0405","ram_gb":16,
  "pc_gpu":"AMD Radeon Graphics","port":"darner","name":"Darner","gpu":"NVIDIA",
  "playtime":5400,"run_seconds":1800}</pre>
@@ -134,7 +142,8 @@ Content-Type: application/json
     <p>
       One row per install id: when it was first seen, when it was last seen, its launcher version,
       its OS, whether it is a Steam Deck, its hardware, the port it is in, and how many seconds it
-      has played each port. Installs that have not been seen for 90 days are deleted. One row per
+      has played each port. The listed mods it ran with, per port, with the time it last did.
+      Installs that have not been seen for 90 days are deleted. One row per
       review, kept so the port's history stays readable.
     </p>
     <p>
@@ -196,7 +205,7 @@ Content-Type: application/json
   </div>
 </footer>
 <noscript><p class="wrap offline">The live figures need JavaScript. The download links and the privacy page work without it.</p></noscript>
-<script src="assets/lib.js?v=20"></script>
+<script src="assets/lib.js?v=21"></script>
 <script src="assets/views.js?v=1" defer></script>
 </body>
 </html>

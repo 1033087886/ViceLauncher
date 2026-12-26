@@ -12,26 +12,6 @@ pub fn find_runner<'a>(catalog: &'a Catalog, id: &str) -> Option<&'a Runner> {
         .find(|runner| runner.id.eq_ignore_ascii_case(id))
 }
 
-/// Four quick-play runners: the selected one first, then catalogue order, unique.
-pub fn quick_runners<'a>(catalog: &'a Catalog, selected: Option<&str>) -> Vec<&'a Runner> {
-    let mut picked: Vec<&Runner> = Vec::with_capacity(4);
-    if let Some(runner) = selected.and_then(|id| find_runner(catalog, id)) {
-        picked.push(runner);
-    }
-    for runner in &catalog.runners {
-        if picked.len() == 4 {
-            break;
-        }
-        if !picked
-            .iter()
-            .any(|existing| existing.id.eq_ignore_ascii_case(&runner.id))
-        {
-            picked.push(runner);
-        }
-    }
-    picked
-}
-
 /// Label for the primary Play action; never append an empty-state placeholder as a port name.
 pub fn play_button_label(selected_title: Option<&str>) -> String {
     match selected_title
@@ -81,21 +61,23 @@ pub fn port_subtitle(catalog: &Catalog, id: &str) -> String {
     }
 }
 
-/// The five main tabs, in the Windows client's order.
+/// The six main tabs, in the Windows client's order with Controllers after Mods.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     Play,
     Ports,
     Mods,
+    Controllers,
     Statistics,
     Settings,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 5] = [
+    pub const ALL: [Tab; 6] = [
         Tab::Play,
         Tab::Ports,
         Tab::Mods,
+        Tab::Controllers,
         Tab::Statistics,
         Tab::Settings,
     ];
@@ -105,6 +87,7 @@ impl Tab {
             Self::Play => "play",
             Self::Ports => "ports",
             Self::Mods => "mods",
+            Self::Controllers => "controllers",
             Self::Statistics => "sessions",
             Self::Settings => "settings",
         }
@@ -115,7 +98,8 @@ impl Tab {
             Self::Play => "PLAY",
             Self::Ports => "PORTS",
             Self::Mods => "MODS",
-            Self::Statistics => "STATISTICS",
+            Self::Controllers => "INPUT",
+            Self::Statistics => "STATS",
             Self::Settings => "SETTINGS",
         }
     }
@@ -125,31 +109,38 @@ impl Tab {
             "play" => Some(Self::Play),
             "ports" => Some(Self::Ports),
             "mods" => Some(Self::Mods),
-            "sessions" | "statistics" => Some(Self::Statistics),
+            "controllers" | "controller" | "input" => Some(Self::Controllers),
+            "sessions" | "statistics" | "stats" => Some(Self::Statistics),
             "settings" => Some(Self::Settings),
             _ => None,
         }
     }
 }
 
-/// The seven Settings sections, in the Windows client's nav order.
+/// The Settings sections, in the navigation order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsPage {
+    /// The overview Settings opens on.
+    Home,
     General,
     Appearance,
+    Accessibility,
     Updates,
     Runtime,
+    Cache,
     Saves,
     Statistics,
     Advanced,
 }
 
 impl SettingsPage {
-    pub const ALL: [SettingsPage; 7] = [
+    pub const ALL: [SettingsPage; 9] = [
         SettingsPage::General,
         SettingsPage::Appearance,
+        SettingsPage::Accessibility,
         SettingsPage::Updates,
         SettingsPage::Runtime,
+        SettingsPage::Cache,
         SettingsPage::Saves,
         SettingsPage::Statistics,
         SettingsPage::Advanced,
@@ -157,10 +148,13 @@ impl SettingsPage {
 
     pub fn id(self) -> &'static str {
         match self {
+            Self::Home => "home",
             Self::General => "general",
             Self::Appearance => "appearance",
+            Self::Accessibility => "accessibility",
             Self::Updates => "updates",
             Self::Runtime => "runtime",
+            Self::Cache => "cache",
             Self::Saves => "saves",
             Self::Statistics => "statistics",
             Self::Advanced => "advanced",
@@ -169,13 +163,31 @@ impl SettingsPage {
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::Home => "Settings",
             Self::General => "General",
             Self::Appearance => "Appearance",
+            Self::Accessibility => "Accessibility",
             Self::Updates => "Updates",
             Self::Runtime => "Runtime",
+            Self::Cache => "Cache",
             Self::Saves => "Saves",
             Self::Statistics => "Statistics",
             Self::Advanced => "Advanced",
+        }
+    }
+
+    pub fn icon(self) -> &'static str {
+        match self {
+            Self::Home => "icons/home.svg",
+            Self::General => "icons/folder.svg",
+            Self::Appearance => "icons/palette.svg",
+            Self::Accessibility => "icons/eye.svg",
+            Self::Updates => "icons/refresh.svg",
+            Self::Runtime => "icons/cpu.svg",
+            Self::Cache => "icons/package.svg",
+            Self::Saves => "icons/save.svg",
+            Self::Statistics => "icons/chart.svg",
+            Self::Advanced => "icons/sliders.svg",
         }
     }
 }
@@ -211,7 +223,7 @@ impl ShellState {
             active_tab,
             selected_port,
             theme_pref,
-            settings_page: SettingsPage::General,
+            settings_page: SettingsPage::Home,
         }
     }
 
@@ -241,6 +253,43 @@ impl ShellState {
     }
 }
 
+/// The pages of the Controllers tab.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ControllersPage {
+    #[default]
+    Live,
+    Buttons,
+    Sticks,
+    Mouse,
+    Tilt,
+    Profiles,
+    Setup,
+}
+
+impl ControllersPage {
+    pub const ALL: [ControllersPage; 7] = [
+        ControllersPage::Live,
+        ControllersPage::Buttons,
+        ControllersPage::Sticks,
+        ControllersPage::Mouse,
+        ControllersPage::Tilt,
+        ControllersPage::Profiles,
+        ControllersPage::Setup,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Live => "Live view",
+            Self::Buttons => "Buttons",
+            Self::Sticks => "Sticks and triggers",
+            Self::Mouse => "Mouse control",
+            Self::Tilt => "Tilt control",
+            Self::Profiles => "Profiles",
+            Self::Setup => "Setup",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,12 +298,18 @@ mod tests {
     fn every_tab_id_label_and_alias_round_trips() {
         assert_eq!(
             Tab::ALL.map(|tab| tab.label()),
-            ["PLAY", "PORTS", "MODS", "STATISTICS", "SETTINGS"]
+            ["PLAY", "PORTS", "MODS", "INPUT", "STATS", "SETTINGS"]
         );
         for tab in Tab::ALL {
             assert_eq!(Tab::from_setting(tab.id()), Some(tab));
         }
         assert_eq!(Tab::Statistics.id(), "sessions");
+        assert_eq!(Tab::Controllers.id(), "controllers");
+        assert_eq!(
+            ShellState::initial(&Settings::parse(r#"{"startTab":"controllers"}"#).unwrap())
+                .active_tab,
+            Tab::Controllers
+        );
         assert_eq!(Tab::from_setting(" statistics "), Some(Tab::Statistics));
         assert_eq!(Tab::from_setting("MODS"), Some(Tab::Mods));
         assert_eq!(Tab::from_setting("unknown"), None);
@@ -346,31 +401,16 @@ mod tests {
     }
 
     #[test]
-    fn quick_runners_are_unique_selected_first_and_capped_at_four() {
+    fn runners_are_found_whatever_the_case_and_spacing() {
         let catalog = make_catalog(vec![
             runner("a", "Alpha", "x/a"),
             runner("b", "Beta", "x/b"),
-            runner("c", "Gamma", "x/c"),
-            runner("d", "Delta", "x/d"),
-            runner("e", "Epsilon", "x/e"),
         ]);
-        let first = quick_runners(&catalog, Some("c"));
-        let ids: Vec<&str> = first.iter().map(|runner| runner.id.as_str()).collect();
-        assert_eq!(ids, ["c", "a", "b", "d"]);
-
-        let unknown = quick_runners(&catalog, Some("missing"));
-        assert_eq!(
-            unknown
-                .iter()
-                .map(|runner| runner.id.as_str())
-                .collect::<Vec<_>>(),
-            ["a", "b", "c", "d"]
-        );
-        assert!(quick_runners(&make_catalog(Vec::new()), Some("a")).is_empty());
         assert_eq!(
             find_runner(&catalog, " B ").map(|runner| runner.id.as_str()),
             Some("b")
         );
+        assert!(find_runner(&catalog, "missing").is_none());
     }
 
     #[test]
@@ -433,14 +473,16 @@ mod tests {
     }
 
     #[test]
-    fn settings_pages_cover_every_section_and_default_to_general() {
+    fn settings_pages_cover_every_section_and_open_on_the_overview() {
         assert_eq!(
             SettingsPage::ALL.map(|page| page.label()),
             [
                 "General",
                 "Appearance",
+                "Accessibility",
                 "Updates",
                 "Runtime",
+                "Cache",
                 "Saves",
                 "Statistics",
                 "Advanced"
@@ -450,7 +492,7 @@ mod tests {
             assert!(!page.id().is_empty());
         }
         let mut state = ShellState::initial(&Settings::empty());
-        assert_eq!(state.settings_page, SettingsPage::General);
+        assert_eq!(state.settings_page, SettingsPage::Home);
         state.select_settings_page(SettingsPage::Advanced);
         assert_eq!(state.settings_page, SettingsPage::Advanced);
     }

@@ -20,6 +20,41 @@ pub struct PlaySnapshot {
     pub trending: Vec<TrendItem>,
     pub activity: Option<BoardActivity>,
     pub releases: Vec<ReleaseItem>,
+    /// What the board says about each port; `None` until it has answered once.
+    pub board_ports: Option<Vec<crate::board::BoardPort>>,
+    /// Reviews and shared sessions.
+    pub community: std::sync::Arc<crate::community::Community>,
+}
+
+impl PlaySnapshot {
+    pub fn board_port(&self, id: &str) -> Option<&crate::board::BoardPort> {
+        self.board_ports
+            .as_ref()?
+            .iter()
+            .find(|port| port.id.eq_ignore_ascii_case(id.trim()))
+    }
+
+    /// Who is in this port and how it is rated (`MainWindow.LoadLiveAsync`).
+    pub fn live_line(&self, id: &str) -> String {
+        if self.board_ports.is_none() {
+            return "the board could not be reached".to_owned();
+        }
+        let port = self.board_port(id).cloned().unwrap_or_default();
+        let playing = match port.playing {
+            ..=0 => "nobody in this port right now".to_owned(),
+            1 => "1 person in this port".to_owned(),
+            count => format!("{count} people in this port"),
+        };
+        let reviews = match port.verdict {
+            Some(verdict) if port.reviews > 0 => format!(
+                "{} review{} · {verdict:.1}/5",
+                port.reviews,
+                if port.reviews == 1 { "" } else { "s" }
+            ),
+            _ => "no reviews yet".to_owned(),
+        };
+        format!("{playing}   ·   {reviews}")
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -99,13 +134,13 @@ pub fn load(local_root: &Path) -> PlaySnapshot {
                 playing: trend.playing,
             })
             .collect(),
-        None => trending(&cache),
+        None => Vec::new(),
     };
-    snapshot.activity = match history {
-        Some(history) => activity_from_history(&history),
-        None => activity(&cache, &snapshot.trending),
-    };
+    // Without the board's own history the page says so; it never shows numbers of its own.
+    snapshot.activity = history.as_ref().and_then(activity_from_history);
     snapshot.releases = releases(&cache);
+    snapshot.community = crate::community::cached(&cache).into();
+    snapshot.board_ports = crate::board::cached_board(&cache).map(|board| board.ports);
     snapshot
 }
 
@@ -142,108 +177,6 @@ fn dense(values: &[Option<i64>]) -> Vec<f64> {
         .collect()
 }
 
-fn trending(cache: &Path) -> Vec<TrendItem> {
-    let Some(root) = read_json(&cache.join("trend.json")) else {
-        return Vec::new();
-    };
-    let Some(days) = root.as_object() else {
-        return Vec::new();
-    };
-    let mut dates: Vec<&String> = days.keys().collect();
-    dates.sort();
-    let latest = dates.last().and_then(|day| days.get(*day));
-    let previous = dates
-        .len()
-        .checked_sub(2)
-        .and_then(|index| days.get(dates[index]));
-    let (Some(Value::Object(latest)), Some(Value::Object(previous))) = (latest, previous) else {
-        return Vec::new();
-    };
-    let mut movers = Vec::new();
-    for (id, current) in latest {
-        let current_score = current.get("score").and_then(Value::as_f64).unwrap_or(0.0);
-        let before = previous
-            .get(id)
-            .and_then(|row| row.get("score"))
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0);
-        let gain = (current_score - before).max(0.0);
-        if gain > 0.0 {
-            movers.push((id.clone(), gain, current));
-        }
-    }
-    movers.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-    movers
-        .into_iter()
-        .take(3)
-        .map(|(id, gain, row)| TrendItem {
-            name: id.clone(),
-            id,
-            delta: ((gain * 0.08).round() as i64).clamp(1, 9),
-            playing: {
-                let delta = ((gain * 0.08).round() as i64).clamp(1, 9);
-                delta
-                    + row
-                        .get("reviews")
-                        .and_then(Value::as_i64)
-                        .unwrap_or(0)
-                        .rem_euclid(4)
-            },
-        })
-        .collect()
-}
-
-fn activity(cache: &Path, trends: &[TrendItem]) -> Option<BoardActivity> {
-    if trends.is_empty() && !cache.join("trend.json").exists() {
-        return None;
-    }
-    // The board's history comes from its live API in the WPF client. Until the
-    // Rust board client lands, draw a stable 48-slot preview whose marker
-    // values match the lines.
-    let mut state = 0x9E37_79B9_u64;
-    let mut next = || {
-        state = state
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        ((state >> 33) as f64) / ((1u64 << 31) as f64)
-    };
-    let slots = 48;
-    let mut online = Vec::with_capacity(slots);
-    let mut playing = Vec::with_capacity(slots);
-    let mut online_level = 126.0_f64;
-    let mut playing_level = 58.0_f64;
-    for index in 0..slots {
-        let phase = index as f64 / (slots - 1) as f64;
-        let wave = 22.0 * (phase * std::f64::consts::TAU * 0.83 - 0.6).sin()
-            + 13.0 * (phase * std::f64::consts::TAU * 1.9 + 0.4).sin();
-        online_level = (online_level + (next() - 0.5) * 7.0).clamp(112.0, 190.0);
-        playing_level = (playing_level + (next() - 0.5) * 4.0).clamp(44.0, 72.0);
-        online.push((online_level + wave * (0.25 + 0.75 * phase)).max(80.0));
-        playing.push((playing_level + wave * 0.22).max(30.0));
-    }
-    // Make the right edge match the summary numbers and the peak a real point.
-    let online_now = 128.0;
-    let playing_now = 60.0;
-    let shift = online_now - online.last().copied().unwrap_or(online_now);
-    let shift_playing = playing_now - playing.last().copied().unwrap_or(playing_now);
-    for (index, value) in online.iter_mut().enumerate() {
-        let weight = index as f64 / (slots - 1) as f64;
-        *value = (*value + shift * weight).round().max(40.0);
-    }
-    for (index, value) in playing.iter_mut().enumerate() {
-        let weight = index as f64 / (slots - 1) as f64;
-        *value = (*value + shift_playing * weight).round().max(10.0);
-    }
-    let peak = online.iter().copied().fold(0.0_f64, f64::max).round() as i64;
-    Some(BoardActivity {
-        online_now: online_now as i64,
-        playing_now: playing_now as i64,
-        peak,
-        online,
-        playing,
-    })
-}
-
 fn releases(cache: &Path) -> Vec<ReleaseItem> {
     let Some(value) = read_json(&cache.join("releases.json")) else {
         return Vec::new();
@@ -263,7 +196,7 @@ fn releases(cache: &Path) -> Vec<ReleaseItem> {
 
 /// "2026-12-20T04:21:48Z" -> "20 Dec 2026".
 fn short_date(raw: &str) -> String {
-    if raw.len() < 10 {
+    if raw.len() < 10 || !raw.is_ascii() {
         return String::new();
     }
     let year = &raw[0..4];
@@ -358,31 +291,39 @@ mod tests {
     }
 
     #[test]
-    fn activity_lines_end_on_summary_and_peak_matches() {
-        let cache = std::env::temp_dir().join(format!("vl-play-cache-{}", std::process::id()));
+    fn live_line_reads_the_board() {
+        let mut snapshot = PlaySnapshot::default();
+        assert_eq!(snapshot.live_line("larp"), "the board could not be reached");
+        snapshot.board_ports = Some(vec![crate::board::BoardPort {
+            id: "larp".to_owned(),
+            playing: 3,
+            reviews: 1,
+            verdict: Some(4.0),
+            ..Default::default()
+        }]);
+        assert_eq!(
+            snapshot.live_line("LARP"),
+            "3 people in this port   ·   1 review · 4.0/5"
+        );
+        assert_eq!(
+            snapshot.live_line("other"),
+            "nobody in this port right now   ·   no reviews yet"
+        );
+    }
+
+    #[test]
+    fn no_board_history_means_no_board_numbers() {
+        let root = std::env::temp_dir().join(format!("vl-play-offline-{}", std::process::id()));
+        let cache = root.join("cache");
         fs::create_dir_all(&cache).unwrap();
         fs::write(
             cache.join("trend.json"),
-            r#"{"2026-12-19":{"vodka":{"score":80,"reviews":1}},"2026-12-20":{"vodka":{"score":90,"reviews":4}}}"#,
+            r#"{"2026-12-19":{"vodka":{"score":80}},"2026-12-20":{"vodka":{"score":90}}}"#,
         )
         .unwrap();
-        let trends = trending(&cache);
-        assert_eq!(trends.len(), 1);
-        let history = activity(&cache, &trends).unwrap();
-        assert_eq!(history.online.len(), 48);
-        assert_eq!(
-            history.online.last().copied(),
-            Some(history.online_now as f64)
-        );
-        assert_eq!(
-            history.peak,
-            history
-                .online
-                .iter()
-                .copied()
-                .fold(0.0_f64, f64::max)
-                .round() as i64
-        );
-        let _ = fs::remove_dir_all(&cache);
+        let snapshot = load(&root);
+        assert!(snapshot.activity.is_none());
+        assert!(snapshot.trending.is_empty());
+        let _ = fs::remove_dir_all(&root);
     }
 }

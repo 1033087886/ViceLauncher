@@ -22,25 +22,9 @@ const CLAIMS_URL: &str = "https://portwatch-vi.xyz/assets/js/lab-engine.js";
 /// WPF PortWatchClient.Fresh: cached tracker/community stay fresh for three hours.
 const FRESH_SECONDS: u64 = 3 * 3600;
 
-/// Fetches one PortWatch file. WPF retries with TLS 1.2 when the handshake breaks; ureq's
-/// rustls client cannot pin a version, so a TLS-looking failure falls back to plain HTTP.
+/// Fetches one PortWatch file. Never downgrades HTTPS to plain HTTP.
 fn fetch_text(url: &str, settings: &Settings) -> Result<String, String> {
-    match net::get_text(url, Some(settings)) {
-        Ok(text) => Ok(text),
-        Err(first) => {
-            let lower = first.to_lowercase();
-            let tls = ["tls", "ssl", "handshake", "certificate", "protocol"]
-                .iter()
-                .any(|needle| lower.contains(needle));
-            if tls && let Some(rest) = url.strip_prefix("https://") {
-                let http_url = format!("http://{rest}");
-                if let Ok(text) = net::get_text(&http_url, Some(settings)) {
-                    return Ok(text);
-                }
-            }
-            Err(first)
-        }
-    }
+    net::get_text(url, Some(settings))
 }
 
 fn parse_json(label: &str, text: &str) -> Result<Value, String> {
@@ -71,18 +55,86 @@ fn load_catalog(assets: Option<&AssetLayout>) -> Catalog {
         .unwrap_or_default()
 }
 
+/// The tray message for ports that were not in the list before: only good fits, best three.
+fn new_ports_notice(fresh: &[&crate::ports::PortRow]) -> Option<(String, String)> {
+    let mut fits: Vec<_> = fresh
+        .iter()
+        .filter(|row| row.score.is_some_and(|fit| fit >= 70))
+        .collect();
+    fits.sort_by_key(|row| std::cmp::Reverse(row.score));
+    fits.truncate(3);
+    let title = match fits.len() {
+        0 => return None,
+        1 => "New GTA VI port".to_owned(),
+        count => format!("{count} new GTA VI ports"),
+    };
+    let body = fits
+        .iter()
+        .map(|row| {
+            let gpu = if row.gpu_labels.is_empty() {
+                "any GPU".to_owned()
+            } else {
+                row.gpu_labels.join("/")
+            };
+            let support = if row.recipe.is_none() {
+                ", not fully supported yet"
+            } else {
+                ""
+            };
+            format!(
+                "{}: fit {}/100, {:.0} fps ({gpu}){support}",
+                row.name,
+                row.score.unwrap_or(0),
+                row.fps
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    Some((title, body))
+}
+
+/// The card in the corner: every new port, whatever its score.
+fn new_ports_card(fresh: &[&crate::ports::PortRow]) -> Option<(String, String)> {
+    match fresh {
+        [] => None,
+        [row] => {
+            let mut facts = Vec::new();
+            if row.fps > 0.0 {
+                facts.push(format!("About {:.0} fps", row.fps));
+            }
+            if !row.gpu_labels.is_empty() {
+                facts.push(row.gpu_labels.join(", "));
+            }
+            if row.recipe.is_none() {
+                facts.push("Not fully supported yet".to_owned());
+            }
+            if facts.is_empty() {
+                facts.push("Just added to the ports list".to_owned());
+            }
+            Some((format!("New port: {}", row.name), facts.join(" \u{b7} ")))
+        }
+        many => {
+            let mut names: Vec<_> = many.iter().take(4).map(|row| row.name.clone()).collect();
+            if many.len() > names.len() {
+                names.push(format!("{} more", many.len() - names.len()));
+            }
+            Some((format!("{} new ports", many.len()), names.join(", ")))
+        }
+    }
+}
+
 fn finish_refresh(
     local_root: &Path,
     settings: &Settings,
     assets: Option<&AssetLayout>,
     catalog: &Catalog,
     progress: &Reporter,
-    detail: &str,
-    verb: &str,
+    cached: bool,
 ) -> Result<String, String> {
+    progress.progress(Some(85.0), "Sorting the ports\u{2026}");
     let snapshot = PortsSnapshot::load(local_root, settings, catalog, assets);
     crate::repo_info::refresh_missing(local_root, settings, &snapshot.rows);
-    let mut updated = store::load_settings(local_root);
+    let updated = store::load_settings(local_root);
     let mut known: Vec<String> = updated
         .raw("knownPorts")
         .and_then(Value::as_array)
@@ -96,20 +148,45 @@ fn finish_refresh(
                 .collect()
         })
         .unwrap_or_default();
-    if known.is_empty() {
+    let first_list = known.is_empty();
+    let mut fresh: Vec<String> = Vec::new();
+    if first_list {
         known = snapshot.rows.iter().map(|row| row.id.clone()).collect();
     } else {
         for row in &snapshot.rows {
             if !known.iter().any(|id| id.eq_ignore_ascii_case(&row.id)) {
                 known.push(row.id.clone());
+                fresh.push(row.id.clone());
             }
         }
     }
-    updated.set("knownPorts", serde_json::json!(known));
-    updated.set("lastCheckUtc", Value::String(store::now_iso()));
-    store::save_settings(local_root, &updated).map_err(|error| error.to_string())?;
-    progress.progress(Some(100.0), detail);
-    Ok(format!("{} ports {}", snapshot.rows.len(), verb))
+    // The first list is not news; after that every id seen for the first time is.
+    if !first_list {
+        let fresh: Vec<_> = snapshot
+            .rows
+            .iter()
+            .filter(|row| fresh.contains(&row.id))
+            .collect();
+        if let Some((title, text)) = new_ports_card(&fresh) {
+            let port = (fresh.len() == 1).then(|| fresh[0].id.clone());
+            progress.new_ports(title, text, port, new_ports_notice(&fresh));
+        }
+    }
+    store::update_settings(local_root, |settings| {
+        settings.set("knownPorts", serde_json::json!(known));
+        // Reading the saved list again is not a check.
+        if !cached {
+            settings.set("lastCheckUtc", Value::String(store::now_iso()));
+        }
+    })
+    .map_err(|error| error.to_string())?;
+    let verb = if cached {
+        "loaded from cache"
+    } else {
+        "refreshed"
+    };
+    progress.progress(Some(100.0), format!("Ports {verb}"));
+    Ok(format!("{} ports {verb}", snapshot.rows.len()))
 }
 
 /// Always fetches PortWatch and rewrites the cache files.
@@ -136,27 +213,18 @@ pub fn refresh_ports_cached(
         if let (Some(tracker), Some(community)) = (cache.tracker, cache.community) {
             let claims = crate::ports::read_claims(local_root);
             if !parse_portwatch(&tracker, &community, &claims, &catalog).is_empty() {
-                return finish_refresh(
-                    local_root,
-                    settings,
-                    assets,
-                    &catalog,
-                    progress,
-                    "Ports loaded from cache",
-                    "loaded from cache",
-                );
+                return finish_refresh(local_root, settings, assets, &catalog, progress, true);
             }
         }
     }
 
-    progress.progress(None, "Checking PortWatch\u{2026}");
-    progress.progress(None, "Reading the tracker\u{2026}");
+    progress.progress(Some(5.0), "Reading the tracker\u{2026}");
     let tracker_text = fetch_text(TRACKER_URL, settings)
         .map_err(|error| format!("Could not reach PortWatch: {error}"))?;
-    progress.progress(None, "Reading the community list\u{2026}");
+    progress.progress(Some(35.0), "Reading the community list\u{2026}");
     let community_text = fetch_text(COMMUNITY_URL, settings)
         .map_err(|error| format!("Could not reach PortWatch: {error}"))?;
-    progress.progress(None, "Reading Intel claims\u{2026}");
+    progress.progress(Some(65.0), "Reading Intel claims\u{2026}");
     let claims: IntelClaims = match fetch_text(CLAIMS_URL, settings) {
         Ok(text) => parse_intel_claims(&text),
         // Claims are an enhancement; the fallback table still labels Intel builds.
@@ -181,15 +249,7 @@ pub fn refresh_ports_cached(
             .map_err(|error| format!("{}: {error}", path.display()))?;
     }
 
-    finish_refresh(
-        local_root,
-        settings,
-        assets,
-        &catalog,
-        progress,
-        "Ports refreshed",
-        "refreshed",
-    )
+    finish_refresh(local_root, settings, assets, &catalog, progress, false)
 }
 
 pub fn dismiss_notice(
@@ -207,7 +267,7 @@ pub fn dismiss_notice(
         notice.kind.trim()
     };
     let key = notice_key(kind, &notice.title, &notice.text);
-    let mut settings = store::load_settings(local_root);
+    let settings = store::load_settings(local_root);
     let mut dismissed = settings
         .raw("dismissedNotices")
         .and_then(Value::as_object)
@@ -231,9 +291,8 @@ pub fn dismiss_notice(
     {
         keys.push(Value::String(key));
     }
-    settings.set("dismissedNotices", Value::Object(dismissed));
-    store::save_settings(local_root, &settings).map_err(|error| error.to_string())?;
-    Ok(settings)
+    store::set_setting(local_root, "dismissedNotices", Value::Object(dismissed))
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -263,6 +322,26 @@ mod tests {
             url: String::new(),
             link: String::new(),
         }
+    }
+
+    #[test]
+    fn every_new_port_gets_a_card_even_a_weak_one() {
+        let row = |name: &str, fps: f64| crate::ports::PortRow {
+            id: name.to_lowercase(),
+            name: name.to_owned(),
+            fps,
+            ..Default::default()
+        };
+        assert!(new_ports_card(&[]).is_none());
+        let weak = row("Weak", 0.0);
+        assert!(new_ports_notice(&[&weak]).is_none());
+        let (title, text) = new_ports_card(&[&weak]).unwrap();
+        assert_eq!(title, "New port: Weak");
+        assert_eq!(text, "Not fully supported yet");
+        let rows: Vec<_> = (0..6).map(|n| row(&format!("P{n}"), 30.0)).collect();
+        let (title, text) = new_ports_card(&rows.iter().collect::<Vec<_>>()).unwrap();
+        assert_eq!(title, "6 new ports");
+        assert_eq!(text, "P0, P1, P2, P3, 2 more");
     }
 
     #[test]
@@ -341,9 +420,8 @@ mod tests {
         let known = saved.raw("knownPorts").unwrap().as_array().unwrap();
         assert!(known.iter().any(|id| id == "larp-more-better"));
         assert!(
-            saved
-                .string("lastCheckUtc")
-                .is_some_and(|text| !text.trim().is_empty())
+            saved.string("lastCheckUtc").is_none(),
+            "reading the saved list again is not a check"
         );
         let _ = fs::remove_dir_all(temp);
     }

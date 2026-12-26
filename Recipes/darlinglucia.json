@@ -5,15 +5,16 @@
   "branch": "main",
   "homepage": "https://github.com/Praisser/DarlingLucia/releases",
   "source": {
-    "type": "git",
+    "type": "release",
+    "asset": "DarlingLucia-v*-Portable.zip",
     "dest": "app"
   },
   "prep": {
     "type": "none"
   },
   "run": {
-    "exe": "app\\darlinglucia.exe",
-    "args": "",
+    "exe": "app\\bin\\DarlingLucia.exe",
+    "args": "play \"{gameExe}\"",
     "workingDir": "app"
   },
   "flags": [

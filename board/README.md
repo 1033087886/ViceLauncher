@@ -35,7 +35,7 @@ python3 board/selftest.py
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| POST | `/api/heartbeat` | `{install, version, os, port?, name?, gpu?, playtime?, cpu?, ram_gb?, pc_gpu?, distro?}` | `204` |
+| POST | `/api/heartbeat` | `{install, version, os, port?, name?, gpu?, playtime?, cpu?, ram_gb?, pc_gpu?, distro?, mods?}` | `204` |
 | GET | `/api/board` | — | counts, per-port rows, review summary, recent reviews |
 | POST | `/api/review` | verdict, reached, fps?, resolution?, issues, cpu, ram_gb, gpu, os, version, build? | `201`, `409` with `next_allowed` if already today |
 | GET | `/api/reviews?port=<id>` | — | the last 50 reviews of one port |
@@ -43,6 +43,7 @@ python3 board/selftest.py
 | GET | `/api/sessions?port=<id>&limit=60` | — | recent shared sessions and per-port totals |
 | GET | `/api/session/<sid>` | — | one session with bands, samples, notes and `shots` |
 | GET | `/api/session/<sid>/shot/<n>` | — | one stored screenshot |
+| GET | `/api/mods` | — | the mods on PortWatch's list, with players and testers' reports per port |
 | GET | `/api/hardware` | — | cards, processors, memory and distributions, aggregated |
 | GET | `/api/history?hours=24` | — | the last N hours as a dense grid of counts |
 | GET | `/api/health` | — | `{ok: true}` |

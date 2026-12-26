@@ -1,28 +1,45 @@
+use super::super::pad::PadFocusExt;
 use gpui::prelude::*;
 use gpui::{
-    AnimationExt as _, AnyElement, Context, Div, FontWeight, IntoElement, ObjectFit, Role,
-    SharedString, div, img, px, relative, rgb, svg,
+    AnimationExt as _, AnyElement, Context, Div, FontWeight, Img, IntoElement, ObjectFit, Role,
+    SharedString, Stateful, div, img, px, rgb, svg,
 };
+use std::collections::BTreeMap;
+use std::time::Duration;
 
 use super::super::actions::{DialogAction, DialogState, REPO_URL, SearchTarget};
 use super::super::app::LauncherApp;
+use super::super::art;
+use super::super::dropdown;
 use super::super::palette::Palette;
-use super::super::palette_extra::extra;
 use super::super::widgets;
 
-use vl_services::mods::{ModAnswer, ModEntry, ModSort};
+use vl_services::mods::{InstalledMod, ModAnswer, ModEntry, ModSort};
 
 fn sort_label(sort: ModSort) -> &'static str {
     match sort {
         ModSort::MostUsed => "Most used",
         ModSort::MostStars => "Most stars",
         ModSort::Newest => "Newest",
-        ModSort::Name => "Name",
+        ModSort::Name => "A to Z",
     }
 }
 
-/// WPF's BannerGradient: violet -> pink at 60% -> amber, top-left to bottom-right.
-const BANNER_GRADIENT: [(u32, f32); 3] = [(0x5B3FE0, 0.0), (0xC93F8C, 0.6), (0xF29A6B, 1.0)];
+const MENU_WIDTH: f32 = 236.0;
+const CARD_HEIGHT: f32 = 320.0;
+const CARD_GAP: f32 = 12.0;
+/// Rows kept ready above and below the window, also for the controller to move to.
+const SPARE_ROWS: usize = 2;
+
+/// The rows of cards to draw when `above` pixels of the grid are scrolled away. Drawing all of
+/// them made the page stutter.
+fn rows_to_draw(rows: usize, above: f32, window: f32) -> std::ops::Range<usize> {
+    let row = CARD_HEIGHT + CARD_GAP;
+    let first = (above.max(0.0) / row) as usize;
+    let last = ((above + window).max(0.0) / row).ceil() as usize;
+    let end = (last + SPARE_ROWS).min(rows);
+    first.saturating_sub(SPARE_ROWS).min(end)..end
+}
 
 fn nice(text: &str) -> String {
     let mut chars = text.chars();
@@ -33,7 +50,8 @@ fn nice(text: &str) -> String {
 }
 
 /// Installed-manifest port ids plus the runner catalogue's ids, with catalogue display names.
-fn installed_ports(app: &LauncherApp) -> Vec<(String, String)> {
+/// Installed ports as (id, name).
+pub fn installed_ports(app: &LauncherApp) -> Vec<(String, String)> {
     fn push(ports: &mut Vec<(String, String)>, app: &LauncherApp, raw_id: &str) {
         let id = raw_id.trim();
         if id.is_empty()
@@ -142,239 +160,45 @@ fn page_root(body: impl IntoElement, p: &Palette) -> AnyElement {
         .into_any_element()
 }
 
-fn summary_cell(value: String, label: &'static str, color: u32, muted: u32) -> Div {
-    div()
-        .flex_1()
-        .min_w(px(0.0))
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .font_family(super::super::fonts::mono())
-                .text_size(px(23.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(color))
-                .child(value),
-        )
-        .child(
-            div()
-                .mt(px(2.0))
-                .text_size(px(11.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(muted))
-                .child(label),
-        )
+fn add_file_button(p: &Palette, cx: &mut Context<LauncherApp>) -> Stateful<Div> {
+    widgets::secondary_icon_button_sized(
+        "mods-add-file",
+        "icons/plus.svg",
+        "Add a mod file\u{2026}",
+        p,
+        13.0,
+        12.0,
+        8.0,
+    )
+    .w_full()
+    .on_click(cx.listener(move |this, _, _, cx| {
+        let ports = installed_ports(this);
+        if ports.is_empty() {
+            this.show_info(
+                "No installed port",
+                "Install a port first, then add a mod to it.",
+            );
+            cx.notify();
+            return;
+        }
+        this.pick_file_then(
+            "Choose a mod file or zip",
+            &[
+                ("Mods", &["zip", "dll", "asi", "luau"]),
+                ("All files", &["*"]),
+            ],
+            cx,
+            |this, source, cx| {
+                let dialog = this.custom_mod_dialog(source);
+                this.open_dialog_later(dialog, cx);
+            },
+        );
+    }))
+    .pad_focus()
 }
 
-fn summary_strip(app: &LauncherApp, ports: &[(String, String)], p: &Palette) -> Div {
-    let extra_tokens = extra(p.id);
-    let installable = app.mods.installable_count();
-    let works = app
-        .mods
-        .mods
-        .iter()
-        .filter(|entry| entry.installable)
-        .filter(|entry| ports.iter().any(|(id, name)| entry.works_on(id, name)))
-        .count();
-    let installed = app.mods.installed.len();
-    let with_mods = app.mods.installed_ports.len();
-    let mods_label = if with_mods == 1 {
-        "PORT WITH MODS"
-    } else {
-        "PORTS WITH MODS"
-    };
-
-    widgets::gradient_frame(extra_tokens.session_accent, 14.0, 1.0, p)
-        .w_full()
-        .child(
-            div()
-                .w_full()
-                .rounded(px(13.0))
-                .bg(rgb(p.panel))
-                .px(px(18.0))
-                .py(px(14.0))
-                .flex()
-                .items_center()
-                .gap(px(10.0))
-                .child(summary_cell(
-                    installable.to_string(),
-                    "INSTALLABLE MODS",
-                    p.accent,
-                    p.muted,
-                ))
-                .child(summary_cell(
-                    works.to_string(),
-                    "WORK ON YOUR PC",
-                    p.success,
-                    p.muted,
-                ))
-                .child(summary_cell(
-                    installed.to_string(),
-                    "INSTALLED",
-                    extra_tokens.chart2,
-                    p.muted,
-                ))
-                .child(summary_cell(
-                    with_mods.to_string(),
-                    mods_label,
-                    p.muted,
-                    p.muted,
-                )),
-        )
-}
-
-fn labelled_col(caption: &'static str, child: impl IntoElement, p: &Palette) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .child(widgets::eyebrow(caption, p))
-        .child(div().mt(px(5.0)).child(child))
-}
-
-fn toolbar(
-    app: &LauncherApp,
-    ports: &[(String, String)],
-    p: &Palette,
-    cx: &mut Context<LauncherApp>,
-) -> Div {
-    let search_active = app.search_target == Some(SearchTarget::Mods);
-    let search_text = if app.mods_search.is_empty() && !search_active {
-        "Search mods".to_owned()
-    } else {
-        app.mods_search.clone()
-    };
-    let show_label = if app.mods_show_installed {
-        "Installed"
-    } else if app.mods_show_works {
-        "Works on my ports"
-    } else {
-        "All mods"
-    };
-    let chosen_port = app
-        .mods_chosen_port
-        .clone()
-        .or_else(|| ports.first().map(|(id, _)| id.clone()));
-
-    div()
-        .flex()
-        .flex_wrap()
-        .items_start()
-        .gap(px(10.0))
-        .child(labelled_col(
-            "SEARCH",
-            div()
-                .id("mods-search")
-                .role(Role::Button)
-                .aria_label("Search mods")
-                .cursor_pointer()
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.search_target = Some(SearchTarget::Mods);
-                    window.focus(&this.input_focus, cx);
-                    cx.notify();
-                }))
-                .child(
-                    widgets::field_box(search_text, 250.0, false, p)
-                        .border_color(if search_active { rgb(p.accent) } else { rgb(p.line) }),
-                ),
-            p,
-        ))
-        .child(labelled_col(
-            "SORT",
-            div()
-                .id("mods-sort")
-                .role(Role::Button)
-                .aria_label("Sort mods")
-                .cursor_pointer()
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.mods_sort = match this.mods_sort {
-                        ModSort::MostUsed => ModSort::MostStars,
-                        ModSort::MostStars => ModSort::Newest,
-                        ModSort::Newest => ModSort::Name,
-                        ModSort::Name => ModSort::MostUsed,
-                    };
-                    cx.notify();
-                }))
-                .child(widgets::field_box(sort_label(app.mods_sort), 150.0, true, p)),
-            p,
-        ))
-        .child(labelled_col(
-            "SHOW",
-            div()
-                .id("mods-show")
-                .role(Role::Button)
-                .aria_label("Filter mods")
-                .cursor_pointer()
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if this.mods_show_installed {
-                        this.mods_show_installed = false;
-                        this.mods_show_works = false;
-                    } else if this.mods_show_works {
-                        this.mods_show_installed = true;
-                        this.mods_show_works = false;
-                    } else {
-                        this.mods_show_installed = false;
-                        this.mods_show_works = true;
-                    }
-                    cx.notify();
-                }))
-                .child(widgets::field_box(show_label, 190.0, true, p)),
-            p,
-        ))
-        .child(labelled_col(
-            " ",
-            widgets::secondary_icon_button_sized(
-                "mods-add-file",
-                "icons/plus.svg",
-                "Add a mod file\u{2026}",
-                p,
-                13.0,
-                12.0,
-                8.0,
-            )
-            .h(px(30.0))
-            .min_h(px(30.0))
-            .py(px(0.0))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                let ports = installed_ports(this);
-                if ports.is_empty() {
-                    this.show_info("No installed port", "Install a port first, then add a mod to it.");
-                    cx.notify();
-                    return;
-                }
-                let Some(source) = this.pick_file(
-                    "Choose a mod file or zip",
-                    &[("Mods", &["zip", "dll", "asi", "luau"]), ("All files", &["*"])],
-                ) else {
-                    return;
-                };
-                let preferred = this
-                    .mods_chosen_port
-                    .clone()
-                    .filter(|id| ports.iter().any(|(port, _)| port.eq_ignore_ascii_case(id)))
-                    .unwrap_or_else(|| ports.first().map(|(id, _)| id.clone()).unwrap_or_default());
-                let list = ports
-                    .iter()
-                    .map(|(id, name)| format!("{id} ({name})"))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                this.open_dialog(
-                    DialogState::prompt(
-                        "Add a mod file",
-                        format!("Enter the port id to add this file to. Installed ports: {list}"),
-                        &["Port id", "Mod name"],
-                        &[&preferred, ""],
-                        "Add mod",
-                        DialogAction::CustomModPick { source },
-                    ),
-                    window,
-                    cx,
-                );
-            })),
-            p,
-        ))
-        .child(labelled_col(
-            " ",
-            widgets::secondary_icon_button_sized(
+fn suggest_button(p: &Palette, cx: &mut Context<LauncherApp>) -> Stateful<Div> {
+    widgets::secondary_icon_button_sized(
                 "mods-suggest",
                 "icons/lightbulb.svg",
                 "Suggest a mod",
@@ -383,213 +207,511 @@ fn toolbar(
                 12.0,
                 8.0,
             )
-            .h(px(30.0))
-            .min_h(px(30.0))
-            .py(px(0.0))
+            .w_full()
             .on_click(cx.listener(|this, _, _, cx| {
                 let url = format!(
                     "{REPO_URL}/issues/new?title={}&body={}",
-                    "[Mod Suggestion] ",
-                    "**Mod name:**%0A%0A**Port and build it is for:**%0A%0A**Link:**%0A%0A**What it does:**%0A"
+                    "%5BMod%20Suggestion%5D%20",
+                    "**Mod%20name:**%0A%0A**Port%20and%20build%20it%20is%20for:**%0A%0A**Link:**%0A%0A**What%20it%20does:**%0A"
                 );
                 if let Err(error) = vl_platform::open_url(&url) {
                     this.show_info("Could not open GitHub", error);
                     cx.notify();
                 }
-            })),
-            p,
-        ))
-        .child(labelled_col(
-            " ",
-            widgets::ghost_icon_button("mods-refresh", "icons/refresh.svg", "Refresh", p)
-                .h(px(30.0))
-                .min_h(px(30.0))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.refresh_mods_live(cx);
-                })),
-            p,
-        ))
-        .child(div().size(px(0.0)).child(chosen_port.unwrap_or_default()))
+            })).pad_focus()
 }
 
-fn banner(entry: &ModEntry, height: f32, p: &Palette) -> Div {
-    let mut banner = div().relative().w_full().h(px(height)).child(
-        div()
-            .absolute()
-            .top(px(0.0))
-            .left(px(0.0))
-            .w_full()
-            .h_full()
-            .child(widgets::gradient_strip_corners(
-                &BANNER_GRADIENT,
-                135.0,
-                false,
-                (13.0, 13.0, 0.0, 0.0),
-                p,
-            )),
-    );
-    if let Some(path) = &entry.image_path {
-        banner = banner.child(
-            img(path.clone())
-                .absolute()
-                .top(px(0.0))
-                .left(px(0.0))
-                .size_full()
-                .object_fit(ObjectFit::Cover)
-                .rounded_tl(px(13.0))
-                .rounded_tr(px(13.0)),
-        );
-    }
-    banner
-}
-
-fn mod_card(
+/// The menu on the left: what to look at, which port it is for, and the kinds of mod.
+fn side_menu(
     app: &LauncherApp,
-    entry: &ModEntry,
-    index: usize,
-    page_seq: u64,
     ports: &[(String, String)],
     p: &Palette,
     cx: &mut Context<LauncherApp>,
 ) -> AnyElement {
-    let works: Vec<&str> = ports
-        .iter()
-        .filter(|(id, name)| entry.works_on(id, name))
-        .map(|(_, name)| name.as_str())
-        .collect();
-    let broken: Vec<&str> = ports
-        .iter()
-        .filter(|(id, name)| entry.answer_for(id, name).is_some_and(ModAnswer::broken))
-        .map(|(_, name)| name.as_str())
-        .collect();
-    let installed_on: Vec<&str> = ports
-        .iter()
-        .filter(|(id, _)| app.mods.is_installed(id, &entry.id))
-        .map(|(_, name)| name.as_str())
-        .collect();
-
-    let (compat_label, compat_tone, compat_detail) = if !works.is_empty() {
-        (
-            "Works",
-            widgets::Tone::Success,
-            format!(
-                "on {}",
-                works.iter().take(4).copied().collect::<Vec<_>>().join(", ")
-            ),
-        )
-    } else if !broken.is_empty() {
-        (
-            "Broken",
-            widgets::Tone::Danger,
-            format!(
-                "on {}",
-                broken
-                    .iter()
-                    .take(3)
-                    .copied()
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-        )
-    } else {
-        (
-            "Not tested",
-            widgets::Tone::Neutral,
-            "no tester answer yet".to_owned(),
-        )
-    };
-
-    let banner = banner(entry, 112.0, p).child(
+    let item =
+        |id: String, label: String, count: Option<usize>, icon: Option<&'static str>, on: bool| {
+            div()
+                .id(SharedString::from(id))
+                .role(Role::Button)
+                .aria_label(label.clone())
+                .cursor_pointer()
+                .px(px(12.0))
+                .py(px(8.0))
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .rounded(px(10.0))
+                .when(on, |this| this.bg(widgets::with_alpha(p.accent, 0x22)))
+                .when(!on, |this| this.hover(|style| style.bg(rgb(p.panel2))))
+                .text_size(px(13.0))
+                .font_weight(if on {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(rgb(if on { p.text } else { p.tab }))
+                .when_some(icon, |this, icon| {
+                    this.child(
+                        svg()
+                            .flex_none()
+                            .path(icon)
+                            .size(px(16.0))
+                            .text_color(rgb(if on { p.accent } else { p.muted })),
+                    )
+                })
+                .child(div().flex_1().min_w(px(0.0)).truncate().child(label))
+                .children(count.map(|count| widgets::meta_text(count.to_string(), p)))
+        };
+    let heading = |text: &'static str| {
         div()
-            .absolute()
-            .top(px(9.0))
-            .left(px(10.0))
-            .right(px(10.0))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(8.0))
-            .child(widgets::pill(nice(&entry.category)))
-            .child(widgets::pill(format!("\u{2605} {}", entry.stars))),
-    );
-
-    let mut body = div()
-        .flex_1()
-        .pt(px(11.0))
-        .pb(px(14.0))
-        .px(px(15.0))
+            .mt(px(16.0))
+            .mb(px(4.0))
+            .px(px(12.0))
+            .child(widgets::eyebrow(text, p))
+    };
+    let mine = app.mods_show_installed;
+    let mut menu = div()
+        .id("mods-menu")
+        .flex_none()
+        .w(px(MENU_WIDTH))
+        .h_full()
+        .overflow_y_scroll()
         .flex()
         .flex_col()
+        .gap(px(2.0))
+        .p(px(16.0))
+        .border_r_1()
+        .border_color(rgb(p.line))
         .child(
-            div()
-                .text_size(px(15.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(p.text))
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .child(entry.name.clone()),
+            item(
+                "mods-view-discover".to_owned(),
+                "Discover".to_owned(),
+                Some(app.mods.mods.len()),
+                Some("icons/search.svg"),
+                !mine,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.mods_show_installed = false;
+                cx.notify();
+            }))
+            .pad_focus_ring(10.0),
         )
         .child(
-            div()
-                .mt(px(2.0))
-                .text_size(px(11.0))
-                .text_color(rgb(p.muted))
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .child(format!("by {}", entry.owner())),
-        )
-        .child(
-            div()
-                .mt(px(7.0))
-                .text_size(px(11.5))
-                .text_color(rgb(p.muted))
-                .child(entry.blurb().to_owned()),
-        )
-        .child(
-            div()
-                .mt(px(8.0))
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .child(widgets::status_chip(compat_label, compat_tone, p))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .text_size(px(11.0))
-                        .text_color(rgb(p.muted))
-                        .child(compat_detail),
-                ),
+            item(
+                "mods-view-mine".to_owned(),
+                "Installed".to_owned(),
+                Some(app.mods.installed.len()),
+                Some("icons/mods.svg"),
+                mine,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.mods_show_installed = true;
+                cx.notify();
+            }))
+            .pad_focus_ring(10.0),
         );
-    if !installed_on.is_empty() {
-        body = body.child(
-            div()
-                .mt(px(6.0))
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .child(widgets::status_chip("Installed", widgets::Tone::Info, p))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .text_size(px(11.0))
-                        .text_color(rgb(extra(p.id).chart2))
-                        .child(format!("on {}", installed_on.join(", "))),
-                ),
+
+    if !ports.is_empty() {
+        menu = menu.child(heading("FOR PORT")).child(
+            item(
+                "mods-port-any".to_owned(),
+                "Any port".to_owned(),
+                // These count the mods you have, which says nothing while discovering.
+                mine.then_some(app.mods.installed.len()),
+                None,
+                app.mods_chosen_port.is_none(),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.mods_chosen_port = None;
+                this.mods_show_works = false;
+                cx.notify();
+            }))
+            .pad_focus_ring(10.0),
         );
+        for (id, name) in ports {
+            let on = app
+                .mods_chosen_port
+                .as_deref()
+                .is_some_and(|chosen| chosen.eq_ignore_ascii_case(id));
+            let count = mine.then(|| app.mods.on_port(id).count());
+            let port = id.clone();
+            menu = menu.child(
+                item(format!("mods-port-{id}"), name.clone(), count, None, on)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.mods_chosen_port = Some(port.clone());
+                        cx.notify();
+                    }))
+                    .pad_focus_ring(10.0),
+            );
+        }
     }
 
-    let installed = !installed_on.is_empty();
-    let mut card = div()
+    if !mine {
+        let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+        for entry in &app.mods.mods {
+            *kinds.entry(nice(&entry.category)).or_default() += 1;
+        }
+        menu = menu.child(heading("KIND")).child(
+            item(
+                "mods-kind-all".to_owned(),
+                "Everything".to_owned(),
+                Some(app.mods.mods.len()),
+                None,
+                app.mods_kind.is_none(),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.mods_kind = None;
+                cx.notify();
+            }))
+            .pad_focus_ring(10.0),
+        );
+        for (kind, count) in kinds.into_iter().filter(|(kind, _)| !kind.is_empty()) {
+            let on = app.mods_kind.as_deref() == Some(kind.as_str());
+            let pick = kind.clone();
+            menu = menu.child(
+                item(format!("mods-kind-{kind}"), kind, Some(count), None, on)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.mods_kind = Some(pick.clone());
+                        cx.notify();
+                    }))
+                    .pad_focus_ring(10.0),
+            );
+        }
+    }
+    menu.child(div().flex_1().min_h(px(16.0)))
+        .child(add_file_button(p, cx))
+        .child(suggest_button(p, cx).mt(px(8.0)))
+        .child(
+            widgets::ghost_icon_button("mods-refresh", "icons/refresh.svg", "Refresh list", p)
+                .w_full()
+                .on_click(cx.listener(|this, _, _, cx| this.refresh_mods_live(true, cx)))
+                .pad_focus(),
+        )
+        .into_any_element()
+}
+
+fn search_and_sort(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
+    let active = app.search_target == Some(SearchTarget::Mods);
+    let text = if active {
+        widgets::single_line_with_caret(
+            "mods-search-text",
+            &app.mods_search,
+            app.mods_search.chars().count(),
+            true,
+            13.0,
+            40,
+            p,
+            cx.reduce_motion(),
+        )
+    } else if app.mods_search.is_empty() {
+        div().text_color(rgb(p.muted)).child("Search mods")
+    } else {
+        div().child(app.mods_search.clone())
+    };
+    let works = app.mods_show_works;
+    let search = div()
+        .id("mods-search")
+        .role(Role::Button)
+        .aria_label("Search mods")
+        .cursor_text()
+        .flex_1()
+        .min_w(px(160.0))
+        .h(px(36.0))
+        .px(px(12.0))
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .overflow_hidden()
+        .rounded(px(10.0))
+        .bg(rgb(p.panel2))
+        .border_1()
+        .border_color(rgb(if active { p.accent } else { p.line }))
+        .text_size(px(13.0))
+        .text_color(rgb(p.text))
+        .child(
+            svg()
+                .flex_none()
+                .path("icons/search.svg")
+                .size(px(16.0))
+                .text_color(rgb(p.muted)),
+        )
+        .child(text)
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.search_target = Some(SearchTarget::Mods);
+            window.focus(&this.input_focus, cx);
+            cx.notify();
+        }))
+        .pad_focus_ring(10.0);
+    let only_working = div()
+        .id("mods-only-working")
+        .role(Role::Button)
+        .aria_label("Only mods that work")
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .text_size(px(13.0))
+        .text_color(rgb(p.text))
+        .child(widgets::switch("mods-only-working-switch", works, p))
+        .child("Only ones that work")
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.mods_show_works = !this.mods_show_works;
+            cx.notify();
+        }))
+        .pad_focus_ring(10.0);
+    let sorts = [
+        ModSort::MostUsed,
+        ModSort::MostStars,
+        ModSort::Newest,
+        ModSort::Name,
+    ];
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(16.0))
+        .child(search)
+        .child(only_working)
+        .child(dropdown::choice(
+            app,
+            "mods-sort",
+            150.0,
+            sort_label(app.mods_sort),
+            "Sort mods",
+            sorts
+                .iter()
+                .map(|sort| (sort_label(*sort).to_owned(), *sort == app.mods_sort))
+                .collect(),
+            p,
+            cx,
+            move |this, index, cx| {
+                if let Some(sort) = sorts.get(index) {
+                    this.mods_sort = *sort;
+                }
+                cx.notify();
+            },
+        ))
+}
+
+/// A mod's own picture, or a drawn one when it has none, filling its parent.
+fn picture(entry: &ModEntry, corners: (f32, f32)) -> Img {
+    let (top, bottom) = corners;
+    match &entry.image_path {
+        Some(path) => img(path.clone()),
+        None => art::strip(&entry.id, 0.0),
+    }
+    .absolute()
+    .top(px(0.0))
+    .left(px(0.0))
+    .size_full()
+    .object_fit(ObjectFit::Cover)
+    .rounded_t(px(top))
+    .rounded_b(px(bottom))
+}
+
+/// The port a mod goes to when it is added straight from the list.
+fn target_port<'a>(
+    app: &LauncherApp,
+    entry: &ModEntry,
+    ports: &'a [(String, String)],
+) -> Option<&'a (String, String)> {
+    app.mods_chosen_port
+        .as_deref()
+        .and_then(|id| ports.iter().find(|(port, _)| port.eq_ignore_ascii_case(id)))
+        .or_else(|| rank_ports(entry, ports).into_iter().next())
+}
+
+/// Adds the mod to its target port, or says why there is nothing to press.
+fn add_button(
+    app: &LauncherApp,
+    place: &'static str,
+    entry: &ModEntry,
+    ports: &[(String, String)],
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> AnyElement {
+    if let Some(why) = app.mods.by_hand(entry) {
+        return widgets::status_chip(why, widgets::Tone::Neutral, p).into_any_element();
+    }
+    let Some((port_id, port_name)) = target_port(app, entry, ports) else {
+        return div().into_any_element();
+    };
+    let task = format!("mod-install:{}:{port_id}", entry.id);
+    let id = SharedString::from(format!("mod-add-{place}-{}", entry.id));
+    if app.tasks.contains_key(&task) {
+        return widgets::disabled(widgets::secondary_icon_button_sized(
+            id,
+            "icons/download.svg",
+            "Adding\u{2026}",
+            p,
+            13.0,
+            12.0,
+            4.0,
+        ))
+        .into_any_element();
+    }
+    if app.mods.is_installed(port_id, &entry.id) {
+        return widgets::status_chip("Added", widgets::Tone::Success, p).into_any_element();
+    }
+    let (port, module) = (port_id.clone(), entry.id.clone());
+    widgets::secondary_icon_button_sized(id, "icons/plus.svg", "Add", p, 13.0, 12.0, 4.0)
+        .tooltip(super::ports::tip(&format!("Add to {port_name}"), p))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            // The card under the button would open the mod's page.
+            cx.stop_propagation();
+            this.install_mod_action(&module, &port, cx);
+        }))
+        .pad_focus()
+        .into_any_element()
+}
+
+/// How a mod does on this PC's ports, in a few words.
+fn verdict(entry: &ModEntry, ports: &[(String, String)]) -> (String, widgets::Tone) {
+    let names = |wanted: fn(&ModAnswer) -> bool| {
+        ports
+            .iter()
+            .filter(|(id, name)| entry.answer_for(id, name).is_some_and(wanted))
+            .map(|(_, name)| name.as_str())
+            .collect::<Vec<_>>()
+    };
+    let works = names(ModAnswer::works);
+    if !works.is_empty() {
+        return (
+            format!("Works on {}", works.join(", ")),
+            widgets::Tone::Success,
+        );
+    }
+    let broken = names(ModAnswer::broken);
+    if !broken.is_empty() {
+        return (
+            format!("Broken on {}", broken.join(", ")),
+            widgets::Tone::Danger,
+        );
+    }
+    ("Not tested yet".to_owned(), widgets::Tone::Neutral)
+}
+
+fn verdict_line(entry: &ModEntry, ports: &[(String, String)], p: &Palette) -> Div {
+    let (text, tone) = verdict(entry, ports);
+    div()
+        .min_w(px(0.0))
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .text_size(px(11.0))
+        .text_color(rgb(p.muted))
+        .child(
+            div()
+                .flex_none()
+                .size(px(8.0))
+                .rounded_full()
+                .bg(rgb(widgets::tone_color(tone, p))),
+        )
+        .child(div().min_w(px(0.0)).truncate().child(text))
+}
+
+/// The big picture at the top of Discover: the first mod of the list.
+fn spotlight(
+    app: &LauncherApp,
+    entry: &ModEntry,
+    ports: &[(String, String)],
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> AnyElement {
+    let id = entry.id.clone();
+    div()
+        .relative()
+        .w_full()
+        .h(px(260.0))
+        .rounded(px(16.0))
+        .bg(rgb(p.panel))
+        .map(|card| widgets::raised(card, p))
+        .child(picture(entry, (15.0, 15.0)))
+        .child(art::shade(15.0, p))
+        .child(
+            div()
+                .relative()
+                .size_full()
+                .p(px(24.0))
+                .flex()
+                .flex_col()
+                .justify_end()
+                .child(widgets::eyebrow(
+                    match app.mods_sort {
+                        ModSort::MostUsed => "MOST USED RIGHT NOW",
+                        ModSort::MostStars => "MOST STARRED",
+                        ModSort::Newest => "JUST LISTED",
+                        ModSort::Name => "FIRST IN THE LIST",
+                    },
+                    p,
+                ))
+                .child(
+                    div()
+                        .mt(px(4.0))
+                        .text_size(px(32.0))
+                        .line_height(px(40.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(p.text))
+                        .truncate()
+                        .child(entry.name.clone()),
+                )
+                .child(
+                    div()
+                        .mt(px(4.0))
+                        .max_w(px(560.0))
+                        .max_h(px(36.0))
+                        .overflow_hidden()
+                        .text_size(px(13.0))
+                        .text_color(rgb(p.tab))
+                        .child(entry.blurb().to_owned()),
+                )
+                .child(
+                    div()
+                        .mt(px(12.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(12.0))
+                        .child(add_button(app, "top", entry, ports, p, cx))
+                        .child(
+                            widgets::secondary_button_sized(
+                                "mod-spotlight-open",
+                                "Details",
+                                p,
+                                13.0,
+                                12.0,
+                                4.0,
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.mods_detail = Some(id.clone());
+                                super::super::pad::reset_focus();
+                                cx.notify();
+                            }))
+                            .pad_focus(),
+                        )
+                        .child(verdict_line(entry, ports, p)),
+                ),
+        )
+        .into_any_element()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn mod_card(
+    app: &LauncherApp,
+    entry: &ModEntry,
+    index: usize,
+    entrance: Option<u64>,
+    card_width: f32,
+    ports: &[(String, String)],
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> AnyElement {
+    let id = entry.id.clone();
+    let line = if entry.stars > 0 {
+        format!("{}  \u{00b7}  \u{2605} {}", entry.owner(), entry.stars)
+    } else {
+        entry.owner().to_owned()
+    };
+    div()
         .id(SharedString::from(format!("mod-card-{}", entry.id)))
         .role(Role::Button)
         .aria_label(SharedString::from(format!("Open {}", entry.name)))
@@ -597,35 +719,569 @@ fn mod_card(
         .relative()
         .flex()
         .flex_col()
-        .flex_basis(relative(0.32))
-        .flex_grow(1.0)
-        .min_w(px(0.0))
-        .rounded(px(14.0))
-        .overflow_hidden()
+        .flex_none()
+        .w(px(card_width))
+        .h(px(CARD_HEIGHT))
+        .rounded(px(16.0))
         .bg(rgb(p.panel))
-        .border_1()
-        .border_color(rgb(p.line))
-        .child(banner)
-        .child(body);
-    if installed {
-        card = card.border_2().border_color(rgb(p.success));
+        .map(|card| widgets::raised(card, p))
+        .hover(|style| style.border_color(rgb(p.muted)).bg(rgb(p.panel2)))
+        .active(|style| style.opacity(0.9))
+        .child(
+            div()
+                .relative()
+                .w_full()
+                .h(px(150.0))
+                .child(picture(entry, (15.0, 0.0)))
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(12.0))
+                        .left(px(12.0))
+                        .child(widgets::pill(nice(&entry.category))),
+                ),
+        )
+        .child(
+            div()
+                .flex_1()
+                .p(px(16.0))
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(16.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(p.text))
+                        .child(entry.name.clone()),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(11.0))
+                        .text_color(rgb(p.muted))
+                        .child(line),
+                )
+                .child(
+                    div()
+                        .mt(px(8.0))
+                        .h(px(36.0))
+                        .overflow_hidden()
+                        .text_size(px(13.0))
+                        .text_color(rgb(p.tab))
+                        .child(entry.blurb().to_owned()),
+                )
+                .child(
+                    div()
+                        .mt(px(12.0))
+                        .min_h(px(32.0))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.0))
+                        .child(verdict_line(entry, ports, p).flex_1())
+                        .child(
+                            div()
+                                .flex_none()
+                                .child(add_button(app, "card", entry, ports, p, cx)),
+                        ),
+                ),
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.mods_detail = Some(id.clone());
+            super::super::pad::reset_focus();
+            cx.notify();
+        }))
+        .pad_focus_ring(16.0)
+        .map(|card| match entrance {
+            Some(seq) => card
+                .with_animation(
+                    SharedString::from(format!("mod-card-in-{}-{seq}", entry.id)),
+                    widgets::stagger_animation(index),
+                    |el, v| el.opacity(v).top(px(12.0 * (1.0 - v))),
+                )
+                .into_any_element(),
+            None => card.into_any_element(),
+        })
+}
+
+/// Everything added to this PC's ports, each with a switch.
+fn my_mods(
+    app: &LauncherApp,
+    ports: &[(String, String)],
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> Div {
+    let query = app.mods_search.trim().to_lowercase();
+    let mut page = div().w_full().flex().flex_col().gap(px(16.0));
+    let mut any = false;
+    for (port_id, port_name) in ports {
+        if app
+            .mods_chosen_port
+            .as_deref()
+            .is_some_and(|chosen| !chosen.eq_ignore_ascii_case(port_id))
+        {
+            continue;
+        }
+        let mut mods: Vec<&InstalledMod> = app
+            .mods
+            .on_port(port_id)
+            .filter(|item| query.is_empty() || item.name.to_lowercase().contains(&query))
+            .collect();
+        if mods.is_empty() {
+            continue;
+        }
+        any = true;
+        mods.sort_by_key(|item| item.name.to_lowercase());
+        let on = mods.iter().filter(|item| !item.off).count();
+        let running = vl_services::install::is_running(port_id);
+        let mut card = widgets::panel_card(p, 16.0)
+            .w_full()
+            .p(px(16.0))
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .mb(px(8.0))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(16.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(p.text))
+                            .child(port_name.clone()),
+                    )
+                    .child(widgets::meta_text(
+                        if running {
+                            "Close the port to change its mods".to_owned()
+                        } else {
+                            format!("{on} of {} on", mods.len())
+                        },
+                        p,
+                    )),
+            );
+        card = card.child(set_row(app, port_id, port_name, running, p, cx));
+        for item in mods {
+            card = card.child(my_mod_row(app, item, running, p, cx));
+        }
+        page = page.child(card);
     }
-    card = card.hover(move |style| {
-        style
-            .border_color(rgb(if installed { p.success } else { p.accent }))
+    if let Some((port_id, port_name)) = ports.iter().find(|(id, _)| {
+        app.mods_chosen_port
+            .as_deref()
+            .is_some_and(|chosen| chosen.eq_ignore_ascii_case(id))
+    }) {
+        let mut others = app.mods.elsewhere(port_id);
+        others.retain(|(entry, _)| query.is_empty() || entry.name.to_lowercase().contains(&query));
+        if !others.is_empty() {
+            any = true;
+            page = page.child(from_other_ports(
+                app, port_id, port_name, &others, ports, p, cx,
+            ));
+        }
+    }
+    if !any {
+        let (line, button) = if query.is_empty() {
+            (
+                "Mods you add show up here, each with its own switch.",
+                "Find a mod",
+            )
+        } else {
+            ("None of your mods matches this search.", "Clear search")
+        };
+        let searching = !query.is_empty();
+        page = page.child(
+            widgets::empty_state("icons/mods.svg", line, "", p).child(
+                div().mt(px(16.0)).child(
+                    widgets::secondary_button("mods-mine-empty", button, p)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.mods_search.clear();
+                            this.mods_show_installed = searching;
+                            cx.notify();
+                        }))
+                        .pad_focus(),
+                ),
+            ),
+        );
+    }
+    page
+}
+
+/// Mods you use on other ports, one press away from this one.
+fn from_other_ports(
+    app: &LauncherApp,
+    port_id: &str,
+    port_name: &str,
+    others: &[(&ModEntry, Vec<&str>)],
+    ports: &[(String, String)],
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> Div {
+    let running = vl_services::install::is_running(port_id);
+    let mut card = widgets::panel_card(p, 16.0)
+        .w_full()
+        .p(px(16.0))
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .mb(px(8.0))
+                .text_size(px(16.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(p.text))
+                .child("On your other ports"),
+        );
+    for (entry, on) in others {
+        let names = on
+            .iter()
+            .map(|id| {
+                ports
+                    .iter()
+                    .find(|(port, _)| port.eq_ignore_ascii_case(id))
+                    .map_or(*id, |(_, name)| name.as_str())
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let busy = app
+            .tasks
+            .contains_key(&format!("mod-install:{}:{port_id}", entry.id));
+        let add = widgets::secondary_icon_button_sized(
+            SharedString::from(format!("mod-also-{port_id}-{}", entry.id)),
+            "icons/plus.svg",
+            format!("Add to {port_name}"),
+            p,
+            13.0,
+            12.0,
+            4.0,
+        );
+        card = card.child(
+            div()
+                .py(px(12.0))
+                .border_t_1()
+                .border_color(rgb(p.line))
+                .flex()
+                .items_center()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(13.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(p.text))
+                                .child(entry.name.clone()),
+                        )
+                        .child(widgets::meta_text(format!("On {names}"), p).truncate()),
+                )
+                .child(if running || busy {
+                    widgets::disabled(add)
+                } else {
+                    let (module, port) = (entry.id.clone(), port_id.to_owned());
+                    add.on_click(cx.listener(move |this, _, _, cx| {
+                        this.install_mod_action(&module, &port, cx);
+                    }))
+                    .pad_focus()
+                }),
+        );
+    }
+    card
+}
+
+/// The saved sets of one port: press one to switch to it.
+fn set_row(
+    app: &LauncherApp,
+    port_id: &str,
+    port_name: &str,
+    running: bool,
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> Div {
+    let now = || {
+        app.mods
+            .on_port(port_id)
+            .map(|item| (item.mod_id.as_str(), !item.off))
+    };
+    let locked = running
+        || app.tasks.keys().any(|task| {
+            task == &format!("mod-set:{port_id}")
+                || (task.starts_with("mod-") && task.ends_with(&format!(":{port_id}")))
+        });
+    let chip = |id: String, label: String, on: bool| {
+        div()
+            .id(SharedString::from(id))
+            .role(Role::Button)
+            .aria_label(SharedString::from(format!("Mod set {label}")))
+            .flex_none()
+            .px(px(12.0))
+            .py(px(4.0))
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .rounded(px(10.0))
+            .border_1()
+            .border_color(rgb(if on { p.accent } else { p.line }))
             .bg(rgb(p.panel2))
-    });
-    let id = entry.id.clone();
-    card.on_click(cx.listener(move |this, _, _, cx| {
-        this.mods_detail = Some(id.clone());
-        cx.notify();
-    }))
-    .with_animation(
-        SharedString::from(format!("mod-card-in-{}-{}", entry.id, page_seq)),
-        widgets::stagger_animation(index),
-        |el, v| el.opacity(v).top(px(6.0 * (1.0 - v))),
-    )
-    .into_any_element()
+            .text_size(px(13.0))
+            .text_color(rgb(if on { p.text } else { p.tab }))
+            .when(on, |this| {
+                this.child(
+                    svg()
+                        .flex_none()
+                        .path("icons/check.svg")
+                        .size(px(12.0))
+                        .text_color(rgb(p.accent)),
+                )
+            })
+            .child(label)
+    };
+    let none_on = !now().any(|(_, on)| on);
+    let mut row = div()
+        .mb(px(12.0))
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(8.0))
+        .child(widgets::meta_text("Sets".to_owned(), p));
+    let mut current = none_on.then_some(None);
+    let sets = app
+        .mod_sets
+        .iter()
+        .filter(|set| set.port.eq_ignore_ascii_case(port_id));
+    let choices = sets
+        .map(|set| {
+            let on = vl_services::mod_sets::is_current(set, now());
+            (Some(set.name.clone()), on)
+        })
+        .chain([(None, none_on)]);
+    for (index, (name, on)) in choices.enumerate() {
+        let label = name.clone().unwrap_or_else(|| "No mods".to_owned());
+        let on = on && (name.is_none() || !none_on);
+        if on {
+            current = Some(name.clone());
+        }
+        let item = chip(format!("mod-set-{port_id}-{index}"), label, on);
+        row = row.child(if locked {
+            item.opacity(0.5)
+        } else {
+            let port = port_id.to_owned();
+            item.cursor_pointer()
+                .hover(|style| style.text_color(rgb(p.text)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.use_mod_set(&port, name.as_deref(), cx);
+                }))
+                .pad_focus_ring(10.0)
+        });
+    }
+    match current {
+        // What is on now has no name yet.
+        None => {
+            let (port, shown) = (port_id.to_owned(), port_name.to_owned());
+            row.child(
+                widgets::ghost_button_sized(
+                    SharedString::from(format!("mod-set-save-{port_id}")),
+                    "Save as a set",
+                    p,
+                    13.0,
+                    12.0,
+                    4.0,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_dialog(
+                        DialogState::prompt(
+                            "Save a mod set",
+                            format!("Remembers which mods are on for {shown}, so one press brings them back."),
+                            &["Name"],
+                            &[""],
+                            "Save",
+                            DialogAction::SaveModSet {
+                                port_id: port.clone(),
+                            },
+                        ),
+                        window,
+                        cx,
+                    );
+                }))
+                .pad_focus(),
+            )
+        }
+        Some(Some(name)) => {
+            let port = port_id.to_owned();
+            row.child(
+                widgets::ghost_button_sized(
+                    SharedString::from(format!("mod-set-delete-{port_id}")),
+                    "Delete this set",
+                    p,
+                    13.0,
+                    12.0,
+                    4.0,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.delete_mod_set(&port, &name, cx);
+                }))
+                .pad_focus(),
+            )
+        }
+        Some(None) => row,
+    }
+}
+
+fn my_mod_row(
+    app: &LauncherApp,
+    item: &InstalledMod,
+    running: bool,
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> Div {
+    let entry = app
+        .mods
+        .mods
+        .iter()
+        .find(|entry| entry.id.eq_ignore_ascii_case(&item.mod_id));
+    let key = format!("{}-{}", item.port_id, item.mod_id);
+    let name = if item.name.trim().is_empty() {
+        item.mod_id.clone()
+    } else {
+        item.name.clone()
+    };
+    let update = entry.filter(|entry| is_newer(&entry.release_tag, &item.version));
+    let busy = ["mod-install", "mod-remove", "mod-switch"]
+        .iter()
+        .any(|task| {
+            app.tasks
+                .contains_key(&format!("{task}:{}:{}", item.mod_id, item.port_id))
+        });
+    let locked = running || busy || app.tasks.contains_key(&format!("mod-set:{}", item.port_id));
+    let ids = || (item.mod_id.clone(), item.port_id.clone());
+    let detail = match update {
+        Some(entry) => format!("{}  \u{00b7}  {} is out", item.version, entry.release_tag),
+        None => item.version.clone(),
+    };
+
+    let mut toggle = div()
+        .id(SharedString::from(format!("mod-switch-{key}")))
+        .role(Role::Button)
+        .aria_label(SharedString::from(format!("Turn {name} on or off")))
+        .flex_none()
+        .child(widgets::switch(
+            SharedString::from(format!("mod-switch-knob-{key}")),
+            !item.off,
+            p,
+        ));
+    if locked {
+        toggle = toggle.opacity(0.5);
+    } else {
+        let (module, port) = ids();
+        let turn_on = item.off;
+        toggle = toggle
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.switch_mod_action(&module, &port, turn_on, cx);
+            }))
+            .pad_focus_ring(10.0);
+    }
+    let mut row = div()
+        .py(px(12.0))
+        .border_t_1()
+        .border_color(rgb(p.line))
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+        .child(toggle)
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(if item.off { p.muted } else { p.text }))
+                        .child(name),
+                )
+                .child(
+                    widgets::meta_text(
+                        if item.off {
+                            format!("Off  \u{00b7}  {detail}")
+                        } else {
+                            detail
+                        },
+                        p,
+                    )
+                    .truncate(),
+                ),
+        );
+    if update.is_some() && !locked {
+        let (module, port) = ids();
+        row = row.child(
+            widgets::secondary_icon_button_sized(
+                SharedString::from(format!("mod-update-{key}")),
+                "icons/download.svg",
+                "Update",
+                p,
+                13.0,
+                12.0,
+                4.0,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.install_mod_action(&module, &port, cx);
+            }))
+            .pad_focus(),
+        );
+    }
+    if !item.off {
+        let (module, port) = ids();
+        row = row.child(
+            widgets::ghost_button_sized(
+                SharedString::from(format!("mod-check-{key}")),
+                "Check files",
+                p,
+                13.0,
+                12.0,
+                4.0,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.verify_mod_action(&module, &port, cx);
+            }))
+            .pad_focus(),
+        );
+    }
+    let remove = widgets::ghost_icon_button_sized(
+        SharedString::from(format!("mod-drop-{key}")),
+        "icons/trash.svg",
+        "Remove",
+        p,
+        13.0,
+        12.0,
+        4.0,
+    );
+    row.child(if locked {
+        widgets::disabled(remove)
+    } else {
+        let (module, port) = ids();
+        remove
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.remove_mod_action(&module, &port, cx);
+            }))
+            .pad_focus()
+    })
+}
+
+/// Whether the listed version has higher numbers than the one here. Names without numbers, such
+/// as "nightly", never count as newer.
+fn is_newer(listed: &str, here: &str) -> bool {
+    let numbers = |text: &str| -> Vec<u64> {
+        text.split(|c: char| !c.is_ascii_digit())
+            .filter_map(|part| part.parse().ok())
+            .collect()
+    };
+    let (listed, here) = (numbers(listed), numbers(here));
+    !here.is_empty() && listed > here
 }
 
 fn render_catalogue(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> AnyElement {
@@ -633,19 +1289,20 @@ fn render_catalogue(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp
     let chosen_port = app
         .mods_chosen_port
         .clone()
-        .filter(|id| ports.iter().any(|(port, _)| port.eq_ignore_ascii_case(id)))
-        .or_else(|| ports.first().map(|(id, _)| id.clone()));
+        .filter(|id| ports.iter().any(|(port, _)| port.eq_ignore_ascii_case(id)));
+    let works_port = chosen_port.clone();
     let shown: Vec<&ModEntry> = app
         .mods
         .catalogue(&app.mods_search, None, app.mods_sort)
         .into_iter()
         .filter(|entry| {
-            if app.mods_show_installed {
-                ports
-                    .iter()
-                    .any(|(id, _)| app.mods.is_installed(id, &entry.id))
-            } else if app.mods_show_works {
-                match chosen_port.as_deref() {
+            app.mods_kind
+                .as_deref()
+                .is_none_or(|kind| nice(&entry.category) == kind)
+        })
+        .filter(|entry| {
+            if app.mods_show_works {
+                match works_port.as_deref() {
                     Some(id) => {
                         let name = ports
                             .iter()
@@ -662,88 +1319,186 @@ fn render_catalogue(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp
         })
         .collect();
     let count = app.mods.mods.len();
-    let hint = if count == 0 {
-        "The mod catalogue could not be read. Check the connection and press Refresh.".to_owned()
-    } else if app.mods.offline {
-        format!(
-            "{count} mods, from the copy saved with the launcher (the live one could not be read)."
-        )
-    } else {
-        format!(
-            "{count} mods from PortWatch \u{2014} add one to an installed port and it lands in that port's mods folder."
-        )
-    };
-
-    let mut cards = div().flex().flex_wrap().items_stretch().gap(px(12.0));
     let page_seq = app.page_anim_seq.get();
-    for (index, entry) in shown.iter().enumerate() {
-        cards = cards.child(mod_card(app, entry, index, page_seq, &ports, p, cx));
+    let catalogue_key = format!(
+        "{page_seq}|{}|{:?}|{:?}|{}|{}",
+        app.mods_search,
+        app.mods_sort,
+        app.mods_kind,
+        app.mods_show_works,
+        chosen_port.as_deref().unwrap_or("")
+    );
+    {
+        let mut key = app.mods_page_key.borrow_mut();
+        if *key != catalogue_key {
+            // The part after the page's number: coming back from a mod keeps the place.
+            if key.split_once('|').map(|(_, list)| list)
+                != catalogue_key.split_once('|').map(|(_, list)| list)
+            {
+                app.mods_scroll.set_offset(gpui::point(px(0.0), px(0.0)));
+            }
+            *key = catalogue_key;
+            app.mods_opened.set(std::time::Instant::now());
+        }
     }
-    if shown.is_empty() {
-        cards = cards.child(widgets::empty_state(
-            "icons/mods.svg",
-            "No mods in this catalogue",
-            "The shipped fallback copy could not be read either. Check the connection and press Refresh.",
-            p,
-        ));
-    }
+    // Cards that scroll into view later are simply there.
+    let entrance =
+        (app.mods_opened.get().elapsed() < Duration::from_millis(700)).then_some(page_seq);
+    let total = shown.len();
+    let top_pick = shown
+        .first()
+        .filter(|_| app.mods_search.trim().is_empty())
+        .map(|entry| spotlight(app, entry, &ports, p, cx));
 
-    let content = div()
-        .w_full()
-        .pt(px(18.0))
-        .pb(px(14.0))
-        .pl(px(28.0))
-        .pr(px(16.0))
+    // Window less the menu and the page padding.
+    let grid = app.window_width.get() - MENU_WIDTH - 48.0;
+    let columns = widgets::card_columns(grid);
+    // One pixel spare, so rounding never drops the last card of a row.
+    let card_width = ((grid - CARD_GAP * (columns - 1) as f32) / columns as f32 - 1.0).floor();
+    let rows = total.div_ceil(columns);
+    // What stands above the cards: the heading, the search row and the big picture.
+    // shortcut: about right, the spare rows cover the rest; measure it if that part grows.
+    let head = if top_pick.is_some() { 430.0 } else { 154.0 };
+    let scrolled = -f32::from(app.mods_scroll.offset().y);
+    // Not known before the page was drawn once; then as tall as a large screen.
+    let window = match f32::from(app.mods_scroll.bounds().size.height) {
+        height if height > 0.0 => height,
+        _ => 1400.0,
+    };
+    let drawn = rows_to_draw(rows, scrolled - head, window);
+    let row_height = CARD_HEIGHT + CARD_GAP;
+    let mut cards = div()
         .flex()
         .flex_col()
-        .child(widgets::eyebrow("PORTWATCH \u{00b7} COMMUNITY MODS", p))
-        .child(
-            div()
-                .mt(px(4.0))
-                .text_size(px(26.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(p.text))
-                .child("Mods"),
-        )
-        .child(
-            div()
-                .mt(px(5.0))
-                .text_size(px(11.5))
-                .text_color(rgb(p.muted))
-                .child(hint),
-        )
-        .child(div().mt(px(12.0)).child(summary_strip(app, &ports, p)))
-        .child(div().mt(px(12.0)).child(toolbar(app, &ports, p, cx)))
-        .child(div().mt(px(12.0)).mb(px(10.0)).child(widgets::divider(p)))
-        .child(
-            div()
-                .mb(px(6.0))
-                .text_size(px(11.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(p.muted))
-                .child(format!("ALL MODS \u{00b7} {} SHOWN", shown.len())),
-        )
-        .child(cards);
+        .gap(px(CARD_GAP))
+        .pt(px(drawn.start as f32 * row_height))
+        .pb(px((rows - drawn.end) as f32 * row_height));
+    for row in drawn {
+        let start = row * columns;
+        let mut line = div().flex().gap(px(CARD_GAP));
+        for (column, entry) in shown[start..(start + columns).min(total)]
+            .iter()
+            .enumerate()
+        {
+            line = line.child(mod_card(
+                app,
+                entry,
+                start + column,
+                entrance,
+                card_width,
+                &ports,
+                p,
+                cx,
+            ));
+        }
+        cards = cards.child(line);
+    }
+    if shown.is_empty() {
+        let (line, button) = if count == 0 {
+            (
+                "The mod list could not be read.",
+                widgets::secondary_icon_button(
+                    "mods-empty-refresh",
+                    "icons/refresh.svg",
+                    "Refresh",
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.refresh_mods_live(true, cx))),
+            )
+        } else {
+            (
+                "No mod matches this search.",
+                widgets::secondary_button("mods-empty-clear", "Show all mods", p).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.mods_search.clear();
+                        this.mods_kind = None;
+                        this.mods_show_works = false;
+                        cx.notify();
+                    }),
+                ),
+            )
+        };
+        cards = cards.child(
+            widgets::empty_state("icons/mods.svg", line, "", p)
+                .child(div().mt(px(16.0)).child(button.pad_focus())),
+        );
+    }
 
+    let mine = app.mods_show_installed;
+    let line = if mine {
+        "Switch a mod off to test without it. Its files are kept and come back when you switch it on."
+            .to_owned()
+    } else if app.mods.offline {
+        "Showing the copy saved with the launcher; the live list could not be read.".to_owned()
+    } else {
+        format!(
+            "{} from PortWatch",
+            vl_core::count_text(total, "community mod")
+        )
+    };
+    let content = div()
+        .w_full()
+        .p(px(24.0))
+        .flex()
+        .flex_col()
+        .gap(px(16.0))
+        .child(
+            div()
+                .child(
+                    div()
+                        .text_size(px(24.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(p.text))
+                        .child(if mine {
+                            "Installed mods"
+                        } else {
+                            "Discover mods"
+                        }),
+                )
+                .child(widgets::meta_text(line, p)),
+        )
+        .child(search_and_sort(app, p, cx))
+        .map(|page| {
+            if mine {
+                page.child(my_mods(app, &ports, p, cx))
+            } else {
+                page.when_some(top_pick, |page, pick| page.child(pick))
+                    .child(cards)
+            }
+        });
     let scroll = div()
-        .id("mods-scroll")
-        .relative()
-        .size_full()
+        .id(if mine {
+            "mods-mine-scroll"
+        } else {
+            "mods-scroll"
+        })
+        .flex_1()
+        .min_w(px(0.0))
+        .h_full()
         .overflow_y_scroll()
+        .when(!mine, |page| page.track_scroll(&app.mods_scroll))
         .child(content);
-    page_root(scroll, p)
+    page_root(
+        div()
+            .relative()
+            .size_full()
+            .flex()
+            .child(side_menu(app, &ports, p, cx))
+            .child(scroll),
+        p,
+    )
 }
 
 fn detail_row(label: &'static str, value: String, p: &Palette) -> Div {
     div()
-        .py(px(3.0))
+        .py(px(4.0))
         .flex()
         .items_start()
         .child(
             div()
                 .w(px(92.0))
                 .flex_shrink_0()
-                .text_size(px(11.5))
+                .text_size(px(11.0))
                 .text_color(rgb(p.muted))
                 .child(label),
         )
@@ -751,20 +1506,20 @@ fn detail_row(label: &'static str, value: String, p: &Palette) -> Div {
             div()
                 .flex_1()
                 .min_w(px(0.0))
-                .text_size(px(12.0))
+                .text_size(px(13.0))
                 .text_color(rgb(p.text))
                 .child(value),
         )
 }
 
 fn note_card(text: String, p: &Palette) -> Div {
-    widgets::panel_card(p, 14.0)
+    widgets::panel_card(p, 16.0)
         .w_full()
-        .px(px(18.0))
-        .py(px(14.0))
+        .px(px(16.0))
+        .py(px(12.0))
         .child(
             div()
-                .text_size(px(11.5))
+                .text_size(px(11.0))
                 .text_color(rgb(p.muted))
                 .child(text),
         )
@@ -783,45 +1538,47 @@ fn render_detail(
         .flex()
         .items_center()
         .justify_between()
-        .mb(px(14.0))
+        .mb(px(12.0))
         .child(
             widgets::secondary_icon_button("mods-back", "icons/arrow-left.svg", "All mods", p)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.mods_detail = None;
+                    super::super::pad::reset_focus();
                     cx.notify();
-                })),
+                }))
+                .pad_focus(),
         )
         .child(
             widgets::secondary_icon_button(
                 "mod-open-github",
                 "icons/github.svg",
-                "Open on GitHub",
+                if entry.repo_url.is_empty() {
+                    "Open on GitHub"
+                } else {
+                    "Open its page"
+                },
                 p,
             )
             .on_click(cx.listener({
-                let repo = entry.repo.clone();
+                let url = entry.web_url();
                 move |this, _, _, cx| {
-                    let url = if repo.starts_with("http://") || repo.starts_with("https://") {
-                        repo.clone()
-                    } else {
-                        format!("https://github.com/{repo}")
-                    };
-                    if repo.trim().is_empty() {
+                    if url.is_empty() {
                         this.show_info("No repository", "This mod has no repository link.");
                     } else if let Err(error) = vl_platform::open_url(&url) {
                         this.show_info("Could not open the link", error);
                     }
                     cx.notify();
                 }
-            })),
+            }))
+            .pad_focus(),
         );
 
     let mut pills = div()
-        .mt(px(10.0))
+        .mt(px(8.0))
         .flex()
         .flex_wrap()
         .items_center()
-        .gap(px(6.0))
+        .gap(px(8.0))
         .child(widgets::pill(nice(&entry.category)));
     if entry.stars > 0 {
         pills = pills.child(widgets::pill(format!("\u{2605} {}", entry.stars)));
@@ -833,50 +1590,58 @@ fn render_detail(
         pills = pills.child(widgets::pill(entry.release_tag.clone()));
     }
 
-    let mut hero_body = div()
-        .pt(px(18.0))
-        .pb(px(20.0))
-        .px(px(22.0))
-        .flex()
-        .flex_col()
+    let hero = div()
+        .relative()
+        .w_full()
+        .h(px(300.0))
+        .mb(px(16.0))
+        .rounded(px(16.0))
+        .bg(rgb(p.panel))
+        .map(|card| widgets::raised(card, p))
+        .child(picture(entry, (15.0, 15.0)))
+        .child(art::shade(15.0, p))
         .child(
             div()
-                .text_size(px(32.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(p.text))
-                .child(entry.name.clone()),
-        )
-        .child(pills);
-    let lead = entry.lead_text();
-    if !lead.trim().is_empty() {
-        hero_body = hero_body.child(
-            div()
-                .mt(px(14.0))
-                .text_size(px(14.0))
-                .line_height(px(21.0))
-                .text_color(rgb(p.muted))
-                .child(lead.to_owned()),
+                .relative()
+                .size_full()
+                .p(px(24.0))
+                .flex()
+                .flex_col()
+                .justify_end()
+                .child(
+                    div()
+                        .text_size(px(32.0))
+                        .line_height(px(40.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(p.text))
+                        .truncate()
+                        .child(entry.name.clone()),
+                )
+                .child(widgets::meta_text(format!("by {}", entry.owner()), p))
+                .child(pills),
         );
-    }
-    let hero = widgets::panel_card(p, 14.0)
-        .w_full()
-        .mb(px(16.0))
-        .overflow_hidden()
-        .flex()
-        .flex_col()
-        .child(banner(entry, 200.0, p))
-        .child(hero_body);
+    let lead = entry.lead_text().trim().to_owned();
 
     let mut content = div()
         .w_full()
         .pt(px(16.0))
-        .pb(px(26.0))
-        .pl(px(28.0))
-        .pr(px(28.0))
+        .pb(px(24.0))
+        .pl(px(24.0))
+        .pr(px(24.0))
         .flex()
         .flex_col()
         .child(top)
-        .child(hero);
+        .child(hero)
+        .when(!lead.is_empty(), |this| {
+            this.child(
+                div()
+                    .mb(px(16.0))
+                    .max_w(px(820.0))
+                    .text_size(px(16.0))
+                    .text_color(rgb(p.tab))
+                    .child(lead),
+            )
+        });
 
     if !entry.installable {
         content = content.child(note_card(
@@ -891,7 +1656,7 @@ fn render_detail(
     {
         content = content.child(note_card(
             format!(
-                "{} Use Open on GitHub for its own instructions.",
+                "{} Its own page has the instructions.",
                 rule.blocked_reason()
             ),
             p,
@@ -906,33 +1671,33 @@ fn render_detail(
         .map(str::to_owned);
 
     // ---- left column: about + compatibility ----
-    let about = widgets::panel_card(p, 14.0)
+    let about = widgets::panel_card(p, 16.0)
         .w_full()
         .mb(px(12.0))
         .pt(px(16.0))
-        .pb(px(18.0))
-        .px(px(18.0))
+        .pb(px(16.0))
+        .px(px(16.0))
         .flex()
         .flex_col()
         .child(widgets::eyebrow("ABOUT", p))
         .child(
             div()
-                .mt(px(9.0))
+                .mt(px(8.0))
                 .text_size(px(13.0))
                 .line_height(px(20.0))
                 .text_color(rgb(p.muted))
                 .child(entry.about_text().to_owned()),
         );
 
-    let mut compat = widgets::panel_card(p, 14.0)
+    let mut compat = widgets::panel_card(p, 16.0)
         .w_full()
         .py(px(16.0))
-        .px(px(18.0))
+        .px(px(16.0))
         .flex()
         .flex_col()
         .child(
             div()
-                .mb(px(10.0))
+                .mb(px(8.0))
                 .flex()
                 .items_center()
                 .justify_between()
@@ -942,14 +1707,14 @@ fn render_detail(
     if ranked.is_empty() {
         compat = compat.child(
             div()
-                .text_size(px(11.5))
+                .text_size(px(11.0))
                 .text_color(rgb(p.muted))
                 .child("No port is installed yet. Install one, then come back."),
         );
     } else {
-        let mut grid = div().flex().flex_col().gap(px(7.0));
+        let mut grid = div().flex().flex_col().gap(px(8.0));
         for pair in ranked.chunks(2) {
-            let mut row = div().flex().items_center().gap(px(18.0));
+            let mut row = div().flex().items_center().gap(px(16.0));
             for port in pair {
                 let (id, name) = (&port.0, &port.1);
                 let answer = entry.answer_for(id, name);
@@ -967,14 +1732,14 @@ fn render_detail(
                                 .flex_shrink_0()
                                 .rounded(px(99.0))
                                 .bg(rgb(color))
-                                .mr(px(7.0)),
+                                .mr(px(8.0)),
                         )
                         .child(
                             div()
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .font_family(super::super::fonts::mono())
-                                .text_size(px(12.0))
+                                .text_size(px(13.0))
                                 .text_color(rgb(p.text))
                                 .overflow_hidden()
                                 .whitespace_nowrap()
@@ -1016,7 +1781,7 @@ fn render_detail(
     let install_copy = if ports.is_empty() {
         "Install a port first; the mod goes into that port's own mods folder."
     } else {
-        "Pick the port this mod should go into. Click the box to change it."
+        "Pick the port this mod should go into from the list."
     };
     let chosen_name = chosen
         .map(|(_, name)| name.clone())
@@ -1031,66 +1796,50 @@ fn render_detail(
         .iter()
         .map(|(id, name)| (id.clone(), name.clone()))
         .collect();
+    let port_options: Vec<(String, bool)> = chosen_list
+        .iter()
+        .map(|(id, name)| {
+            (
+                format!("{name} ({id})"),
+                chosen.is_some_and(|(chosen_id, _)| chosen_id.eq_ignore_ascii_case(id)),
+            )
+        })
+        .collect();
 
-    let mut install = widgets::panel_card(p, 14.0)
+    let mut install = widgets::panel_card(p, 16.0)
         .w_full()
         .mb(px(12.0))
         .pt(px(16.0))
-        .pb(px(18.0))
-        .px(px(18.0))
+        .pb(px(16.0))
+        .px(px(16.0))
         .flex()
         .flex_col()
         .child(widgets::eyebrow("INSTALL", p))
         .child(
             div()
-                .mt(px(7.0))
-                .text_size(px(11.5))
+                .mt(px(8.0))
+                .text_size(px(11.0))
                 .text_color(rgb(p.muted))
                 .child(install_copy),
         )
         .child(
-            div()
-                .id("mod-port-pick")
-                .role(Role::Button)
-                .aria_label("Choose install port")
-                .cursor_pointer()
-                .mt(px(12.0))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if chosen_list.is_empty() {
-                        return;
+            dropdown::choice(
+                app,
+                "mod-port-pick",
+                316.0,
+                chosen_name,
+                "Choose install port",
+                port_options,
+                p,
+                cx,
+                move |this, index, cx| {
+                    if let Some((id, _)) = chosen_list.get(index) {
+                        this.mods_chosen_port = Some(id.clone());
                     }
-                    let current = this
-                        .mods_chosen_port
-                        .clone()
-                        .filter(|id| {
-                            chosen_list
-                                .iter()
-                                .any(|(port, _)| port.eq_ignore_ascii_case(id))
-                        })
-                        .unwrap_or_else(|| chosen_list[0].0.clone());
-                    let choices: Vec<(String, String)> = chosen_list
-                        .iter()
-                        .map(|(id, name)| {
-                            let mark = if id.eq_ignore_ascii_case(&current) {
-                                "✓ "
-                            } else {
-                                ""
-                            };
-                            (format!("{mark}{name} ({id})"), id.clone())
-                        })
-                        .collect();
-                    let dialog = DialogState::prompt(
-                        "Choose a port",
-                        "The mod is installed into that port's own mods folder.",
-                        &["Port id"],
-                        &[&current],
-                        "Use port",
-                        DialogAction::PickModPort,
-                    )
-                    .with_choices(choices);
-                    this.open_dialog(dialog, window, cx);
-                }))
-                .child(widgets::field_box(chosen_name, 316.0, true, p)),
+                    cx.notify();
+                },
+            )
+            .mt(px(12.0)),
         );
     if let Some((id, name)) = chosen {
         let (text, tone) = answer_status(entry.answer_for(id, name), p);
@@ -1103,86 +1852,72 @@ fn render_detail(
     }
 
     let install_icon = if installed_on_chosen {
-        "icons/check.svg"
+        "icons/refresh.svg"
     } else {
         "icons/download.svg"
     };
-    let mut install_button = div()
-        .id("mod-install")
-        .role(Role::Button)
-        .aria_label(install_label)
-        .cursor_pointer()
-        .w_full()
-        .h(px(38.0))
-        .mt(px(12.0))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(8.0))
-        .bg(rgb(p.success))
-        .text_size(px(13.0))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(p.success_text))
-        .child(
-            svg()
-                .path(install_icon)
-                .size(px(15.0))
-                .text_color(rgb(p.success_text))
-                .mr(px(7.0)),
-        )
-        .child(install_label);
+    let mut install_button =
+        widgets::action_button("mod-install", Some(install_icon), install_label, true, p)
+            .w_full()
+            .mt(px(12.0));
     if let Some((port_id, _)) = chosen {
         let port_id = port_id.clone();
         let mod_id = entry.id.clone();
         install_button = install_button
-            .hover(|style| style.opacity(0.92))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.install_mod_action(&mod_id, &port_id, cx);
-            }));
+            }))
+            .pad_focus();
     } else {
-        install_button = install_button.opacity(0.55);
+        install_button = widgets::disabled(install_button);
     }
+    // Removing and checking need the mod to be there.
+    let on_port = chosen.filter(|_| installed_on_chosen);
     let mut remove_button =
         widgets::danger_icon_button("mod-remove", "icons/trash.svg", "Remove from this port", p)
             .w_full()
-            .mt(px(6.0));
-    if let Some((port_id, _)) = chosen {
+            .mt(px(4.0));
+    if let Some((port_id, _)) = on_port {
         let port_id = port_id.clone();
         let mod_id = entry.id.clone();
-        remove_button = remove_button.on_click(cx.listener(move |this, _, _, cx| {
-            if this.mods.is_installed(&port_id, &mod_id) {
-                this.remove_mod_action(&mod_id, &port_id, cx);
-            } else {
-                this.show_info(
-                    "Not installed there",
-                    "This mod is not installed on that port.",
-                );
-                cx.notify();
-            }
-        }));
+        remove_button = remove_button
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if this.mods.is_installed(&port_id, &mod_id) {
+                    this.remove_mod_action(&mod_id, &port_id, cx);
+                } else {
+                    this.show_info(
+                        "Not installed there",
+                        "This mod is not installed on that port.",
+                    );
+                    cx.notify();
+                }
+            }))
+            .pad_focus();
     } else {
-        remove_button = remove_button.opacity(0.5);
+        remove_button = widgets::disabled(remove_button);
     }
     let mut verify_button =
         widgets::ghost_button_sized("mod-verify", "Verify files", p, 12.0, 10.0, 5.0)
             .w_full()
             .mt(px(4.0));
-    if let Some((port_id, _)) = chosen {
+    if let Some((port_id, _)) = on_port {
         let port_id = port_id.clone();
         let mod_id = entry.id.clone();
-        verify_button = verify_button.on_click(cx.listener(move |this, _, _, cx| {
-            if this.mods.is_installed(&port_id, &mod_id) {
-                this.verify_mod_action(&mod_id, &port_id, cx);
-            } else {
-                this.show_info(
-                    "Not installed there",
-                    "This mod is not installed on that port.",
-                );
-                cx.notify();
-            }
-        }));
+        verify_button = verify_button
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if this.mods.is_installed(&port_id, &mod_id) {
+                    this.verify_mod_action(&mod_id, &port_id, cx);
+                } else {
+                    this.show_info(
+                        "Not installed there",
+                        "This mod is not installed on that port.",
+                    );
+                    cx.notify();
+                }
+            }))
+            .pad_focus();
     } else {
-        verify_button = verify_button.opacity(0.5);
+        verify_button = widgets::disabled(verify_button);
     }
     install = install
         .child(install_button)
@@ -1192,17 +1927,17 @@ fn render_detail(
         install = install.child(
             div()
                 .mt(px(8.0))
-                .text_size(px(11.5))
+                .text_size(px(11.0))
                 .text_color(rgb(p.muted))
                 .child(note),
         );
     }
 
     let category = nice(&entry.category);
-    let mut details = widgets::panel_card(p, 14.0)
+    let mut details = widgets::panel_card(p, 16.0)
         .w_full()
         .py(px(16.0))
-        .px(px(18.0))
+        .px(px(16.0))
         .flex()
         .flex_col()
         .child(div().mb(px(8.0)).child(widgets::eyebrow("DETAILS", p)));
@@ -1248,4 +1983,29 @@ fn detail_root(content: Div, p: &Palette) -> AnyElement {
         .overflow_y_scroll()
         .child(content);
     page_root(scroll, p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_rows_near_the_window_are_drawn() {
+        let row = CARD_HEIGHT + CARD_GAP;
+        assert_eq!(rows_to_draw(0, 0.0, 800.0), 0..0);
+        assert_eq!(rows_to_draw(100, -430.0, 800.0), 0..4);
+        assert_eq!(rows_to_draw(100, 10.0 * row, 2.0 * row), 8..14);
+        // Scrolled to the end, or past it after the list got shorter.
+        assert_eq!(rows_to_draw(100, 98.0 * row, 2.0 * row), 96..100);
+        assert_eq!(rows_to_draw(3, 98.0 * row, 2.0 * row), 3..3);
+    }
+
+    #[test]
+    fn only_higher_version_numbers_count_as_an_update() {
+        assert!(is_newer("v1.10.0", "v1.9.2"));
+        assert!(!is_newer("v1.9.2", "1.9.2"));
+        assert!(!is_newer("v1.0", "v2.0"));
+        assert!(!is_newer("v2.0", "custom"));
+        assert!(!is_newer("nightly", "v1.0"));
+    }
 }

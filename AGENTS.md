@@ -48,7 +48,11 @@ client's selftest after touching either client.
 - Release gate: only push commits/tags, publish site changes, cut a release or launch the GUI when the
   user's latest message explicitly asks for that action. General instructions like "fix everything" or
   "do all that" are not release permission — ask before pushing.
-- When releasing: bump the version consistently in `src/ViceLauncher.csproj`, `board/server.py`,
+- Never run `cargo test` (or other cargo build/test checks) on the user's `vps` host unless the
+  user explicitly asks to test Linux on it. Never build AppImages there, and never push
+  unreleased Rust code to the public repo, not even to a temporary branch. Run
+  Rust tests locally on Windows; CI covers Linux on GitHub runners.
+- When releasing: bump the version consistently in `rust/Cargo.toml`, `src/ViceLauncher.csproj`, `board/server.py`,
   `site/download.html`, `site/index.html`, `site/privacy.html`; add `.github/release-notes/<v>.md`;
   push `main`, then push tag `v<version>` to trigger the Release workflow.
 

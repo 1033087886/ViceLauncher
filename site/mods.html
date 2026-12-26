@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mods: Vice Board</title>
+<meta name="description" content="The most used mods for the community ports, which ports they work on, and what testers say.">
+<meta property="og:title" content="Mods: Vice Board">
+<meta property="og:description" content="The most used mods for the community ports, which ports they work on, and what testers say.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://luckyhead11.github.io/ViceLauncher/assets/logo.png">
+<meta name="twitter:card" content="summary">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0E1012">
+<link rel="icon" href="assets/logo.png" type="image/png">
+<link rel="apple-touch-icon" href="assets/logo.png">
+<link rel="stylesheet" href="assets/style.css?v=21">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header>
+  <div class="wrap">
+    <a class="wordmark" href="index.html"><img src="assets/logo.png" alt="" width="32" height="32">ViceLauncher</a>
+    <nav aria-label="Pages">
+      <a href="index.html">Board</a>
+      <a href="pc.html">My PC</a>
+      <a href="compare.html">Compare</a>
+      <a href="reviews.html">Reviews</a>
+      <a href="mods.html" aria-current="page">Mods</a>
+      <a href="hardware.html">Hardware</a>
+      <a href="history.html">Activity</a>
+      <a href="sessions.html">Sessions</a>
+      <a href="download.html">Download</a>
+    </nav>
+    <div class="live" title="Launchers open and people in a port right now"><b id="live-online">–</b> open, <b id="live-playing">–</b> playing</div>
+  </div>
+</header>
+<main id="main">
+<div class="wrap">
+<div class="page-head"><div><h1>Mods</h1><p class="lede">The most used mods for the community ports, and the ports they work on.</p></div></div>
+<p class="offline" id="offline" hidden>The board cannot be reached right now, so some figures are missing. Try again in a minute.</p>
+<div class="wide">
+<div>
+<div class="tools">
+  <label class="field">Search<input id="q" type="search" placeholder="Name or what it does" size="26"></label>
+  <label class="field">Port<select id="port"><option value="">All ports</option></select></label>
+  <label class="field">Kind<select id="kind"><option value="">Any</option></select></label>
+</div>
+<p class="note" id="count" style="margin:18px 0 0" aria-live="polite">Reading the mods…</p>
+<div id="list" style="min-height:600px"></div>
+</div>
+<div class="stack">
+<section>
+<div class="head"><div><h2>Used by players</h2><p class="note"><span id="players-note">Mods switched on while a port ran, in the last 30 days.</span></p></div></div>
+<div id="players" style="min-height:180px"></div>
+</section>
+<section>
+<div class="head"><div><h2>Ports with the most mods</h2><p class="note">Mods that testers or their makers have working on each.</p></div></div>
+<div id="ports" style="min-height:240px"></div>
+</section>
+<section>
+<div class="head"><div><h2>Kinds of mod</h2></div></div>
+<div id="kinds" style="min-height:160px"></div>
+</section>
+<p class="note">The list and the testers' reports come from <a href="https://portwatch-vi.xyz/">PortWatch</a>. Programs that only start the game are left out.</p>
+</div>
+</div>
+</div>
+</main>
+<footer>
+  <div class="wrap">
+    <p>A community launcher for the unofficial ports. Not affiliated with Rockstar Games. <span id="live-at"></span></p>
+    <nav aria-label="More">
+      <a href="privacy.html">What is sent</a>
+      <a href="https://github.com/LuckyHead11/ViceLauncher">Source on GitHub</a>
+      <a href="https://github.com/LuckyHead11/ViceLauncher/issues">Report a problem</a>
+    </nav>
+  </div>
+</footer>
+<noscript><p class="wrap offline">The live figures need JavaScript. The download links and the privacy page work without it.</p></noscript>
+<script src="assets/lib.js?v=21"></script>
+<script src="assets/mods.js?v=21"></script>
+<script src="assets/views.js?v=1" defer></script>
+</body>
+</html>

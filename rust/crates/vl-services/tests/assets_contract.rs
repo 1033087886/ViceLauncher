@@ -32,7 +32,7 @@ fn discovery_from_dev_tree_loads_canonical_catalogue() {
         .count();
     let catalog = load_catalog(&layout).unwrap();
     assert_eq!(catalog.recipes.len(), recipe_files);
-    assert_eq!(catalog.runners.len(), 12);
+    assert_eq!(catalog.runners.len(), 16);
     assert!(
         catalog
             .runners

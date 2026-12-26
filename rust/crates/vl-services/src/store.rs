@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use vl_core::recipe::Recipe;
+use vl_core::recipe::{FlagSpec, Recipe};
 use vl_core::settings::Settings;
 
 pub fn now_unix() -> i64 {
@@ -48,7 +48,30 @@ pub fn iso_seconds(unix: i64) -> String {
     )
 }
 
-/// Unix seconds from the ISO forms C# and Python wrote.
+/// The PC's wall-clock time for a unix time, in the `iso_seconds` shape.
+pub fn local_iso(unix: i64) -> String {
+    iso_seconds(unix + vl_platform::clock::local_offset_seconds(unix))
+}
+
+/// The UTC offset an ISO time carries: `Some(0)` for `Z`, `None` when it has none.
+pub fn iso_offset_seconds(raw: &str) -> Option<i64> {
+    let zone = raw.trim().get(19..)?;
+    let zone = zone.trim_start_matches(|ch: char| ch == '.' || ch.is_ascii_digit());
+    if zone.eq_ignore_ascii_case("z") {
+        return Some(0);
+    }
+    let sign = match zone.as_bytes().first()? {
+        b'+' => 1,
+        b'-' => -1,
+        _ => return None,
+    };
+    let digits: String = zone.chars().filter(char::is_ascii_digit).collect();
+    let hours: i64 = digits.get(0..2)?.parse().ok()?;
+    let minutes: i64 = digits.get(2..4).unwrap_or("0").parse().ok()?;
+    Some(sign * (hours * 3600 + minutes * 60))
+}
+
+/// Unix seconds from the ISO forms C# and Python wrote. A time without an offset is UTC.
 pub fn parse_iso_unix(raw: &str) -> Option<i64> {
     let raw = raw.trim();
     if raw.len() < 19 {
@@ -70,7 +93,8 @@ pub fn parse_iso_unix(raw: &str) -> Option<i64> {
     let doy = (153 * mp + 2) / 5 + day - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146097 + doe - 719468;
-    Some(days * 86400 + hour * 3600 + minute * 60 + second)
+    let offset = iso_offset_seconds(raw).unwrap_or(0);
+    Some(days * 86400 + hour * 3600 + minute * 60 + second - offset)
 }
 
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ServiceError> {
@@ -80,10 +104,13 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ServiceError> {
             source,
         })?;
     }
+    // Two threads may save the same file at once, so every write gets its own temporary name.
+    static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let tmp = path.with_extension(format!(
-        "{}.{}.tmp",
+        "{}.{}-{}.tmp",
         path.extension().and_then(|e| e.to_str()).unwrap_or(""),
-        std::process::id()
+        std::process::id(),
+        WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     let io = |source| ServiceError::Io {
         path: path.to_path_buf(),
@@ -94,12 +121,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ServiceError> {
         file.write_all(bytes).map_err(io)?;
         file.sync_all().map_err(io)?;
     }
-    if path.exists() {
-        #[cfg(target_os = "windows")]
-        {
-            let _ = fs::remove_file(path);
-        }
-    }
+    // `rename` replaces the old file in one step, so a crash never leaves it missing.
     fs::rename(&tmp, path).map_err(|error| {
         let _ = fs::remove_file(&tmp);
         io(error)
@@ -118,10 +140,12 @@ pub fn settings_path(local_root: &Path) -> PathBuf {
 /// Reads settings, falling back to the `.bak` copy like the WPF client.
 pub fn load_settings(local_root: &Path) -> Settings {
     let path = settings_path(local_root);
-    if let Ok(raw) = fs::read_to_string(&path)
-        && let Ok(settings) = Settings::parse(&raw)
-    {
-        return settings;
+    if let Ok(raw) = fs::read(&path) {
+        if let Ok(settings) = Settings::parse(&String::from_utf8_lossy(&raw)) {
+            return settings;
+        }
+        // Keep the corrupt file: the next save would overwrite it, or move it over a good backup.
+        let _ = fs::rename(&path, local_root.join("settings.json.broken"));
     }
     let backup = local_root.join("settings.json.bak");
     fs::read_to_string(&backup)
@@ -138,12 +162,23 @@ pub fn save_settings(local_root: &Path, settings: &Settings) -> Result<(), Servi
     atomic_write(&path, settings.to_json_pretty().as_bytes())
 }
 
-/// Writes one settings key and saves the whole document losslessly.
-pub fn set_setting(local_root: &Path, key: &str, value: Value) -> Result<Settings, ServiceError> {
+/// Reads the settings, lets `change` edit them and saves the whole document losslessly.
+pub fn update_settings(
+    local_root: &Path,
+    change: impl FnOnce(&mut Settings),
+) -> Result<Settings, ServiceError> {
+    // Background tasks and the UI both change settings; neither may undo the other.
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let mut settings = load_settings(local_root);
-    settings.set(key, value);
+    change(&mut settings);
     save_settings(local_root, &settings)?;
     Ok(settings)
+}
+
+/// Writes one settings key and saves the whole document losslessly.
+pub fn set_setting(local_root: &Path, key: &str, value: Value) -> Result<Settings, ServiceError> {
+    update_settings(local_root, |settings| settings.set(key, value))
 }
 
 pub fn port_dir(local_root: &Path, settings: &Settings, id: &str) -> PathBuf {
@@ -200,6 +235,47 @@ pub fn shared_saves_dir(local_root: &Path, settings: &Settings) -> PathBuf {
     output_root(local_root, settings).join("shared-saves")
 }
 
+/// Expands a save-folder pattern for one port. Under Proton the Windows user profile lives inside
+/// the port's own prefix, so the profile tokens point there instead of at this PC's profile.
+pub fn expand_save_env(port_dir: &Path, raw: &str) -> String {
+    if cfg!(target_os = "windows") {
+        return expand_env(raw);
+    }
+    let user = port_dir.join("compatdata/pfx/drive_c/users/steamuser");
+    let mut out = raw.trim().replace('\\', "/");
+    for (token, folder) in [
+        ("%LOCALAPPDATA%", user.join("AppData/Local")),
+        ("%APPDATA%", user.join("AppData/Roaming")),
+        ("%DOCUMENTS%", user.join("Documents")),
+        ("%USERPROFILE%", user.clone()),
+    ] {
+        out = replace_ignore_case(&out, token, &folder.to_string_lossy());
+    }
+    let out = expand_env(&out);
+    if out.contains('%') {
+        port_dir.join("saves").to_string_lossy().into_owned()
+    } else {
+        out
+    }
+}
+
+/// A zip entry's path inside the folder it is extracted to. Some Windows tools write `\` between
+/// folders; `..`, absolute and drive paths are refused.
+pub(crate) fn safe_zip_path(name: &str) -> Option<PathBuf> {
+    let name = name.replace('\\', "/");
+    if name.starts_with('/') {
+        return None;
+    }
+    let mut path = PathBuf::new();
+    for part in name.split('/').filter(|part| !matches!(*part, "" | ".")) {
+        if part == ".." || part.contains(':') || part.contains('\0') {
+            return None;
+        }
+        path.push(part);
+    }
+    (!path.as_os_str().is_empty()).then_some(path)
+}
+
 /// Expands `%VARS%` and `~` in a user- or recipe-supplied path.
 pub fn expand_env(raw: &str) -> String {
     let mut out = raw.trim().to_owned();
@@ -208,6 +284,20 @@ pub fn expand_env(raw: &str) -> String {
             .or_else(|_| std::env::var("USERPROFILE"))
             .unwrap_or_default();
         out = format!("{home}/{rest}");
+    }
+    let xdg_data_home = std::env::var("XDG_DATA_HOME")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| {
+            std::env::var("HOME")
+                .or_else(|_| std::env::var("USERPROFILE"))
+                .map(|home| format!("{home}/.local/share"))
+                .unwrap_or_default()
+        });
+    if !xdg_data_home.is_empty() {
+        out = out.replace("${XDG_DATA_HOME}", &xdg_data_home);
+        out = out.replace("$XDG_DATA_HOME", &xdg_data_home);
     }
     for (key, value) in [
         ("%LOCALAPPDATA%", std::env::var("LOCALAPPDATA").ok()),
@@ -249,8 +339,9 @@ pub fn expand_env(raw: &str) -> String {
 }
 
 fn replace_ignore_case(text: &str, needle: &str, value: &str) -> String {
-    let lower = text.to_lowercase();
-    let needle_lower = needle.to_lowercase();
+    // ASCII-only folding keeps byte offsets identical to `text`, so slicing stays on char boundaries.
+    let lower = text.to_ascii_lowercase();
+    let needle_lower = needle.to_ascii_lowercase();
     let mut out = String::with_capacity(text.len());
     let mut index = 0;
     while let Some(found) = lower[index..].find(&needle_lower) {
@@ -341,6 +432,9 @@ pub fn update_state(
     id: &str,
     keys: &[(&str, Value)],
 ) -> Result<Value, ServiceError> {
+    // An install, a scan and a running port all write here; none may undo another.
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let mut state = load_state(local_root, settings, id);
     if !state.is_object() {
         state = Value::Object(Map::new());
@@ -377,9 +471,13 @@ pub fn save_options(
 }
 
 /// Looks up the recipe for a port, preferring runners (they carry the shipped recipe).
+/// Falls back to the `_generic` recipe (with the id substituted), else a manual recipe.
 pub fn recipe_for_id(catalog: &crate::catalog::Catalog, id: &str) -> Option<Recipe> {
     let id = id.trim();
-    catalog
+    if id.is_empty() {
+        return None;
+    }
+    if let Some(recipe) = catalog
         .runners
         .iter()
         .find(|runner| runner.id.eq_ignore_ascii_case(id))
@@ -392,6 +490,73 @@ pub fn recipe_for_id(catalog: &crate::catalog::Catalog, id: &str) -> Option<Reci
                 .find(|recipe| recipe.id.eq_ignore_ascii_case(id))
                 .cloned()
         })
+    {
+        return Some(recipe);
+    }
+    if let Some(mut generic) = catalog
+        .recipes
+        .iter()
+        .find(|recipe| recipe.id.eq_ignore_ascii_case("_generic"))
+        .cloned()
+    {
+        generic.id = id.to_owned();
+        return Some(generic);
+    }
+    Some(Recipe {
+        id: id.to_owned(),
+        source: vl_core::recipe::SourceSpec {
+            kind: "manual".to_owned(),
+            ..Default::default()
+        },
+        ..Recipe::default()
+    })
+}
+
+pub fn flag_cache_path(local_root: &Path, settings: &Settings, id: &str) -> PathBuf {
+    port_dir(local_root, settings, id).join("flags.json")
+}
+
+pub fn flag_cache_exists(local_root: &Path, settings: &Settings, id: &str) -> bool {
+    flag_cache_path(local_root, settings, id).is_file()
+}
+
+pub fn load_flag_cache(local_root: &Path, settings: &Settings, id: &str) -> Vec<FlagSpec> {
+    read_json(&flag_cache_path(local_root, settings, id))
+        .and_then(|value| serde_json::from_value::<Vec<FlagSpec>>(value).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_flag_cache(
+    local_root: &Path,
+    settings: &Settings,
+    id: &str,
+    flags: &[FlagSpec],
+) -> Result<(), ServiceError> {
+    let text = serde_json::to_string_pretty(flags).unwrap_or_else(|_| "[]".to_owned());
+    atomic_write(&flag_cache_path(local_root, settings, id), text.as_bytes())
+}
+
+/// Cached/user edits come first so an entry added to flags.json (including an existing key) wins.
+pub fn merge_flags(cached: Vec<FlagSpec>, recipe: &[FlagSpec]) -> Vec<FlagSpec> {
+    let mut merged = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for flag in cached.into_iter().chain(recipe.iter().cloned()) {
+        let key = flag.key.trim().to_ascii_lowercase();
+        if key.is_empty() || !seen.insert(key) {
+            continue;
+        }
+        merged.push(flag);
+    }
+    merged
+}
+
+pub fn effective_flags(
+    local_root: &Path,
+    settings: &Settings,
+    id: &str,
+    recipe: &Recipe,
+) -> Vec<FlagSpec> {
+    merge_flags(load_flag_cache(local_root, settings, id), &recipe.flags)
 }
 
 #[cfg(test)]
@@ -411,5 +576,140 @@ mod tests {
         let temp = std::env::var("TEMP").unwrap_or_default();
         assert!(expand_env("%TEMP%/x").starts_with(&temp.replace('/', "\\")) || temp.is_empty());
         assert_eq!(expand_env("%VL_NO_SUCH_VAR%/x"), "%VL_NO_SUCH_VAR%/x");
+        let expected_root = std::env::var("XDG_DATA_HOME")
+            .ok()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| {
+                format!(
+                    "{}/.local/share",
+                    std::env::var("HOME")
+                        .or_else(|_| std::env::var("USERPROFILE"))
+                        .unwrap_or_default()
+                )
+            })
+            .replace('\\', "/");
+        assert_eq!(
+            expand_env("$XDG_DATA_HOME/PengVIn/saves").replace('\\', "/"),
+            format!("{expected_root}/PengVIn/saves")
+        );
+        assert_eq!(
+            expand_env("${XDG_DATA_HOME}/x").replace('\\', "/"),
+            format!("{expected_root}/x")
+        );
+    }
+
+    #[test]
+    fn iso_offsets_are_applied() {
+        let utc = parse_iso_unix("2026-12-24T00:30:00Z").unwrap();
+        assert_eq!(parse_iso_unix("2026-12-24T10:30:00+10:00"), Some(utc));
+        assert_eq!(
+            parse_iso_unix("2026-12-23T18:30:00.1234567-06:00"),
+            Some(utc)
+        );
+        assert_eq!(parse_iso_unix("2026-12-24T00:30:00"), Some(utc));
+        assert_eq!(iso_offset_seconds("2026-12-24T00:30:00"), None);
+    }
+
+    #[test]
+    fn zip_paths_accept_backslashes_and_refuse_escapes() {
+        assert_eq!(
+            safe_zip_path("mods\\a.dll"),
+            Some(PathBuf::from("mods").join("a.dll"))
+        );
+        for bad in ["../a", "a/../../b", "/etc/x", "C:\\x", "..\\x", ""] {
+            assert_eq!(safe_zip_path(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn corrupt_settings_recover_from_backup_and_keep_broken_copy() {
+        let root = std::env::temp_dir().join(format!(
+            "vl-store-settings-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|span| span.as_nanos())
+                .unwrap_or(0)
+        ));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("settings.json"), "{not json").unwrap();
+        fs::write(root.join("settings.json.bak"), r#"{"theme":"nord"}"#).unwrap();
+        let settings = load_settings(&root);
+        assert_eq!(settings.theme(), "nord");
+        assert!(root.join("settings.json.broken").is_file());
+        assert!(!root.join("settings.json").exists());
+        save_settings(&root, &settings).unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join("settings.json.bak")).unwrap(),
+            r#"{"theme":"nord"}"#
+        );
+        // With both damaged the settings start over, and the damaged file is still kept.
+        fs::write(root.join("settings.json"), "{half").unwrap();
+        fs::write(root.join("settings.json.bak"), "").unwrap();
+        load_settings(&root);
+        assert_eq!(
+            fs::read_to_string(root.join("settings.json.broken")).unwrap(),
+            "{half"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn recipe_lookup_falls_back_to_generic_and_manual() {
+        let generic = Recipe {
+            id: "_generic".to_owned(),
+            ..Recipe::default()
+        };
+        let catalog = crate::catalog::Catalog {
+            recipes: vec![generic],
+            runners: Vec::new(),
+        };
+        let fallback = recipe_for_id(&catalog, "unknown-port").unwrap();
+        assert_eq!(fallback.id, "unknown-port");
+        let empty = crate::catalog::Catalog::default();
+        let manual = recipe_for_id(&empty, "other").unwrap();
+        assert_eq!(manual.source.kind, "manual");
+        assert!(recipe_for_id(&empty, " ").is_none());
+    }
+
+    #[test]
+    fn effective_flags_put_cached_entries_first_and_override_recipe() {
+        let root = std::env::temp_dir().join(format!(
+            "vl-store-flags-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|span| span.as_nanos())
+                .unwrap_or(0)
+        ));
+        let settings = Settings::empty();
+        let cached = FlagSpec {
+            key: "LARP_A".to_owned(),
+            label: "Cached".to_owned(),
+            ..Default::default()
+        };
+        save_flag_cache(&root, &settings, "demo", &[cached]).unwrap();
+        assert!(flag_cache_exists(&root, &settings, "demo"));
+        assert_eq!(load_flag_cache(&root, &settings, "demo").len(), 1);
+        let recipe_a = FlagSpec {
+            key: "larp_a".to_owned(),
+            label: "Recipe".to_owned(),
+            ..Default::default()
+        };
+        let recipe_b = FlagSpec {
+            key: "--extra".to_owned(),
+            label: "Extra".to_owned(),
+            ..Default::default()
+        };
+        let recipe = Recipe {
+            flags: vec![recipe_a, recipe_b],
+            ..Recipe::default()
+        };
+        let merged = effective_flags(&root, &settings, "demo", &recipe);
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].label, "Cached");
+        assert_eq!(merged[1].key, "--extra");
+        let _ = fs::remove_dir_all(&root);
     }
 }

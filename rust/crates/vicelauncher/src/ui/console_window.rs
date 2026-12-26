@@ -3,10 +3,13 @@
 
 use std::time::Duration;
 
+/// Only Windows tells how busy the graphics card is so far.
+const CARD_MEASURED: bool = cfg!(target_os = "windows");
+
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, Div, FontWeight, PathBuilder, Render, SharedString, canvas, div, point,
-    px, rgb,
+    Animation, AnimationExt as _, AnyElement, Context, Div, FontWeight, PathBuilder, Render,
+    SharedString, canvas, div, point, px, rgb,
 };
 
 use super::actions::modal_backdrop;
@@ -22,11 +25,18 @@ pub struct ConsoleView {
     close_prompt: bool,
     allow_close: bool,
     snap: Option<ConsoleSnapshot>,
+    output_scroll: gpui::ScrollHandle,
+    last_output_lines: usize,
 }
 
 impl ConsoleView {
     pub fn new(theme_pref: String, system_dark: bool, cx: &mut Context<Self>) -> Self {
         let snap = snapshot();
+        let last_output_lines = snap.as_ref().map_or(0, |state| state.line_count);
+        let output_scroll = gpui::ScrollHandle::new();
+        if last_output_lines > 0 {
+            output_scroll.scroll_to_bottom();
+        }
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -38,6 +48,14 @@ impl ConsoleView {
                     .is_some_and(|state| state.running && !state.finished);
                 if this
                     .update(cx, |view, cx| {
+                        let lines = next.as_ref().map_or(0, |state| state.line_count);
+                        // Follow new output, unless the player scrolled up to read.
+                        let left =
+                            view.output_scroll.max_offset().y + view.output_scroll.offset().y;
+                        if lines != view.last_output_lines && left < px(48.0) {
+                            view.output_scroll.scroll_to_bottom();
+                        }
+                        view.last_output_lines = lines;
                         view.snap = next;
                         if !running {
                             view.close_prompt = false;
@@ -59,6 +77,8 @@ impl ConsoleView {
             close_prompt: false,
             allow_close: false,
             snap,
+            output_scroll,
+            last_output_lines,
         }
     }
 
@@ -83,18 +103,33 @@ fn close_needs_prompt(running: bool, allow_close: bool) -> bool {
     running && !allow_close
 }
 
+fn ease_out_cubic(t: f32) -> f32 {
+    1.0 - (1.0 - t).powi(3)
+}
+
+/// One-shot entrance animation with a small delay, so window sections cascade in.
+fn enter_animation(duration_ms: u64, delay_ms: u64) -> Animation {
+    let delay = (delay_ms as f32 / duration_ms as f32).clamp(0.0, 0.95);
+    Animation::new(Duration::from_millis(duration_ms))
+        .with_easing(move |t| {
+            let local = ((t - delay) / (1.0 - delay)).clamp(0.0, 1.0);
+            ease_out_cubic(local)
+        })
+        .with_max_fps(60.0)
+}
+
 fn mono(text: impl Into<SharedString>, size: f32, color: u32) -> Div {
     div()
         .font_family(super::fonts::mono())
-        .text_size(px(size))
+        .text_size(px(super::widgets::type_size(size)))
         .text_color(rgb(color))
         .child(text.into())
 }
 
 fn card(p: &Palette) -> Div {
-    widgets::panel_card(p, 10.0)
+    widgets::panel_card(p, 16.0)
         .px(px(16.0))
-        .py(px(14.0))
+        .py(px(12.0))
         .mb(px(12.0))
         .flex()
         .flex_col()
@@ -154,7 +189,7 @@ fn plot(values: &[f64], max: f64, max_label: &str, color: u32, p: &Palette, heig
             div()
                 .w(px(38.0))
                 .h(px(height))
-                .mr(px(6.0))
+                .mr(px(8.0))
                 .flex()
                 .flex_col()
                 .justify_between()
@@ -185,7 +220,7 @@ fn stat_cell(label: &'static str, value: String, p: &Palette) -> Div {
                 .text_color(rgb(p.muted))
                 .child(label),
         )
-        .child(mono(value, 13.5, p.text).mt(px(2.0)))
+        .child(mono(value, 13.5, p.text).mt(px(4.0)))
 }
 
 fn system_card(
@@ -199,9 +234,9 @@ fn system_card(
     card(p)
         .flex_1()
         .min_w(px(0.0))
-        .mr(px(5.0))
-        .mb(px(10.0))
-        .px(px(14.0))
+        .mr(px(4.0))
+        .mb(px(8.0))
+        .px(px(16.0))
         .py(px(12.0))
         .child(
             div()
@@ -210,11 +245,11 @@ fn system_card(
                 .text_color(rgb(p.muted))
                 .child(title),
         )
-        .child(mono(value, 13.5, p.text).mt(px(2.0)))
+        .child(mono(value, 13.5, p.text).mt(px(4.0)))
         .child(plot(history, 100.0, "100%", color, p, 48.0))
         .child(
             div()
-                .mt(px(6.0))
+                .mt(px(4.0))
                 .text_size(px(11.0))
                 .text_color(rgb(p.muted))
                 .child(detail),
@@ -223,7 +258,7 @@ fn system_card(
 
 fn info_row(label: &'static str, value: String, p: &Palette) -> Div {
     div()
-        .mt(px(6.0))
+        .mt(px(4.0))
         .flex()
         .items_start()
         .child(
@@ -314,7 +349,7 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
     );
     fps_card = fps_card.child(
         div()
-            .mt(px(3.0))
+            .mt(px(4.0))
             .flex()
             .items_end()
             .child(mono(
@@ -324,13 +359,13 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
                     "—".to_owned()
                 },
                 42.0,
-                p.accent,
+                widgets::chart_ink(p),
             ))
             .child(
                 div()
-                    .ml(px(6.0))
-                    .mb(px(9.0))
-                    .text_size(px(12.0))
+                    .ml(px(8.0))
+                    .mb(px(8.0))
+                    .text_size(px(13.0))
                     .text_color(rgb(p.muted))
                     .child("fps"),
             )
@@ -347,7 +382,7 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
         &snap.fps_samples,
         fps_max as f64,
         &format!("{fps_max:.0}"),
-        p.accent,
+        widgets::chart_ink(p),
         p,
         108.0,
     ));
@@ -378,7 +413,7 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
     );
     fps_card = fps_card.child(
         div()
-            .mt(px(14.0))
+            .mt(px(12.0))
             .text_size(px(11.0))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(p.muted))
@@ -388,7 +423,7 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
     if !has_bands {
         fps_card = fps_card.child(
             div()
-                .mt(px(5.0))
+                .mt(px(4.0))
                 .text_size(px(11.0))
                 .text_color(rgb(p.muted))
                 .child("Frame-rate readings will fill this in."),
@@ -400,18 +435,18 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
             p.warn,
             p.warn,
             extra.chart2,
-            p.accent,
+            widgets::chart_ink(p),
             p.success,
         ];
         let mut bar = div()
-            .mt(px(6.0))
+            .mt(px(4.0))
             .w_full()
             .h(px(10.0))
-            .rounded(px(4.0))
+            .rounded(px(6.0))
             .overflow_hidden()
             .flex()
             .bg(rgb(p.panel2));
-        let mut legend = div().mt(px(7.0)).flex().flex_wrap();
+        let mut legend = div().mt(px(8.0)).flex().flex_wrap();
         for (index, (label, percent)) in snap.bands.iter().enumerate() {
             if *percent <= 0.0 {
                 continue;
@@ -425,7 +460,7 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
             );
             legend = legend.child(
                 div()
-                    .mr(px(10.0))
+                    .mr(px(8.0))
                     .mb(px(4.0))
                     .flex()
                     .items_center()
@@ -434,7 +469,7 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
                             .size(px(8.0))
                             .rounded(px(2.0))
                             .bg(rgb(color))
-                            .mr(px(5.0)),
+                            .mr(px(4.0)),
                     )
                     .child(
                         div()
@@ -463,7 +498,9 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
     } else {
         format!("{:.1} GB", snap.ram_used_gb)
     };
-    let vram_line = if snap.vram_total_gb > 0.0 {
+    let vram_line = if !CARD_MEASURED {
+        "\u{2014}".to_owned()
+    } else if snap.vram_total_gb > 0.0 {
         format!(
             "{:.1} / {:.1} GB  ·  {:.0}%",
             snap.vram_used_gb,
@@ -475,7 +512,7 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
     };
     let sys_row1 = div()
         .flex()
-        .gap(px(10.0))
+        .gap(px(8.0))
         .child(system_card(
             "CPU",
             format!("{:.0}%", snap.cpu_percent),
@@ -486,15 +523,23 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
         ))
         .child(system_card(
             "GPU",
-            format!("{:.0}%", snap.gpu_percent),
-            format!("avg {gpu_avg:.0}%  ·  peak {:.0}%", snap.gpu_peak),
+            if CARD_MEASURED {
+                format!("{:.0}%", snap.gpu_percent)
+            } else {
+                "\u{2014}".to_owned()
+            },
+            if CARD_MEASURED {
+                format!("avg {gpu_avg:.0}%  ·  peak {:.0}%", snap.gpu_peak)
+            } else {
+                "Not measured on Linux".to_owned()
+            },
             &snap.gpu_history,
             extra.chart3,
             p,
         ));
     let sys_row2 = div()
         .flex()
-        .gap(px(10.0))
+        .gap(px(8.0))
         .child(system_card(
             "MEMORY",
             ram_line,
@@ -511,29 +556,21 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
         .child(system_card(
             "GPU MEMORY",
             vram_line,
-            format!(
-                "avg {vram_avg:.0}%  ·  peak {:.0}% ({:.1} GB)",
-                snap.vram_percent_peak, snap.vram_used_gb
-            ),
+            if CARD_MEASURED {
+                format!(
+                    "avg {vram_avg:.0}%  ·  peak {:.0}% ({:.1} GB)",
+                    snap.vram_percent_peak,
+                    snap.vram_used_gb
+                        .max(snap.vram_total_gb * snap.vram_percent_peak / 100.0)
+                )
+            } else {
+                "Not measured on Linux".to_owned()
+            },
             &snap.vram_history,
             extra.chart4,
             p,
         ));
 
-    let started = {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|span| span.as_secs() as i64)
-            .unwrap_or(0);
-        let start = now - snap.elapsed_seconds.max(0.0) as i64;
-        let local = start + 3600; // display in local-ish clock offset not stored; hour of day
-        format!(
-            "{:02}:{:02}:{:02}",
-            local.rem_euclid(86400) / 3600,
-            (local.rem_euclid(3600)) / 60,
-            local.rem_euclid(60)
-        )
-    };
     let rig = [snap.gpu.trim(), snap.cpu.trim()]
         .into_iter()
         .filter(|part| !part.is_empty())
@@ -547,7 +584,7 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
                 .text_color(rgb(p.muted))
                 .child("SESSION"),
         )
-        .child(info_row("Started", started, p))
+        .child(info_row("Started", snap.started_clock.clone(), p))
         .child(info_row(
             "Build",
             if snap.build.trim().is_empty() {
@@ -606,9 +643,10 @@ impl Render for ConsoleView {
         } else {
             snap.port_name.clone()
         };
-        _window.set_window_title(&format!("{port_name} — console"));
+        _window.set_window_title(&format!("{port_name} · console"));
 
         let header = div()
+            .relative()
             .flex()
             .items_center()
             .justify_between()
@@ -616,7 +654,7 @@ impl Render for ConsoleView {
             .border_b_1()
             .border_color(rgb(p.line))
             .px(px(24.0))
-            .py(px(15.0))
+            .py(px(16.0))
             .child(
                 div()
                     .flex()
@@ -642,7 +680,7 @@ impl Render for ConsoleView {
                             )
                             .child(
                                 div()
-                                    .text_size(px(22.0))
+                                    .text_size(px(24.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(p.text))
                                     .child(port_name.clone()),
@@ -650,15 +688,15 @@ impl Render for ConsoleView {
                     )
                     .child(
                         div()
-                            .mt(px(6.0))
+                            .mt(px(4.0))
                             .flex()
                             .items_center()
                             .child(mono(elapsed_text(snap.elapsed_seconds), 12.0, p.text))
                             .when(!snap.build.trim().is_empty(), |this| {
                                 this.child(
                                     div()
-                                        .ml(px(14.0))
-                                        .text_size(px(11.5))
+                                        .ml(px(12.0))
+                                        .text_size(px(11.0))
                                         .text_color(rgb(p.muted))
                                         .child(format!("build {}", snap.build.trim())),
                                 )
@@ -673,8 +711,8 @@ impl Render for ConsoleView {
                                         .join("  ·  ");
                                     this.child(
                                         div()
-                                            .ml(px(14.0))
-                                            .text_size(px(11.5))
+                                            .ml(px(12.0))
+                                            .text_size(px(11.0))
                                             .text_color(rgb(p.muted))
                                             .child(rig),
                                     )
@@ -686,7 +724,7 @@ impl Render for ConsoleView {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(10.0))
+                    .gap(px(8.0))
                     .child(
                         widgets::secondary_button_sized(
                             "console-graphs",
@@ -732,8 +770,44 @@ impl Render for ConsoleView {
                             }
                             cx.notify();
                         })),
+                    )
+                    .child({
+                        #[cfg(target_os = "linux")]
+                        {
+                            super::app::window_controls_linux(
+                                p,
+                                _window.is_maximized(),
+                                |this, _, cx| this.allow_close(cx),
+                                cx,
+                            )
+                        }
+                        #[cfg(not(target_os = "linux"))]
+                        {
+                            div()
+                        }
+                    }),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(0.0))
+                    .right(px(0.0))
+                    .bottom(px(0.0))
+                    .h(px(2.0))
+                    .overflow_hidden()
+                    .child(
+                        div().h_full().bg(rgb(p.accent)).with_animation(
+                            "console-enter-accent",
+                            Animation::new(Duration::from_millis(560))
+                                .with_easing(ease_out_cubic)
+                                .with_max_fps(60.0),
+                            |el, t| el.w(gpui::relative(t)),
+                        ),
                     ),
-            );
+            )
+            .with_animation("console-enter-header", enter_animation(260, 0), |el, t| {
+                el.opacity(t).top(px(-8.0 * (1.0 - t)))
+            });
 
         let stats_text = {
             let mut parts = vec![if snap.line_count == 1 {
@@ -742,10 +816,10 @@ impl Render for ConsoleView {
                 format!("{} lines", snap.line_count)
             }];
             if snap.warn_count > 0 {
-                parts.push(format!("{} warnings", snap.warn_count));
+                parts.push(vl_core::count_text(snap.warn_count, "warning"));
             }
             if snap.error_count > 0 {
-                parts.push(format!("{} errors", snap.error_count));
+                parts.push(vl_core::count_text(snap.error_count, "error"));
             }
             parts.join("  ·  ")
         };
@@ -755,8 +829,8 @@ impl Render for ConsoleView {
             .items_center()
             .justify_between()
             .px(px(24.0))
-            .pt(px(13.0))
-            .pb(px(9.0))
+            .pt(px(12.0))
+            .pb(px(8.0))
             .child(
                 div()
                     .flex()
@@ -789,18 +863,27 @@ impl Render for ConsoleView {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(output_all.clone()));
                     this.copied = true;
                     cx.notify();
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(Duration::from_secs(2)).await;
+                        let _ = this.update(cx, |this, cx| {
+                            this.copied = false;
+                            cx.notify();
+                        });
+                    })
+                    .detach();
                 })),
             );
-        let output_body = widgets::panel_card(p, 10.0)
+        let output_body = widgets::panel_card(p, 16.0)
             .id("console-output-scroll")
             .flex_1()
             .min_h(px(0.0))
             .overflow_y_scroll()
+            .track_scroll(&self.output_scroll)
             .child(
                 div()
                     .p(px(16.0))
                     .font_family(super::fonts::mono())
-                    .text_size(px(13.5))
+                    .text_size(px(13.0))
                     .text_color(rgb(p.text))
                     .flex()
                     .flex_col()
@@ -809,7 +892,7 @@ impl Render for ConsoleView {
                     } else {
                         snap.lines
                             .iter()
-                            .map(|line| div().whitespace_nowrap().child(line.clone()))
+                            .map(|line| div().w_full().whitespace_normal().child(line.clone()))
                             .collect()
                     }),
             );
@@ -820,45 +903,55 @@ impl Render for ConsoleView {
             .flex()
             .flex_col()
             .px(px(24.0))
-            .pb(px(20.0))
+            .pb(px(24.0))
             .child(output_header)
             .child(output_body);
 
-        let body =
-            div()
-                .flex_1()
-                .min_h(px(0.0))
-                .flex()
-                .child(output_col)
-                .when(self.sidebar, |this| {
-                    this.child(
-                        div()
-                            .flex_none()
-                            .w(px(452.0))
-                            .h_full()
-                            .border_l_1()
-                            .border_color(rgb(p.line))
-                            .child(
-                                div()
-                                    .id("console-sidebar-scroll")
-                                    .size_full()
-                                    .overflow_y_scroll()
-                                    .px(px(20.0))
-                                    .pt(px(16.0))
-                                    .pb(px(22.0))
-                                    .child(dashboard(&snap, p)),
-                            ),
-                    )
-                });
+        let body = div()
+            .relative()
+            .flex_1()
+            .min_h(px(0.0))
+            .flex()
+            .child(output_col)
+            .when(self.sidebar, |this| {
+                this.child(
+                    div()
+                        .relative()
+                        .flex_none()
+                        .w(px(452.0))
+                        .h_full()
+                        .border_l_1()
+                        .border_color(rgb(p.line))
+                        .child(
+                            div()
+                                .id("console-sidebar-scroll")
+                                .size_full()
+                                .overflow_y_scroll()
+                                .px(px(24.0))
+                                .pt(px(16.0))
+                                .pb(px(24.0))
+                                .child(dashboard(&snap, p)),
+                        )
+                        .with_animation(
+                            "console-enter-sidebar",
+                            enter_animation(420, 90),
+                            |el, t| el.right(px(-16.0 * (1.0 - t))),
+                        ),
+                )
+            })
+            .with_animation("console-enter-body", enter_animation(340, 50), |el, t| {
+                el.opacity(t).top(px(10.0 * (1.0 - t)))
+            });
 
         let footer = div()
+            .relative()
             .flex()
             .items_center()
             .justify_between()
             .border_t_1()
             .border_color(rgb(p.line))
             .px(px(24.0))
-            .py(px(10.0))
+            .py(px(8.0))
             .child(div().text_size(px(11.0)).text_color(rgb(p.muted)).child(
                 if snap.status.trim().is_empty() {
                     if running {
@@ -875,6 +968,11 @@ impl Render for ConsoleView {
                     .text_size(px(11.0))
                     .text_color(rgb(p.muted))
                     .child("Stop ends the game. Live readings refresh every second."),
+            )
+            .with_animation(
+                "console-enter-footer",
+                enter_animation(320, 140),
+                |el, t| el.opacity(t).top(px(6.0 * (1.0 - t))),
             );
 
         let mut root = div()
@@ -903,9 +1001,9 @@ impl Render for ConsoleView {
                 )
                 .child(
                     div()
-                        .mt(px(6.0))
+                        .mt(px(4.0))
                         .mb(px(12.0))
-                        .text_size(px(12.0))
+                        .text_size(px(13.0))
                         .line_height(px(18.0))
                         .text_color(rgb(p.muted))
                         .child(

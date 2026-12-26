@@ -31,14 +31,20 @@ if [[ "${1:-}" == "--uninstall" ]]; then
     command -v update-desktop-database >/dev/null && update-desktop-database -q "$DATA/applications" || true
     if [[ "$PURGE" -eq 1 ]]; then
         # --purge also removes settings, caches and every port this launcher installed.
-        "$HERE/vicelauncher" --purge || true
-        echo "Removed the launcher entry, settings and ports."
+        if "$HERE/vicelauncher" --purge 2>/dev/null; then
+            echo "Removed the launcher entry, settings and ports."
+        else
+            echo "Removed the launcher entry. Settings are in $DATA/ViceLauncher and ports in the folder"
+            echo "you picked for them; delete those two folders to remove everything."
+        fi
     else
         echo "Removed the launcher entry. Settings and ports are kept; add --purge to remove them too."
     fi
     exit 0
 fi
 
+# A git checkout still starts the older Python client; the packages carry a program.
+if head -c 2 "$HERE/vicelauncher" | grep -q '^#!'; then
 python3 - <<'PY' || { echo "ViceLauncher needs Python 3 with PyGObject and GTK 4:"; \
     echo "  Fedora:        sudo dnf install python3-gobject gtk4"; \
     echo "  Debian/Ubuntu: sudo apt install python3-gi gir1.2-gtk-4.0"; \
@@ -47,6 +53,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: F401
 PY
+fi
 
 chmod +x "$HERE/vicelauncher"
 mkdir -p "$BIN" "$(dirname "$DESKTOP")" "$(dirname "$ICON")"

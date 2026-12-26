@@ -1,25 +1,49 @@
 pub mod actions;
 pub mod app;
+pub mod art;
 pub mod assets;
 pub mod console_window;
+pub mod controller_art;
+pub mod controller_diagram;
+pub mod controller_mesh;
+pub mod controller_model;
+pub mod controllers_mapping;
 pub mod dialogs;
+pub mod dropdown;
 pub mod failure;
 pub mod festive;
 pub mod fonts;
 pub mod glow_assets;
 pub mod icons;
+pub mod lifecycle;
+mod mcp_tools;
+pub mod onboarding;
+mod onboarding_tour;
 pub mod options;
+pub mod pad;
 pub mod pages;
 pub mod palette;
 pub mod palette_extra;
+pub mod port_screen;
+pub mod quick_find;
 pub mod review;
+pub mod reviews;
 pub mod save_manager;
+pub mod share;
 pub mod state;
+pub mod toast;
 pub mod tools;
+pub mod update_screen;
+pub mod whats_new;
 pub mod widgets;
 pub mod window_icon;
 
 /// Opens the single ViceLauncher window.
 pub fn run() {
-    app::run();
+    app::run_with_demo(false);
+}
+
+/// Opens ViceLauncher with the simulated demo controller already active.
+pub fn run_with_demo(demo: bool) {
+    app::run_with_demo(demo);
 }

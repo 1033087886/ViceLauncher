@@ -122,6 +122,8 @@
       VB.empty($("ports"), "The list comes back when the board does.");
       VB.empty($("latest"), "The reviews come back when the board does.");
     }
+    get("/api/mods").then((got) => VB.mods($("mods"), $("mods-note"), got))
+      .catch(() => { VB.empty($("mods"), "Not available right now."); $("mods-note").textContent = ""; });
     if (stats) { extras(stats); download(stats); }
     else for (const id of ["week", "daily", "rising", "records", "versions"]) VB.empty($(id), "Not available right now.");
   })();

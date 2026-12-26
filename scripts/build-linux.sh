@@ -4,6 +4,8 @@
 #   - dist/ViceLauncher-<version>-linux-x86_64.AppImage (single-file AppImage)
 #   - dist/ViceLauncher-<version>-linux-x86_64-SHA256SUMS.txt
 #
+# Build the launcher first: (cd rust && cargo build --release --locked -p vicelauncher)
+#
 # Usage:
 #   ./scripts/build-linux.sh [--version 1.0.3] [--out dist] [--tarball-only] [--fetch-appimagetool]
 set -euo pipefail
@@ -34,7 +36,7 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         -h|--help)
-            sed -n '2,10p' "$0"
+            sed -n '2,12p' "$0"
             exit 0
             ;;
         *)
@@ -45,8 +47,13 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ -z "$VERSION" ]]; then
-    VERSION="$(sed -n 's:.*<Version>\([0-9][0-9.]*\)</Version>.*:\1:p' "$HERE/src/ViceLauncher.csproj" | head -n 1)"
-    VERSION="${VERSION:-1.0.3}"
+    VERSION="$(sed -n 's:^version = "\(.*\)"$:\1:p' "$HERE/rust/Cargo.toml" | head -n 1)"
+fi
+
+BINARY="$HERE/rust/target/release/vicelauncher"
+if [[ ! -x "$BINARY" ]]; then
+    echo "Build the launcher first: (cd rust && cargo build --release --locked -p vicelauncher)" >&2
+    exit 1
 fi
 
 mkdir -p "$OUT_DIR"
@@ -57,22 +64,15 @@ trap 'rm -rf "$STAGE"' EXIT
 
 copy_payload() {
     local dest="$1"
-    mkdir -p "$dest/linux" "$dest/Recipes"
-    cp -a "$HERE/vicelauncher" "$HERE/install-linux.sh" "$HERE/uninstall-linux.sh" "$HERE/src/logo.png" "$HERE/src/logo-christmas.png" "$HERE/github.svg" "$HERE/LICENSE" "$HERE/README.md" "$dest/"
+    mkdir -p "$dest/Recipes"
+    cp -a "$BINARY" "$HERE/install-linux.sh" "$HERE/uninstall-linux.sh" "$HERE/src/logo.png" "$HERE/src/logo-christmas.png" "$HERE/LICENSE" "$HERE/README.md" "$dest/"
     # The runner catalogue and the known-build list come from the repository root.
     cp -a "$HERE/runners.json" "$HERE/game-builds.json" "$dest/"
     # Shipped fallbacks (tracker, mods) so the first start and the Mods tab work offline.
     mkdir -p "$dest/Data"
     cp -a "$HERE/Data/." "$dest/Data/"
     cp -a "$HERE/Recipes/"*.json "$dest/Recipes/"
-    # Pre-made saves that ship with a port keep the same layout as the repository.
-    if [ -d "$HERE/Saves" ]; then
-        mkdir -p "$dest/Saves"
-        cp -a "$HERE/Saves/." "$dest/Saves/"
-    fi
-    cp -a "$HERE/linux/vicelauncher" "$dest/linux/"
-    find "$dest/linux" -type d -name '__pycache__' -exec rm -rf {} +
-    find "$dest/linux" -type f -name '*.py[cod]' -delete
+    # The pre-made saves stay out: the launcher downloads one when it is added (Data/premade-saves.json).
     printf '%s\n' "$VERSION" > "$dest/VERSION"
     chmod +x "$dest/vicelauncher" "$dest/install-linux.sh" "$dest/uninstall-linux.sh"
 }
@@ -82,7 +82,7 @@ PKG_NAME="ViceLauncher-${VERSION}-linux-x86_64"
 TAR_STAGE="$STAGE/$PKG_NAME"
 copy_payload "$TAR_STAGE"
 TAR_OUT="$OUT_DIR/${PKG_NAME}.tar.gz"
-tar -C "$STAGE" -czf "$TAR_OUT" "$PKG_NAME"
+tar -C "$STAGE" -c "$PKG_NAME" | gzip -9 > "$TAR_OUT"
 echo "Built tarball:  $TAR_OUT"
 
 # 2. AppImage
@@ -137,30 +137,10 @@ set -euo pipefail
 HERE="$(dirname "$(readlink -f "$0")")"
 APP="$HERE/usr/share/vicelauncher/vicelauncher"
 
-# Headless CLI flags do not require GTK 4.
-for arg in "$@"; do
-    case "$arg" in
-        --selftest|--purge|--list-protons|--version|--help|-h)
-            exec python3 "$APP" "$@"
-            ;;
-    esac
-done
-
-if ! python3 -c 'import gi; gi.require_version("Gtk", "4.0"); from gi.repository import Gtk; assert (Gtk.get_major_version(), Gtk.get_minor_version()) >= (4, 10)' 2>/dev/null; then
-    MSG="ViceLauncher needs Python 3 with PyGObject and GTK 4.10+.
-
-Install them for your distribution:
-  Fedora:        sudo dnf install python3-gobject gtk4
-  Debian/Ubuntu: sudo apt install python3-gi gir1.2-gtk-4.0
-  Arch:          sudo pacman -S python-gobject gtk4"
-    echo "$MSG" >&2
-    if command -v zenity >/dev/null 2>&1; then
-        zenity --error --title="ViceLauncher" --text="$MSG" 2>/dev/null || true
-    elif command -v kdialog >/dev/null 2>&1; then
-        kdialog --error "$MSG" --title "ViceLauncher" 2>/dev/null || true
-    fi
-    exit 1
-fi
+# These print and exit; they should not touch the menu.
+case "${1:-}" in
+    --selftest|--version|--help|-h|--list) exec "$APP" "$@" ;;
+esac
 
 # Register this AppImage with the user's menu so desktop shells (Wayland and X11) can match
 # the window's application id to a desktop entry with the ViceLauncher icon. Leave an entry
@@ -205,11 +185,12 @@ DESKTOP
 }
 ensure_desktop
 
-exec python3 "$APP" "$@"
+exec "$APP" "$@"
 EOF
     chmod +x "$APPDIR/AppRun"
 
-    ARCH=x86_64 "$APPIMAGETOOL" --appimage-extract-and-run --no-appstream "$APPDIR" "$APPIMAGE_OUT"
+    ARCH=x86_64 "$APPIMAGETOOL" --appimage-extract-and-run --no-appstream \
+        --mksquashfs-opt -Xcompression-level --mksquashfs-opt 22 "$APPDIR" "$APPIMAGE_OUT"
     chmod +x "$APPIMAGE_OUT"
     echo "Built AppImage: $APPIMAGE_OUT"
 fi
@@ -244,14 +225,14 @@ Version: $VERSION
 Section: games
 Priority: optional
 Architecture: amd64
-Depends: python3, python3-gi, gir1.2-gtk-4.0
+Depends: libc6 (>= 2.39), libfontconfig1, libfreetype6, libxkbcommon0, libxkbcommon-x11-0, libxcb1, libdbus-1-3, libwayland-client0, libvulkan1
 Maintainer: ViceLauncher maintainers <luckyhead11@users.noreply.github.com>
 Homepage: https://luckyhead11.github.io/ViceLauncher/
 Description: Launcher for the public GTA VI PC port projects
  Installs the ports you pick into a workspace on the game's drive, links the game instead of
  copying it, and runs Windows builds through Proton. Removes with: sudo apt remove vicelauncher
 EOF
-    dpkg-deb --build --root-owner-group "$DEB_ROOT" "$DEB_OUT" >/dev/null
+    dpkg-deb -Zxz -z9 --build --root-owner-group "$DEB_ROOT" "$DEB_OUT" >/dev/null
     echo "Built Debian:   $DEB_OUT"
 else
     echo "dpkg-deb not found; skipping the .deb" >&2
@@ -284,11 +265,10 @@ Name:           vicelauncher
 Version:        %{version}
 Release:        1%{?dist}
 Summary:        Launcher for the public GTA VI PC port projects
-License:        MIT
+License:        Apache-2.0
 URL:            https://luckyhead11.github.io/ViceLauncher/
-Requires:       python3
-Requires:       python3-gobject
-Requires:       gtk4
+# rpm reads the linked libraries from the program itself; Vulkan is opened while it runs.
+Requires:       libvulkan.so.1()(64bit)
 BuildArch:      x86_64
 
 %description
@@ -313,7 +293,7 @@ install -Dm644 %{_sourcedir}/icon.png %{buildroot}/usr/share/icons/hicolor/256x2
 %changelog
 EOF
     if rpmbuild -bb --define "_topdir $RPM_TOP" --define "version $VERSION" \
-            --define "_build_id_links none" "$RPM_TOP/SPECS/vicelauncher.spec" >/dev/null 2>&1; then
+            --define "_build_id_links none" --define "_binary_payload w19.zstdio" "$RPM_TOP/SPECS/vicelauncher.spec" >/dev/null 2>&1; then
         BUILT_RPM="$(find "$RPM_TOP/RPMS" -name '*.rpm' -type f | head -n 1)"
         if [[ -n "$BUILT_RPM" ]]; then
             cp -f "$BUILT_RPM" "$RPM_OUT"
@@ -329,7 +309,7 @@ fi
 # 5. Portable zip of the tarball tree, for people who prefer one.
 ZIP_OUT="$OUT_DIR/${PKG_NAME}.zip"
 if command -v zip >/dev/null 2>&1; then
-    ( cd "$STAGE" && zip -qr "$ZIP_OUT" "$PKG_NAME" )
+    ( cd "$STAGE" && zip -9qr "$ZIP_OUT" "$PKG_NAME" )
     echo "Built zip:      $ZIP_OUT"
 else
     echo "zip not found; skipping the .zip" >&2

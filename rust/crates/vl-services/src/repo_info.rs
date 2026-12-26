@@ -62,20 +62,14 @@ enum Forge {
     GitLab,
 }
 
+use crate::updater::strip_git_suffix;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Target {
     forge: Forge,
     host: String,
     owner: String,
     name: String,
-}
-
-fn strip_git_suffix(text: &str) -> &str {
-    if text.len() >= 4 && text.as_bytes()[text.len() - 4..].eq_ignore_ascii_case(b".git") {
-        &text[..text.len() - 4]
-    } else {
-        text
-    }
 }
 
 fn parse_target(raw: &str) -> Option<Target> {
@@ -232,9 +226,17 @@ pub fn clean_readme_about(markdown: &str) -> String {
         index += 1;
     }
     let mut paragraph: Vec<String> = Vec::new();
+    let mut in_code = false;
     while index < lines.len() {
         let raw = lines[index].trim();
         index += 1;
+        if raw.starts_with("```") {
+            in_code = !in_code;
+            continue;
+        }
+        if in_code {
+            continue;
+        }
         if raw.is_empty() {
             if !paragraph.is_empty() {
                 break;
@@ -247,7 +249,6 @@ pub fn clean_readme_about(markdown: &str) -> String {
             || raw.starts_with("[![")
             || raw.starts_with('<')
             || raw.starts_with('|')
-            || raw.starts_with("```")
             || raw.starts_with("---")
             || raw.starts_with("===")
             || raw.starts_with('>')
@@ -445,6 +446,14 @@ pub fn refresh_missing(local_root: &Path, settings: &Settings, rows: &[PortRow])
             // GitHub's limit is shared by every request from this connection: stop here.
             break;
         }
+        // A failed lookup must not wipe the text from an earlier one.
+        let info = match cache.get(&key) {
+            Some(old) if info.about.trim().is_empty() => RepoInfo {
+                about: old.about.clone(),
+                ..info
+            },
+            _ => info,
+        };
         cache.insert(key, info);
         dirty = true;
     }

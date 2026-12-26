@@ -163,6 +163,53 @@ fn find_crash_log(text: &str) -> Option<String> {
     None
 }
 
+/// Why Linux ended the game (`_signal_info` in the Python client).
+#[cfg(unix)]
+fn signal_failure(signal: i32) -> FailureInfo {
+    match signal {
+        11 => port(
+            "the game crashed with a segmentation fault (SIGSEGV)",
+            "The port touched memory it does not own and Linux stopped it. This happens inside the game or its graphics driver path, not in the launcher.",
+            "Look for a newer build of the port, or try another Proton version in Settings.",
+        ),
+        6 => port(
+            "the game aborted itself (SIGABRT)",
+            "Something inside the port (or a library it loaded) decided it could not continue and called abort().",
+            "Try a newer build of the port; its log has the line that stopped it.",
+        ),
+        4 => port(
+            "the game used a CPU instruction this PC cannot run (SIGILL)",
+            "The port was built for a newer instruction set than this processor provides.",
+            "Use another build of the port.",
+        ),
+        8 => port(
+            "the game divided by zero (SIGFPE)",
+            "A calculation inside the port failed.",
+            "Try a newer build of the port.",
+        ),
+        7 => env(
+            "the game hit a bus error (SIGBUS)",
+            "A memory-mapped file disappeared or the disk returned an error while the game read it.",
+            "Check the drive and the game folder, and keep the ports folder on a local disk.",
+        ),
+        9 => env(
+            "the game was killed (SIGKILL)",
+            "Something outside the port ended it at once, most often the kernel's out-of-memory killer when RAM and swap ran out.",
+            "Close other programs, add swap, or pick a port profile that uses less memory. `journalctl -k | grep -i oom` shows whether memory ran out.",
+        ),
+        1 | 2 | 15 => env(
+            "the game was stopped from outside",
+            "The process received a request to quit from the system or another program.",
+            "Launch it again; if it keeps happening, check what else is closing it.",
+        ),
+        _ => port(
+            format!("the game was stopped by signal {signal}"),
+            "The process ended on a signal rather than exiting by itself.",
+            "Try a newer build of the port.",
+        ),
+    }
+}
+
 fn unknown_failure(exit_code: i32, text: &str) -> FailureInfo {
     if contains_ci(text, "panicked at") {
         return port(
@@ -204,7 +251,7 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
         return env(
             "this Direct3D 12 cannot run the translated shaders",
             "The port needs Shader Model 6.6 with directly indexed descriptor heaps. Windows 10's own Direct3D 12 does not provide it (Windows 11 does, or Windows 10 with the Agility SDK beside the executable). Under Proton it depends on the vkd3d-proton build the Proton version carries.",
-            "On Windows, use Windows 11 or keep the port's D3D12\\D3D12Core.dll beside its exe. On Linux, try Proton Experimental or a newer Proton.",
+            "On Windows, use Windows 11 or keep the port's D3D12\\D3D12Core.dll beside its exe. On Linux, try Proton Experimental or a newer Proton; Whiplash also asks for a high-end AMD card and 64 GB of RAM, and an integrated GPU is below it.",
         );
     }
     if contains_ci(&text, "os error 4551")
@@ -222,7 +269,7 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
         return env(
             "GitHub took this port's repository down (DMCA)",
             "GitHub answered the clone with a 403 and a takedown notice: the repository no longer exists for anyone. Nothing on this PC is at fault, and retrying the same address cannot work.",
-            "Update ViceLauncher: a newer build may carry a mirror for this port. Otherwise open Tools and use Change repository link to point it at a copy, or wait for the port to be updated.",
+            "The launcher looked for a copy and found none, or copies are switched off in Settings, Updates. Open Tools and use Change repository link to point it at a copy, or wait for the port to be updated.",
         );
     }
     if code != 0 && contains_ci(&text, "memory allocation of") && contains_ci(&text, "bytes failed")
@@ -250,10 +297,51 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
         );
     }
     if contains_ci(&text, "of the game's archives are not beside") {
+        let mut listed = text.as_str();
+        if let Some(colon) = listed.to_ascii_lowercase().find("not beside")
+            && let Some(rest) = listed[colon..].find(':')
+        {
+            listed = listed[colon + rest + 1..]
+                .split('\n')
+                .next()
+                .unwrap_or("")
+                .trim();
+        }
+        let listed = if listed == text { "" } else { listed };
         return port(
             "the port cannot find the game's archives in its folder",
-            "Before starting, the port checks that the game's archives sit beside the title exe and stopped because some of them are missing. The launcher links your game folder into the port when it installs, so this means the game folder did not have them then, or the port's folder is out of date. Antivirus often quarantines parts of a repack, which looks exactly like this.",
+            format!(
+                "Before starting, the port checks that the game's archives sit beside the title exe and stopped because {} are missing. The launcher links your game folder into the port when it installs, so this means the game folder did not have them then, or the port's folder is out of date. Antivirus often quarantines parts of a repack, which looks exactly like this.",
+                if listed.is_empty() {
+                    "some of them"
+                } else {
+                    listed
+                }
+            ),
             "Check your game folder for those files (Windows Security > Protection history shows quarantined items), then use Tools > Check game files > Repair install so they are linked in. If they are missing from the game folder too, re-extract them from your download.",
+        );
+    }
+    if code != 0
+        && [
+            "0x887A0005",
+            "0x887A0006",
+            "GPU device removed",
+            "graphics driver lost the card",
+        ]
+        .iter()
+        .any(|sign| contains_ci(&text, sign))
+    {
+        let advice = if contains_ci(&text, "larp") && contains_ci(&text, "RADV") {
+            "In the port's options, turn on \"Radeon crash fix (Linux)\". If it started after an update, also set \"New speed options\" to off. On integrated graphics, use the Series S profile, 1280x720 and lower texture detail."
+        } else if contains_ci(&text, "larp") {
+            "If it started after an update, set \"New speed options\" to off in the port's options. Otherwise lower the resolution and texture detail, and update the graphics driver."
+        } else {
+            "Lower the resolution and texture detail, turn off overclocks, and update the graphics driver. If it started after an update of the port, go back to the version before it."
+        };
+        return port(
+            "the graphics card stopped responding",
+            "The graphics driver reset the card while the port was using it. That happens when a frame takes too long, video memory runs out, or the port sends the card something its driver cannot handle.",
+            advice,
         );
     }
     if code != 0 {
@@ -327,6 +415,15 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
             "Try a newer build of the port. The line just before the break in the log names what failed; the port's own tracker is the right place for it.",
         );
     }
+    #[cfg(unix)]
+    if let Some(signal) = match exit_code {
+        -64..=-2 => Some(-exit_code),
+        // The shell's own spelling of "ended by signal N".
+        129..=192 => Some(exit_code - 128),
+        _ => None,
+    } {
+        return signal_failure(signal);
+    }
     match code {
         0xC000_0005 => port(
             "the game crashed with an access violation",
@@ -378,6 +475,16 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
             "Windows stopped the port with a fail-fast abort - the same exit code a Rust panic produces. Something inside the port decided it could not continue.",
             "Try a newer build of the port; its log has the line that stopped it.",
         ),
+        3011 => port(
+            "Coroq closed so it can start again",
+            "A setting you changed in its menu only takes effect after a restart.",
+            "Press Play again.",
+        ),
+        1_313_817_424 => env(
+            "this processor is too old for the port",
+            "Coroq needs a processor with AVX2, and this one does not have it.",
+            "Pick another port for this PC.",
+        ),
         0xC000_041D => port(
             "the game threw an exception in a callback and was stopped",
             "The port reported a fatal error to Windows itself.",
@@ -424,13 +531,33 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
 /// Classifies an install error the way the WPF installer dialog does.
 pub fn classify_install(message: &str) -> FailureInfo {
     let text = strip(message);
+    // First, because a threat can have any name.
+    if text.contains(crate::virus::STOPPED) {
+        return port(
+            "the virus check found something in the download",
+            format!("{}.", text.trim().trim_end_matches('.')),
+            "Look at the port's page to see if others report the same. Only its author can say what the file does.",
+        );
+    }
     if contains_ci(&text, "Repository unavailable due to DMCA")
         || (contains_ci(&text, "DMCA") && contains_ci(&text, "takedown"))
     {
         return env(
             "GitHub took this port's repository down (DMCA)",
             "GitHub answered the clone with a 403 and a takedown notice: the repository no longer exists for anyone. Nothing on this PC is at fault, and retrying the same address cannot work.",
-            "Update ViceLauncher first: newer builds carry mirrors for removed repositories. Otherwise open Tools and use Change repository link to point it at a copy, or wait for the port to be updated.",
+            "The launcher looked for a copy and found none, or copies are switched off in Settings, Updates. Open Tools and use Change repository link to point it at a copy, or wait for the port to be updated.",
+        );
+    }
+    // Found and first fixed by timorjay in pull request 350.
+    if regex::Regex::new(
+        r"(?i)\b(?:HTTP(?: Error|/[0-9.]+)?\s+|success:\s*|returned error:\s*)451(?:\s|[:.,)]|$)",
+    )
+    .is_ok_and(|status| status.is_match(&text))
+    {
+        return env(
+            "the download is blocked for legal reasons (HTTP 451)",
+            "The site that hosts this port reported a legal restriction, so the file cannot be fetched from there. Nothing on this PC is at fault, and retrying the same address will not help.",
+            "The launcher looked for a copy and found none, or copies are switched off in Settings, Updates. Open Tools and use Change repository link to point it at a copy, or wait for the port to be updated.",
         );
     }
     if contains_ci(&text, "rate limit") || text.contains("403") {
@@ -464,6 +591,9 @@ pub fn classify_install(message: &str) -> FailureInfo {
     if contains_ci(&text, "no space")
         || contains_ci(&text, "not enough space")
         || contains_ci(&text, "0x80070070")
+        // Windows and Linux in any language.
+        || contains_ci(&text, "(os error 112)")
+        || contains_ci(&text, "(os error 28)")
         || contains_ci(&text, "disk full")
     {
         return env(
@@ -597,11 +727,12 @@ pub fn history_note(local_root: &Path, exit_code: i32, output: &str) -> Option<S
     );
     let previous = previous?;
     let minutes = (now - previous) / 60;
-    Some(if minutes < 90 {
-        format!("The same failure happened {} minutes ago.", minutes.max(1))
-    } else {
-        "The same failure happened earlier today.".to_owned()
-    })
+    let ago = match minutes {
+        ..90 => vl_core::count_text(minutes.max(1), "minute"),
+        90..2880 => vl_core::count_text(minutes / 60, "hour"),
+        _ => vl_core::count_text(minutes / 1440, "day"),
+    };
+    Some(format!("The same failure happened {ago} ago."))
 }
 
 fn parse_iso_seconds(raw: &str) -> Option<i64> {
@@ -648,12 +779,24 @@ fn iso_utc(seconds: i64) -> String {
 
 // ------------------------------------------------------------------------------------ reports
 
+/// Replaces a path in every spelling a log may use: as it is, escaped as in JSON, and with
+/// forward slashes.
+fn hide_path(text: &str, path: &str, placeholder: &str) -> String {
+    let mut out = ci_replace(text, path, placeholder);
+    if path.contains('\\') {
+        out = ci_replace(&out, &path.replace('\\', "\\\\"), placeholder);
+        out = ci_replace(&out, &path.replace('\\', "/"), placeholder);
+    }
+    out
+}
+
 fn ci_replace(text: &str, value: &str, placeholder: &str) -> String {
     if value.trim().is_empty() {
         return text.to_owned();
     }
-    let lower = text.to_lowercase();
-    let needle = value.to_lowercase();
+    // ASCII-only folding keeps byte offsets identical to `text`, so slicing stays on char boundaries.
+    let lower = text.to_ascii_lowercase();
+    let needle = value.to_ascii_lowercase();
     let mut out = String::with_capacity(text.len());
     let mut index = 0;
     while let Some(pos) = lower[index..].find(&needle) {
@@ -679,20 +822,20 @@ pub fn sanitize(
     let mut result = text.to_owned();
     if let Some(port_id) = port_id {
         let port_dir = crate::store::port_dir(local_root, settings, port_id);
-        result = ci_replace(&result, &port_dir.to_string_lossy(), "<port folder>");
+        result = hide_path(&result, &port_dir.to_string_lossy(), "<port folder>");
     }
     let workspace = crate::ports::workspace_path(local_root, settings);
-    result = ci_replace(&result, &workspace.to_string_lossy(), "<ports folder>");
+    result = hide_path(&result, &workspace.to_string_lossy(), "<ports folder>");
     if let Some(game) = settings.game_folder() {
-        result = ci_replace(&result, game, "<game folder>");
+        result = hide_path(&result, game, "<game folder>");
     }
-    result = ci_replace(
+    result = hide_path(
         &result,
         &local_root.to_string_lossy(),
         "%LOCALAPPDATA%\\ViceLauncher",
     );
     if let Ok(profile) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
-        result = ci_replace(&result, &profile, "%USERPROFILE%");
+        result = hide_path(&result, &profile, "%USERPROFILE%");
     }
     result
 }
@@ -878,8 +1021,9 @@ pub fn save_diagnostics(
     port_logs.sort_by_key(|entry| std::cmp::Reverse(entry.0));
     for (_, path) in port_logs.into_iter().take(4) {
         if let Ok(mut file) = fs::File::open(&path) {
-            let mut text = String::new();
-            let _ = file.read_to_string(&mut text);
+            let mut bytes = Vec::new();
+            let _ = file.read_to_end(&mut bytes);
+            let text = String::from_utf8_lossy(&bytes);
             if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
                 add(
                     &mut writer,
@@ -941,10 +1085,10 @@ pub fn port_log_fallback_tail(
     let Some(path) = latest_port_log(local_root, settings, port_id) else {
         return String::new();
     };
-    let Ok(raw) = fs::read_to_string(path) else {
+    let Ok(raw) = fs::read(path) else {
         return String::new();
     };
-    tail(&raw, max_lines)
+    tail(&String::from_utf8_lossy(&raw), max_lines)
 }
 
 #[cfg(test)]
@@ -968,12 +1112,37 @@ mod tests {
     fn install_classifier_and_issue_url_match() {
         let info = classify_install("rate limit exceeded");
         assert_eq!(info.kind, FailureKind::Environment);
+        for blocked in [
+            "Response status code does not indicate success: 451 (Unknown).",
+            "https://example.org/build.zip: HTTP 451",
+        ] {
+            let info = classify_install(blocked);
+            assert!(info.reason.contains("451"));
+            assert!(!info.offer_issue());
+        }
+        assert!(classify_install("unexpected reply for build-451.zip").offer_issue());
+        let lost = classify(
+            5,
+            "larp: host GPU failure: host GPU device removed after 2 submissions; device removed: 0x887A0005\nnote: the graphics driver lost the card (RADV, Mesa 26.3.2).",
+        );
+        assert!(lost.advice.contains("Radeon crash fix (Linux)"));
         let info = classify_install("weird new error");
         assert!(info.offer_issue());
         let body = "**What happened**\nInstall failed";
         let url = issue_url("Install failed: vodka", body);
         assert!(url.starts_with("https://github.com/LuckyHead11/ViceLauncher/issues/new?title="));
         assert!(url.contains("labels=bug"));
+    }
+
+    #[test]
+    fn paths_are_hidden_however_they_are_spelled() {
+        for text in [
+            "C:\\Users\\kim\\a",
+            "\"C:\\\\Users\\\\kim\\\\a\"",
+            "c:/users/kim/a",
+        ] {
+            assert!(!hide_path(text, "C:\\Users\\kim", "<home>").contains("kim"));
+        }
     }
 
     #[test]

@@ -21,6 +21,8 @@ pub struct Palette {
     pub chart_grid: u32,
     pub chart_pink: u32,
     pub tab_line: [u32; 4],
+    /// Accessibility: hide decorative background washes for contrast or comfort.
+    pub reduced_effects: bool,
 }
 
 /// Appearance options in menu order, including the desktop-following System choice.
@@ -64,6 +66,7 @@ pub const PALETTES: [Palette; 13] = [
         chart_grid: 0x23282E,
         chart_pink: 0xF2508C,
         tab_line: [0x8468FF, 0xC64BEC, 0xFF4F8B, 0xFFBE66],
+        reduced_effects: false,
     },
     Palette {
         id: "light",
@@ -86,6 +89,7 @@ pub const PALETTES: [Palette; 13] = [
         chart_grid: 0xE7E7E1,
         chart_pink: 0xC92A63,
         tab_line: [0x5B3FE0, 0xB03BD6, 0xE82E70, 0xD08A35],
+        reduced_effects: false,
     },
     Palette {
         id: "nord",
@@ -108,6 +112,7 @@ pub const PALETTES: [Palette; 13] = [
         chart_grid: 0x4C566A,
         chart_pink: 0xC9A5C3,
         tab_line: [0x81A1C1, 0x88C0D0, 0xC9A5C3, 0xEBCB8B],
+        reduced_effects: false,
     },
     Palette {
         id: "tokyo",
@@ -130,6 +135,7 @@ pub const PALETTES: [Palette; 13] = [
         chart_grid: 0x3B4261,
         chart_pink: 0xBB9AF7,
         tab_line: [0x7AA2F7, 0xBB9AF7, 0xF7768E, 0xE0AF68],
+        reduced_effects: false,
     },
     Palette {
         id: "catppuccin",
@@ -152,6 +158,7 @@ pub const PALETTES: [Palette; 13] = [
         chart_grid: 0x45475A,
         chart_pink: 0xF5C2E7,
         tab_line: [0x89B4FA, 0xCBA6F7, 0xF38BA8, 0xFAB387],
+        reduced_effects: false,
     },
     Palette {
         id: "gruvbox",
@@ -174,6 +181,7 @@ pub const PALETTES: [Palette; 13] = [
         chart_grid: 0x665C54,
         chart_pink: 0xE3A2B4,
         tab_line: [0x93BBA8, 0xFABD2F, 0xFE8019, 0xE3A2B4],
+        reduced_effects: false,
     },
     Palette {
         id: "rosepine",
@@ -196,6 +204,7 @@ pub const PALETTES: [Palette; 13] = [
         chart_grid: 0xD9CFC7,
         chart_pink: 0xA55369,
         tab_line: [0x6F5A8E, 0xB4637A, 0xD7827E, 0xBD8228],
+        reduced_effects: false,
     },
     Palette {
         id: "dracula",
@@ -218,6 +227,7 @@ pub const PALETTES: [Palette; 13] = [
         chart_grid: 0x3B3E4F,
         chart_pink: 0xFF79C6,
         tab_line: [0x8BE9FD, 0xBD93F9, 0xFF79C6, 0xF1FA8C],
+        reduced_effects: false,
     },
     Palette {
         id: "onedark",
@@ -240,6 +250,7 @@ pub const PALETTES: [Palette; 13] = [
         chart_grid: 0x3E4451,
         chart_pink: 0xC678DD,
         tab_line: [0x56B6C2, 0x61AFEF, 0xC678DD, 0xE5C07B],
+        reduced_effects: false,
     },
     Palette {
         id: "monokai",
@@ -262,6 +273,7 @@ pub const PALETTES: [Palette; 13] = [
         chart_grid: 0x49483E,
         chart_pink: 0xF92672,
         tab_line: [0x66D9EF, 0xA6E22E, 0xFD971F, 0xF92672],
+        reduced_effects: false,
     },
     Palette {
         id: "solarized",
@@ -284,6 +296,7 @@ pub const PALETTES: [Palette; 13] = [
         chart_grid: 0x586E75,
         chart_pink: 0xD33682,
         tab_line: [0x2AA198, 0x268BD2, 0x6C71C4, 0xB58900],
+        reduced_effects: false,
     },
     Palette {
         id: "everforest",
@@ -306,6 +319,7 @@ pub const PALETTES: [Palette; 13] = [
         chart_grid: 0x475258,
         chart_pink: 0xD699B6,
         tab_line: [0x83C092, 0xA7C080, 0xD699B6, 0xDBBC7F],
+        reduced_effects: false,
     },
     Palette {
         id: "kanagawa",
@@ -328,6 +342,7 @@ pub const PALETTES: [Palette; 13] = [
         chart_grid: 0x363646,
         chart_pink: 0xD27E99,
         tab_line: [0x7E9CD8, 0x957FB8, 0xD27E99, 0xE6C384],
+        reduced_effects: false,
     },
 ];
 
@@ -338,6 +353,85 @@ pub fn palette(pref: &str, system_dark: bool) -> &'static Palette {
         .iter()
         .find(|palette| palette.id == id)
         .unwrap_or(&PALETTES[0])
+}
+
+fn mix_hex(from: u32, to: u32, t: f32) -> u32 {
+    let channel = |shift: u32| {
+        let a = ((from >> shift) & 0xFF) as f32;
+        let b = ((to >> shift) & 0xFF) as f32;
+        (a + (b - a) * t).round().clamp(0.0, 255.0) as u32
+    };
+    (channel(16) << 16) | (channel(8) << 8) | channel(0)
+}
+
+fn apply_accessibility(
+    mut p: Palette,
+    high_contrast: bool,
+    color_blind: bool,
+    reduce_effects: bool,
+) -> Palette {
+    if high_contrast {
+        p.muted = mix_hex(p.muted, p.text, 0.45);
+        p.line = mix_hex(p.line, p.text, 0.50);
+        p.tab = p.text;
+        p.chart_grid = mix_hex(p.chart_grid, p.text, 0.35);
+        p.reduced_effects = true;
+    }
+    if color_blind {
+        // Okabe-Ito style blue-green, vermilion and yellow instead of green and red.
+        if p.dark {
+            p.success = 0x3DDC97;
+            p.success_text = 0x111316;
+            p.danger = 0xFF8A5B;
+            p.warn = 0xF2D35B;
+        } else {
+            p.success = 0x007A5E;
+            p.success_text = 0xFFFFFF;
+            p.danger = 0xB44700;
+            p.warn = 0x7A5600;
+        }
+    }
+    if reduce_effects {
+        p.reduced_effects = true;
+    }
+    p
+}
+
+/// Palette after the Accessibility settings are applied. The base choice is returned
+/// unchanged when every accessibility switch is off.
+pub fn accessible_palette(
+    pref: &str,
+    system_dark: bool,
+    high_contrast: bool,
+    color_blind: bool,
+    reduce_effects: bool,
+) -> &'static Palette {
+    let base = palette(pref, system_dark);
+    if !high_contrast && !color_blind && !reduce_effects {
+        return base;
+    }
+    let base_ix = PALETTES
+        .iter()
+        .position(|candidate| std::ptr::eq(candidate, base))
+        .unwrap_or(0);
+    let flags =
+        (high_contrast as usize) | ((color_blind as usize) << 1) | ((reduce_effects as usize) << 2);
+    static CACHE: std::sync::OnceLock<Vec<Palette>> = std::sync::OnceLock::new();
+    let all = CACHE.get_or_init(|| {
+        let mut all = Vec::with_capacity(PALETTES.len() * 8);
+        for base in &PALETTES {
+            for flags in 0..8 {
+                all.push(apply_accessibility(
+                    *base,
+                    flags & 1 != 0,
+                    flags & 2 != 0,
+                    flags & 4 != 0,
+                ));
+            }
+        }
+        all
+    });
+    &all[base_ix * 8 + flags]
 }
 
 #[cfg(test)]
@@ -437,6 +531,62 @@ mod tests {
         for palette in &PALETTES {
             assert!(palette.tab_line.iter().all(|color| *color != 0));
         }
+    }
+
+    fn relative_luminance(color: u32) -> f32 {
+        let channel = |shift: u32| {
+            let c = ((color >> shift) & 0xFF) as f32 / 255.0;
+            if c <= 0.03928 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    }
+
+    fn contrast_ratio(a: u32, b: u32) -> f32 {
+        let (la, lb) = (relative_luminance(a), relative_luminance(b));
+        let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    #[test]
+    fn accessibility_palettes_keep_clear_contrast_and_hide_effects() {
+        for theme in ["dark", "light", "nord", "tokyo"] {
+            let base = palette(theme, true);
+            let hc = accessible_palette(theme, true, true, false, false);
+            assert!(hc.reduced_effects, "{theme} high contrast hides washes");
+            assert!(
+                contrast_ratio(hc.muted, hc.window) > contrast_ratio(base.muted, base.window),
+                "{theme} muted contrast"
+            );
+            assert!(
+                contrast_ratio(hc.line, hc.window) > contrast_ratio(base.line, base.window),
+                "{theme} line contrast"
+            );
+            let cb = accessible_palette(theme, true, false, true, false);
+            for status in [cb.success, cb.warn, cb.danger] {
+                assert!(
+                    contrast_ratio(status, cb.window) >= 4.5,
+                    "{theme} status {status:06X} on window"
+                );
+            }
+            assert_ne!(cb.success, cb.danger);
+            assert_ne!(cb.danger, cb.warn);
+            assert_ne!(cb.success, cb.warn);
+            assert!(
+                contrast_ratio(cb.success_text, cb.success) >= 4.5,
+                "{theme} success button text"
+            );
+        }
+        let base = palette("dark", true);
+        assert!(std::ptr::eq(
+            accessible_palette("dark", true, false, false, false),
+            base
+        ));
+        let effects = accessible_palette("dark", true, false, false, true);
+        assert!(effects.reduced_effects);
     }
 
     #[test]

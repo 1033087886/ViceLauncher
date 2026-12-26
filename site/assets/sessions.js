@@ -30,7 +30,7 @@
     const groups = {};
     for (const r of rows) (groups[r.port] ||= []).push(r);
     VB.table($("ports"), { rows: Object.entries(groups).map(([id, g]) => ({ id, name: g[0].name, runs: g.length, avg: weighted(g, "avg"), low1: weighted(g, "low1"), time: g.reduce((t, r) => t + r.seconds, 0) })), sort: { key: "avg" }, limit: 10, empty: "No run matches.", cols: [
-      { key: "name", label: "Port", cell: (r) => link("port.html?id=" + encodeURIComponent(r.id), r.name, "strong") },
+      { key: "name", label: "Port", cell: (r) => r.id === "custom" ? r.name : link("port.html?id=" + encodeURIComponent(r.id), r.name, "strong") },
       { key: "runs", label: "Runs", num: true },
       { key: "avg", label: "Average fps", num: true, cell: (r) => one(r.avg) },
       { key: "low1", label: "1% low", num: true, cell: (r) => one(r.low1) },

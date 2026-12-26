@@ -1,46 +1,34 @@
+use super::super::pad::PadFocusExt;
 use gpui::prelude::*;
 use gpui::{
-    AnimationExt as _, AnyElement, Context, Div, FontWeight, PathBuilder, Role, SharedString,
-    canvas, div, point, px, rgb,
+    AnyElement, Context, Div, FontWeight, PathBuilder, Role, SharedString, canvas, div, point, px,
+    rgb,
 };
 
 use super::super::app::LauncherApp;
+use super::super::dropdown;
 use super::super::palette::Palette;
 use super::super::palette_extra::extra;
 use super::super::state::Tab;
 use super::super::widgets::{self, Glow};
-use vl_services::sessions::{self, BandTone, SessionBand, SessionReport, SystemSample};
-
-const MONO: &str = "Cascadia Mono";
+use vl_services::sessions::{
+    self, BandTone, PlayBucket, SessionBand, SessionReport, Steadiness, SystemSample,
+};
 
 fn mono(text: impl Into<SharedString>, size: f32, color: u32) -> Div {
     let text: SharedString = text.into();
     div()
-        .font_family(MONO)
-        .text_size(px(size))
+        .font_family(super::super::fonts::mono())
+        .text_size(px(super::super::widgets::type_size(size)))
         .text_color(rgb(color))
         .child(text)
 }
 
-fn caps(text: impl Into<SharedString>, size: f32, p: &Palette) -> Div {
-    let text: SharedString = text.into();
-    div()
-        .text_size(px(size))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(p.muted))
-        .child(text)
+fn build_text(report: &SessionReport) -> String {
+    vl_services::updater::short(&report.build)
 }
 
-fn build_text(report: &SessionReport) -> &str {
-    let trimmed = report.build.trim();
-    if trimmed.is_empty() {
-        "unknown"
-    } else {
-        trimmed
-    }
-}
-
-fn page_root(p: &Palette, scroll_id: &'static str, content: Div) -> AnyElement {
+fn page_root(p: &Palette, scroll_id: &'static str, content: impl IntoElement) -> AnyElement {
     div()
         .relative()
         .size_full()
@@ -62,685 +50,1279 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
     {
         return render_detail(app, report, p, cx);
     }
+    let run = |key: &String| app.sessions.reports.iter().find(|row| row.key == *key);
+    if let [first, second] = app.sessions_compare.as_slice()
+        && let (Some(first), Some(second)) = (run(first), run(second))
+    {
+        return render_compare(first, second, p, cx);
+    }
     render_home(app, p, cx)
 }
 
 // ------------------------------------------------------------------------------------ statistics home
 
-fn filter_group(label: &'static str, field: impl gpui::IntoElement, p: &Palette) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .mr(px(12.0))
-        .mb(px(8.0))
-        .child(widgets::eyebrow(label, p))
-        .child(div().mt(px(5.0)).child(field))
-}
-
-fn summary_cell(value: String, label: &'static str, color: u32, p: &Palette) -> Div {
-    div()
-        .flex_1()
-        .min_w(px(0.0))
-        .mr(px(10.0))
-        .child(
-            mono(value, 23.0, color)
-                .font_weight(FontWeight::SEMIBOLD)
-                .whitespace_nowrap()
-                .overflow_hidden()
-                .text_ellipsis(),
-        )
-        .child(widgets::eyebrow(label, p).mt(px(2.0)))
-}
-
-fn port_header_cell(text: &'static str, width: Option<f32>, p: &Palette) -> Div {
-    let cell = div()
-        .text_size(px(9.5))
+fn big(text: impl Into<SharedString>, p: &Palette) -> Div {
+    mono(text, 32.0, p.text)
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(p.muted))
-        .whitespace_nowrap();
-    match width {
-        Some(width) => cell
-            .w(px(width))
-            .text_align(gpui::TextAlign::Right)
-            .child(text),
-        None => cell.flex_1().min_w(px(0.0)).child(text),
-    }
-}
-
-fn port_value(text: String, width: f32, color: u32, p: &Palette) -> Div {
-    let _ = p;
-    mono(text, 11.5, color)
-        .w(px(width))
-        .text_align(gpui::TextAlign::Right)
         .whitespace_nowrap()
 }
 
-fn port_header_row(p: &Palette) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .w_full()
-        .px(px(10.0))
-        .py(px(6.0))
-        .child(port_header_cell("PORT", None, p))
-        .child(port_header_cell("RUNS", Some(58.0), p))
-        .child(port_header_cell("AVG FPS", Some(74.0), p))
-        .child(port_header_cell("1% LOW", Some(74.0), p))
-        .child(port_header_cell("PLAYED", Some(104.0), p))
-        .child(port_header_cell("LAST RUN", Some(92.0), p))
-}
-
-fn port_data_row(group: &sessions::PortGroup, p: &Palette) -> Div {
-    let avg = if group.avg_fps > 0.0 {
-        format!("{:.1}", group.avg_fps)
+fn fps_text(value: f64) -> String {
+    if value > 0.0 {
+        format!("{value:.0} fps")
     } else {
-        "—".to_owned()
-    };
-    let low = if group.low1_fps > 0.0 {
-        format!("{:.1}", group.low1_fps)
-    } else {
-        "—".to_owned()
-    };
-    div()
-        .flex()
-        .items_center()
-        .w_full()
-        .rounded(px(6.0))
-        .px(px(10.0))
-        .py(px(6.0))
-        .hover(|style| style.bg(rgb(p.panel2)))
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.0))
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .text_size(px(12.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(p.text))
-                .child(group.name.clone()),
-        )
-        .child(port_value(group.runs.to_string(), 58.0, p.text, p))
-        .child(port_value(avg, 74.0, p.accent, p))
-        .child(port_value(low, 74.0, p.text, p))
-        .child(port_value(
-            sessions::duration_text(group.played_seconds),
-            104.0,
-            p.text,
-            p,
-        ))
-        .child(port_value(group.last_short.clone(), 92.0, p.text, p))
-}
-
-fn mini_stat(value: String, label: &'static str, accent: bool, p: &Palette) -> Div {
-    div()
-        .flex_1()
-        .min_w(px(0.0))
-        .mr(px(6.0))
-        .child(
-            mono(value, 12.5, if accent { p.accent } else { p.text })
-                .font_weight(FontWeight::SEMIBOLD)
-                .whitespace_nowrap()
-                .overflow_hidden()
-                .text_ellipsis(),
-        )
-        .child(widgets::eyebrow(label, p).mt(px(2.0)))
-}
-
-fn peak_text(peak: f64) -> String {
-    sessions::optional_decimal_text(peak)
-}
-
-fn chart_spec_for_fps(report: &SessionReport, height: f32, p: &Palette) -> ChartSpec {
-    let samples: Vec<(f64, f64)> = report
-        .samples
-        .iter()
-        .filter(|sample| sample.at.is_finite() && sample.fps.is_finite())
-        .map(|sample| (sample.at, sample.fps))
-        .collect();
-    let peak = samples.iter().map(|&(_, fps)| fps).fold(0.0_f64, f64::max);
-    let last_at = samples.iter().map(|&(at, _)| at).fold(0.0_f64, f64::max);
-    ChartSpec {
-        points: samples,
-        span: report.seconds.max(last_at).max(1.0),
-        max: (peak * 1.08).max(10.0),
-        height,
-        stroke: p.accent,
-        grid: p.line,
-        reference: Some((report.median_fps, p.accent, 0.95)),
-        average: Some((report.avg_fps, p.text, 120.0 / 255.0)),
-        low: Some((report.low1_fps, p.danger, 150.0 / 255.0)),
-        marks: report.shot_seconds.clone(),
+        "\u{2014}".to_owned()
     }
 }
 
-fn chart_block(report: &SessionReport, compact: bool, p: &Palette) -> Div {
-    let valid = report
-        .samples
-        .iter()
-        .filter(|sample| sample.at.is_finite() && sample.fps.is_finite())
-        .count();
-    if valid < 2 {
-        let height = if compact { 86.0 } else { 128.0 };
-        return div().w_full().mt(px(10.0)).child(
+/// Lays invisible columns over a chart; pointing at one says what it stands for.
+fn hoverable(id: &str, chart: AnyElement, columns: Vec<String>, p: &Palette) -> Div {
+    let mut row = div()
+        .absolute()
+        .top(px(0.0))
+        .left(px(0.0))
+        .size_full()
+        .flex();
+    for (index, text) in columns.into_iter().enumerate() {
+        row = row.child(
             div()
-                .w_full()
-                .h(px(height))
-                .rounded(px(6.0))
-                .bg(rgb(p.panel2))
-                .border_1()
-                .border_color(rgb(p.line))
+                .id(SharedString::from(format!("{id}-{index}")))
+                .flex_1()
+                .h_full()
+                .hover(|style| style.bg(widgets::with_alpha(p.text, 0x18)))
+                .tooltip(super::ports::tip(text, p)),
+        );
+    }
+    div().relative().w_full().child(chart).child(row)
+}
+
+/// Play time, one bar per day or week.
+pub(super) fn play_bars(buckets: &[PlayBucket], height: f32, p: &Palette) -> Div {
+    let most = buckets
+        .iter()
+        .map(|bucket| bucket.seconds)
+        .fold(0.0, f64::max);
+    let mut bars = div().flex().items_end().gap(px(4.0)).h(px(height));
+    for (index, bucket) in buckets.iter().enumerate() {
+        let share = if most > 0.0 {
+            (bucket.seconds / most) as f32
+        } else {
+            0.0
+        };
+        let played = bucket.runs > 0;
+        let text = if played {
+            format!(
+                "{}: {} in {} {}",
+                bucket.label,
+                sessions::duration_text(bucket.seconds),
+                bucket.runs,
+                if bucket.runs == 1 {
+                    "session"
+                } else {
+                    "sessions"
+                }
+            )
+        } else {
+            format!("{}: nothing played", bucket.label)
+        };
+        bars = bars.child(
+            div()
+                .id(SharedString::from(format!("play-bar-{index}")))
+                .flex_1()
+                .h_full()
                 .flex()
-                .items_center()
-                .justify_center()
+                .flex_col()
+                .justify_end()
+                .rounded(px(4.0))
+                .hover(|style| style.bg(rgb(p.panel2)))
+                .tooltip(super::ports::tip(text, p))
                 .child(
                     div()
-                        .text_size(px(11.5))
-                        .text_color(rgb(p.muted))
-                        .child("No frame data in this session"),
+                        .w_full()
+                        .h(px(if played {
+                            (share * height).max(6.0)
+                        } else {
+                            2.0
+                        }))
+                        .rounded(px(if played { 4.0 } else { 1.0 }))
+                        .bg(rgb(if played {
+                            widgets::chart_ink(p)
+                        } else {
+                            p.line
+                        })),
                 ),
         );
     }
-
-    let peak = report
-        .samples
-        .iter()
-        .filter(|sample| sample.at.is_finite() && sample.fps.is_finite())
-        .map(|sample| sample.fps)
-        .fold(0.0_f64, f64::max);
-    let height = if compact { 64.0 } else { 190.0 };
-    let mut block = div().flex().flex_col().w_full();
-    if compact {
-        block = block.mt(px(10.0));
-    }
-    block = block
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .w_full()
-                .mb(px(5.0))
-                .child(
-                    mono(format!("peak {} fps", peak_text(peak)), 11.0, p.muted)
-                        .whitespace_nowrap(),
-                )
-                .child(
-                    mono(
-                        format!("median {:.1} fps", report.median_fps),
-                        11.0,
-                        p.accent,
-                    )
-                    .whitespace_nowrap(),
-                ),
+    let label = |bucket: Option<&PlayBucket>| {
+        widgets::meta_text(
+            bucket
+                .map(|bucket| bucket.label.clone())
+                .unwrap_or_default(),
+            p,
         )
-        .child(chart_element(chart_spec_for_fps(report, height, p)));
-
-    if !compact {
-        block = block.child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .w_full()
-                .mt(px(6.0))
-                .child(mono("0:00", 11.0, p.muted))
-                .child(mono(sessions::clock_text(report.seconds), 11.0, p.muted)),
-        );
-        let marks = report.shot_seconds.len();
-        if marks > 0 {
-            let text = if marks == 1 {
-                "1 screenshot, marked on the timeline".to_owned()
-            } else {
-                format!("{marks} screenshots, marked on the timeline")
-            };
-            block = block.child(mono(text, 11.0, p.muted).mt(px(2.0)));
-        }
-    }
-    block
+    };
+    div().w_full().child(bars).child(
+        div()
+            .mt(px(4.0))
+            .flex()
+            .justify_between()
+            .child(label(buckets.first()))
+            .child(label(buckets.last())),
+    )
 }
 
-fn session_card(
+/// How long was played, with the change from the time before and a bar chart.
+fn play_time(app: &LauncherApp, reports: &[SessionReport], p: &Palette) -> Div {
+    let now = vl_services::store::now_unix();
+    let (days, step, period) = match app.sessions_filter_range {
+        1 => (7, 1, "IN THE LAST 7 DAYS"),
+        2 => (30, 1, "IN THE LAST 30 DAYS"),
+        3 => (91, 7, "IN THE LAST 13 WEEKS"),
+        _ => (182, 7, "IN TOTAL"),
+    };
+    let total: f64 = reports.iter().map(|report| report.seconds.max(0.0)).sum();
+    let same_port = |report: &&SessionReport| match app.sessions_filter_port.as_deref() {
+        Some(port) => {
+            report.port_id.eq_ignore_ascii_case(port) || report.port_name.eq_ignore_ascii_case(port)
+        }
+        None => true,
+    };
+    let today = sessions::local_day(now as f64);
+    let before: f64 = app
+        .sessions
+        .reports
+        .iter()
+        .filter(same_port)
+        .filter(|report| {
+            report.started > 0.0
+                && (days..days * 2).contains(&(today - sessions::local_day(report.started)))
+        })
+        .map(|report| report.seconds.max(0.0))
+        .sum();
+    let change = if app.sessions_filter_range == 0 || before <= 0.0 {
+        String::new()
+    } else if total >= before {
+        format!(
+            "{} more than the time before",
+            sessions::duration_text(total - before)
+        )
+    } else {
+        format!(
+            "{} less than the time before",
+            sessions::duration_text(before - total)
+        )
+    };
+    let streak = sessions::streak_days(&app.sessions.reports, now);
+    let fact = |value: String, label: &'static str| {
+        div()
+            .child(
+                div()
+                    .text_size(px(16.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(p.text))
+                    .child(value),
+            )
+            .child(widgets::meta_text(label, p))
+    };
+    widgets::panel_card(p, 16.0)
+        .w_full()
+        .p(px(24.0))
+        .flex()
+        .gap(px(24.0))
+        .child(
+            div()
+                .flex_none()
+                .w(px(250.0))
+                .flex()
+                .flex_col()
+                .child(widgets::eyebrow(format!("PLAYED {period}"), p))
+                .child(big(sessions::duration_text(total), p).mt(px(4.0)))
+                .when(!change.is_empty(), |this| {
+                    this.child(widgets::meta_text(change, p))
+                })
+                .child(div().flex_1().min_h(px(12.0)))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(24.0))
+                        .child(fact(
+                            reports.len().to_string(),
+                            if reports.len() == 1 {
+                                "session"
+                            } else {
+                                "sessions"
+                            },
+                        ))
+                        .child(fact(
+                            streak.to_string(),
+                            if streak == 1 {
+                                "day in a row"
+                            } else {
+                                "days in a row"
+                            },
+                        )),
+                ),
+        )
+        .child(div().flex_1().min_w(px(0.0)).child(play_bars(
+            &sessions::play_buckets(reports, now, days, step),
+            120.0,
+            p,
+        )))
+}
+
+/// One of the best runs; a click opens it.
+fn record_tile(
+    id: &'static str,
+    heading: &'static str,
+    value: String,
     report: &SessionReport,
     p: &Palette,
     cx: &mut Context<LauncherApp>,
 ) -> gpui::Stateful<Div> {
     let key = report.key.clone();
-    let aria = if report.has_frames() {
-        format!(
-            "{}, {}, average {:.1} fps, median {:.1} fps. Open the full report.",
-            report.port_name, report.started_text, report.avg_fps, report.median_fps
-        )
-    } else {
-        format!(
-            "{}, {}, no frame data. Open the full report.",
-            report.port_name, report.started_text
-        )
-    };
-    let mut top = div().flex().items_center().w_full().child(
-        div()
-            .flex_1()
-            .min_w(px(0.0))
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .text_ellipsis()
-            .text_size(px(13.0))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(p.text))
-            .child(report.port_name.clone()),
-    );
-    if !report.shots.is_empty() {
-        let label = if report.shots.len() == 1 {
-            "1 shot".to_owned()
-        } else {
-            format!("{} shots", report.shots.len())
-        };
-        top = top.child(widgets::chip(label, p.muted, p).px(px(6.0)).ml(px(8.0)));
-    }
-
-    let has = report.has_frames();
-    let avg_value = if has {
-        format!("{:.1} fps", report.avg_fps)
-    } else {
-        "—".to_owned()
-    };
-    let median_value = if has {
-        format!("{:.1} fps", report.median_fps)
-    } else {
-        "—".to_owned()
-    };
-    let low_value = if has {
-        format!("{:.1} fps", report.low1_fps)
-    } else {
-        "—".to_owned()
-    };
-
-    widgets::panel_card(p, 10.0)
-        .id(SharedString::from(format!("session-card-{}", report.key)))
+    widgets::panel_card(p, 16.0)
+        .id(id)
         .role(Role::Button)
-        .aria_label(aria)
+        .aria_label(SharedString::from(format!(
+            "{heading}: {value} on {}",
+            report.port_name
+        )))
         .cursor_pointer()
-        .relative()
-        .flex()
-        .flex_col()
         .flex_1()
-        .min_w(px(0.0))
-        .mr(px(12.0))
-        .mb(px(12.0))
-        .px(px(13.0))
-        .pt(px(11.0))
-        .pb(px(12.0))
-        .hover(|style| style.border_color(rgb(p.accent)).bg(rgb(p.panel2)))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.sessions_detail = Some(key.clone());
-            cx.notify();
-        }))
-        .child(widgets::gradient_bar(extra(p.id).session_accent, p).mb(px(9.0)))
-        .child(top)
+        .min_w(px(180.0))
+        .p(px(16.0))
+        .hover(|style| style.border_color(rgb(p.muted)))
+        .active(|style| style.opacity(0.85))
+        .child(widgets::eyebrow(heading, p))
+        .child(
+            mono(value, 24.0, p.text)
+                .mt(px(4.0))
+                .font_weight(FontWeight::SEMIBOLD),
+        )
         .child(
             widgets::meta_text(
-                format!("{} · played {}", report.started_text, report.duration_text),
+                format!("{}  \u{00b7}  {}", report.port_name, report.started_short),
                 p,
             )
-            .mt(px(2.0)),
+            .truncate(),
         )
-        .child(widgets::meta_text(format!("build {}", build_text(report)), p).mt(px(2.0)))
-        .child(chart_block(report, true, p))
-        .child(
-            div()
-                .flex()
-                .w_full()
-                .mt(px(10.0))
-                .child(mini_stat(avg_value, "AVERAGE", false, p))
-                .child(mini_stat(median_value, "MEDIAN", true, p))
-                .child(mini_stat(low_value, "1% LOW", false, p)),
-        )
+        .on_click(cx.listener(move |this, _, _, cx| this.open_session(&key, cx)))
+        .pad_focus_ring(16.0)
 }
 
-fn render_home(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> AnyElement {
-    let reports = app.visible_sessions();
-    let all_count = app.sessions.reports.len();
-    let hint = if reports.is_empty() && all_count > 0 {
-        "No session matches these filters.".to_owned()
-    } else {
-        sessions::home_hint(&reports)
+fn records(reports: &[SessionReport], p: &Palette, cx: &mut Context<LauncherApp>) -> Option<Div> {
+    // A two-minute test should not hold a record.
+    let best = |value: fn(&SessionReport) -> f64| {
+        reports
+            .iter()
+            .filter(|report| report.seconds >= 180.0 && value(report) > 0.0)
+            .max_by(|a, b| value(a).total_cmp(&value(b)))
     };
-    let ex = extra(p.id);
-    let session_ports = app.session_ports();
-    let port_label = app
-        .sessions_filter_port
-        .as_deref()
-        .and_then(|id| {
-            session_ports
-                .iter()
-                .find(|(port, _)| port.eq_ignore_ascii_case(id))
-                .map(|(_, name)| name.clone())
-        })
-        .unwrap_or_else(|| "All ports".to_owned());
-    let range_label = match app.sessions_filter_range {
-        1 => "Last 7 days",
-        2 => "Last 30 days",
-        _ => "All time",
+    let evenness = |report: &SessionReport| {
+        if report.avg_fps > 0.0 {
+            report.low1_fps / report.avg_fps
+        } else {
+            0.0
+        }
     };
-    let sort_label = match app.sessions_sort {
-        1 => "Oldest first",
-        2 => "Best average",
-        3 => "Longest",
-        _ => "Newest first",
-    };
+    let longest = best(|report| report.seconds)?;
+    let mut row = div().flex().flex_wrap().gap(px(12.0)).child(record_tile(
+        "record-longest",
+        "LONGEST SESSION",
+        sessions::duration_text(longest.seconds),
+        longest,
+        p,
+        cx,
+    ));
+    if let Some(report) = best(|report| report.avg_fps) {
+        row = row.child(record_tile(
+            "record-fastest",
+            "BEST AVERAGE",
+            fps_text(report.avg_fps),
+            report,
+            p,
+            cx,
+        ));
+    }
+    if let Some(report) = best(evenness) {
+        row = row.child(record_tile(
+            "record-smoothest",
+            "SMOOTHEST",
+            fps_text(report.low1_fps),
+            report,
+            p,
+            cx,
+        ));
+    }
+    Some(row)
+}
 
-    let mut content = div()
+/// Time per port as bars; a click narrows the page to that port.
+fn port_bars(
+    app: &LauncherApp,
+    groups: &[sessions::PortGroup],
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> Div {
+    let most = groups
+        .iter()
+        .map(|group| group.played_seconds)
+        .fold(1.0, f64::max);
+    let mut card = widgets::panel_card(p, 16.0)
+        .flex_1()
+        .min_w(px(340.0))
+        .p(px(16.0))
         .flex()
         .flex_col()
-        .w_full()
-        .pt(px(18.0))
-        .pl(px(28.0))
-        .pr(px(16.0))
-        .pb(px(14.0))
-        .child(
+        .gap(px(4.0))
+        .child(widgets::eyebrow("TIME ON EACH PORT", p));
+    for group in groups.iter().take(6) {
+        let id = group.port_id.clone();
+        let on = app.sessions_filter_port.is_some();
+        card = card.child(
             div()
-                .flex()
-                .flex_col()
-                .w_full()
-                .child(widgets::eyebrow("PLAY HISTORY", p))
+                .id(SharedString::from(format!("sessions-port-{id}")))
+                .role(Role::Button)
+                .aria_label(SharedString::from(format!("Show only {}", group.name)))
+                .cursor_pointer()
+                // The bars start under the heading; only the hover reaches further out.
+                .p(px(8.0))
+                .mx(px(-8.0))
+                .rounded(px(6.0))
+                .hover(|style| style.bg(rgb(p.panel2)))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.0))
+                        .text_size(px(13.0))
+                        .text_color(rgb(p.text))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .truncate()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(group.name.clone()),
+                        )
+                        .child(sessions::duration_text(group.played_seconds))
+                        .child(
+                            div()
+                                .w(px(64.0))
+                                .text_align(gpui::TextAlign::Right)
+                                .text_color(rgb(p.muted))
+                                .child(fps_text(group.avg_fps)),
+                        ),
+                )
                 .child(
                     div()
                         .mt(px(4.0))
-                        .text_size(px(26.0))
+                        .h(px(8.0))
+                        .w(gpui::relative(
+                            (group.played_seconds / most).clamp(0.01, 1.0) as f32,
+                        ))
+                        .rounded(px(4.0))
+                        .bg(rgb(widgets::chart_ink(p))),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.sessions_filter_port = (!on).then(|| id.clone());
+                    cx.notify();
+                }))
+                .pad_focus_ring(6.0),
+        );
+    }
+    card
+}
+
+/// Average FPS run by run for the port played most, so a change for better or worse shows.
+fn fps_trend(
+    reports: &[SessionReport],
+    groups: &[sessions::PortGroup],
+    p: &Palette,
+) -> Option<Div> {
+    let group = groups.first()?;
+    let mut runs: Vec<&SessionReport> = reports
+        .iter()
+        .filter(|report| report.port_id == group.port_id && report.avg_fps > 0.0)
+        .collect();
+    if runs.len() < 2 {
+        return None;
+    }
+    runs.sort_by(|a, b| a.started.total_cmp(&b.started));
+    let peak = runs.iter().map(|run| run.avg_fps).fold(0.0, f64::max);
+    let last = runs.len() - 1;
+    let chart = chart_element(ChartSpec {
+        // Half a column in, so every point sits in the middle of the column that names it.
+        points: runs
+            .iter()
+            .enumerate()
+            .map(|(index, run)| (index as f64 + 0.5, run.avg_fps))
+            .collect(),
+        span: runs.len() as f64,
+        max: (peak * 1.15).max(10.0),
+        height: 150.0,
+        stroke: widgets::chart_ink(p),
+        grid: p.line,
+        reference: None,
+        average: None,
+        low: None,
+        marks: Vec::new(),
+    });
+    let names = runs
+        .iter()
+        .map(|run| format!("{}: {:.0} fps on average", run.started_short, run.avg_fps))
+        .collect();
+    Some(
+        widgets::panel_card(p, 16.0)
+            .flex_1()
+            .min_w(px(340.0))
+            .p(px(16.0))
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(widgets::eyebrow("AVERAGE FPS, RUN BY RUN", p))
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .text_size(px(13.0))
+                    .text_color(rgb(p.text))
+                    .child(
+                        div()
+                            .min_w(px(0.0))
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(group.name.clone()),
+                    )
+                    .child(format!("latest {}", fps_text(runs[last].avg_fps))),
+            )
+            .child(hoverable("fps-trend", chart, names, p))
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .child(widgets::meta_text(runs[0].started_short.clone(), p))
+                    .child(widgets::meta_text(runs[last].started_short.clone(), p)),
+            ),
+    )
+}
+
+/// The word and its colour for how even a run was.
+fn steadiness_tag(report: &SessionReport, p: &Palette) -> Option<Div> {
+    let steady = sessions::steadiness(report)?;
+    let color = match steady {
+        Steadiness::Smooth => p.success,
+        Steadiness::Dips => p.warn,
+        Steadiness::Stutters => p.danger,
+    };
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .text_size(px(11.0))
+            .text_color(rgb(p.muted))
+            .child(div().size(px(8.0)).rounded_full().bg(rgb(color)))
+            .child(steady.label()),
+    )
+}
+
+fn frame_points(report: &SessionReport) -> Vec<(f64, f64)> {
+    report
+        .samples
+        .iter()
+        .filter(|sample| sample.at.is_finite() && sample.fps.is_finite())
+        .map(|sample| (sample.at, sample.fps))
+        .collect()
+}
+
+fn session_row(
+    app: &LauncherApp,
+    report: &SessionReport,
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> gpui::Stateful<Div> {
+    let key = report.key.clone();
+    let points = frame_points(report);
+    let peak = points.iter().map(|&(_, fps)| fps).fold(0.0, f64::max);
+    let line = div().flex_none().w(px(110.0)).h(px(36.0));
+    let line = if points.len() >= 2 {
+        let end = points.last().map_or(0.0, |&(at, _)| at);
+        line.child(chart_element(ChartSpec {
+            points,
+            span: report.seconds.max(end).max(1.0),
+            max: (peak * 1.08).max(10.0),
+            height: 36.0,
+            stroke: widgets::chart_ink(p),
+            grid: p.panel,
+            reference: None,
+            average: None,
+            low: None,
+            marks: Vec::new(),
+        }))
+    } else {
+        line.flex()
+            .items_center()
+            .child(widgets::meta_text("No FPS data", p))
+    };
+    let number = |value: String, label: &'static str| {
+        div()
+            .flex_none()
+            .w(px(84.0))
+            .child(
+                div()
+                    .text_size(px(13.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(p.text))
+                    .child(value),
+            )
+            .child(widgets::meta_text(label, p))
+    };
+    let picked = app.sessions_compare.contains(&report.key);
+    let pick = report.key.clone();
+    let shots = match report.shots.len() {
+        0 => String::new(),
+        1 => "  \u{00b7}  1 screenshot".to_owned(),
+        count => format!("  \u{00b7}  {count} screenshots"),
+    };
+    div()
+        .id(SharedString::from(format!("session-{}", report.key)))
+        .role(Role::Button)
+        .aria_label(SharedString::from(format!(
+            "{}, {}, {}. Open the report.",
+            report.port_name,
+            report.started_text,
+            fps_text(report.avg_fps)
+        )))
+        .cursor_pointer()
+        .w_full()
+        .px(px(16.0))
+        .py(px(12.0))
+        .flex()
+        .items_center()
+        .gap(px(16.0))
+        .rounded(px(10.0))
+        .when(picked, |row| row.bg(widgets::with_alpha(p.accent, 0x22)))
+        .hover(|style| style.bg(rgb(p.panel2)))
+        .child(line)
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(p.text))
+                        .child(report.port_name.clone()),
+                )
+                .child(
+                    widgets::meta_text(
+                        format!(
+                            "{}  \u{00b7}  build {}{shots}",
+                            report.started_text,
+                            build_text(report)
+                        ),
+                        p,
+                    )
+                    .truncate(),
+                ),
+        )
+        .child(
+            div()
+                .flex_none()
+                .w(px(80.0))
+                .children(steadiness_tag(report, p)),
+        )
+        .child(number(fps_text(report.avg_fps), "average"))
+        .child(number(fps_text(report.low1_fps), "slowest 1%"))
+        .child(number(report.duration_text.clone(), "played"))
+        .child(
+            widgets::ghost_button_sized(
+                SharedString::from(format!("session-pick-{}", report.key)),
+                if picked { "Picked" } else { "Compare" },
+                p,
+                13.0,
+                12.0,
+                4.0,
+            )
+            .flex_none()
+            .w(px(84.0))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.pick_session(&pick, cx);
+            }))
+            .pad_focus(),
+        )
+        .on_click(cx.listener(move |this, _, _, cx| this.open_session(&key, cx)))
+        .pad_focus_ring(10.0)
+}
+
+fn port_filter(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
+    let ports = app.session_ports();
+    let is = |id: &str| {
+        app.sessions_filter_port
+            .as_deref()
+            .is_some_and(|chosen| chosen.eq_ignore_ascii_case(id))
+    };
+    let label = ports
+        .iter()
+        .find(|(id, _)| is(id))
+        .map_or("All ports".to_owned(), |(_, name)| name.clone());
+    let options = std::iter::once(("All ports".to_owned(), app.sessions_filter_port.is_none()))
+        .chain(ports.iter().map(|(id, name)| (name.clone(), is(id))))
+        .collect();
+    let ids: Vec<String> = ports.into_iter().map(|(id, _)| id).collect();
+    dropdown::choice(
+        app,
+        "sessions-filter-port",
+        190.0,
+        label,
+        "Filter by port",
+        options,
+        p,
+        cx,
+        move |this, index, _| {
+            this.sessions_filter_port = index
+                .checked_sub(1)
+                .and_then(|index| ids.get(index).cloned());
+        },
+    )
+}
+
+fn sort_menu(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
+    const SORTS: [&str; 5] = [
+        "Newest first",
+        "Oldest first",
+        "Best average",
+        "Longest first",
+        "Smoothest first",
+    ];
+    let chosen = usize::from(app.sessions_sort).min(SORTS.len() - 1);
+    dropdown::choice(
+        app,
+        "sessions-sort",
+        150.0,
+        SORTS[chosen],
+        "Sort sessions",
+        SORTS
+            .iter()
+            .enumerate()
+            .map(|(index, label)| ((*label).to_owned(), index == chosen))
+            .collect(),
+        p,
+        cx,
+        |this, index, _| this.sessions_sort = index as u8,
+    )
+}
+
+/// Reports are only kept for each port's last 20 runs, which the page says once.
+fn render_home(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> AnyElement {
+    let reports = app.visible_sessions();
+    let range = app.sessions_filter_range;
+    let header = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(12.0))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(220.0))
+                .child(
+                    div()
+                        .text_size(px(24.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
                         .child("Statistics"),
                 )
-                .child(widgets::meta_text(hint, p).mt(px(5.0)).w_full()),
+                .child(widgets::meta_text(
+                    "Counts the last 20 sessions of each port.",
+                    p,
+                )),
         )
-        .child(
+        .child(super::segments(
+            "sessions-range",
+            &[
+                ("7 days", range == 1),
+                ("30 days", range == 2),
+                ("13 weeks", range == 3),
+                ("All", range == 0),
+            ],
+            p,
+            cx,
+            |this, index, _| this.sessions_filter_range = [1, 2, 3, 0][index.min(3)],
+        ))
+        .child(port_filter(app, p, cx));
+    let mut content = div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .p(px(24.0))
+        .gap(px(12.0))
+        .child(header);
+
+    if app.sessions.reports.is_empty() {
+        content = content.child(
+            widgets::empty_state(
+                "icons/chart.svg",
+                "Play a port and your first session shows up here.",
+                "",
+                p,
+            )
+            .child(
+                div().mt(px(16.0)).child(
+                    widgets::secondary_button("sessions-open-ports", "Open Ports", p)
+                        .on_click(cx.listener(|this, _, _, cx| this.select_app_tab(Tab::Ports, cx)))
+                        .pad_focus(),
+                ),
+            ),
+        );
+        return page_root(p, "sessions-home-scroll", content);
+    }
+    if reports.is_empty() {
+        content = content.child(
+            widgets::empty_state("icons/chart.svg", "Nothing played in this time.", "", p).child(
+                div().mt(px(16.0)).child(
+                    widgets::secondary_button("sessions-clear-filters", "Show everything", p)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.sessions_filter_port = None;
+                            this.sessions_filter_range = 0;
+                            cx.notify();
+                        }))
+                        .pad_focus(),
+                ),
+            ),
+        );
+        return page_root(p, "sessions-home-scroll", content);
+    }
+
+    let mut groups = sessions::port_groups(&reports);
+    groups.sort_by(|a, b| b.played_seconds.total_cmp(&a.played_seconds));
+    content = content
+        .child(widgets::rise(
+            play_time(app, &reports, p),
+            format!("statistics-in-time-{range}"),
+            0,
+        ))
+        .children(
+            records(&reports, p, cx)
+                .map(|tiles| widgets::rise(tiles, format!("statistics-in-records-{range}"), 2)),
+        )
+        .child(widgets::rise(
             div()
                 .flex()
                 .flex_wrap()
-                .w_full()
-                .mt(px(12.0))
-                .child(filter_group(
-                    "PORT",
-                    div()
-                        .id("sessions-filter-port")
-                        .role(Role::Button)
-                        .aria_label("Filter by port")
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let ports = this.session_ports();
-                            let next = match this.sessions_filter_port.as_deref().and_then(|id| {
-                                ports
-                                    .iter()
-                                    .position(|(port, _)| port.eq_ignore_ascii_case(id))
-                            }) {
-                                None => ports.first().map(|(id, _)| id.clone()),
-                                Some(index) if index + 1 < ports.len() => {
-                                    Some(ports[index + 1].0.clone())
-                                }
-                                Some(_) => None,
-                            };
-                            this.sessions_filter_port = next;
-                            cx.notify();
-                        }))
-                        .child(widgets::field_box(port_label, 190.0, true, p)),
-                    p,
-                ))
-                .child(filter_group(
-                    "RANGE",
-                    div()
-                        .id("sessions-filter-range")
-                        .role(Role::Button)
-                        .aria_label("Filter by time range")
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.sessions_filter_range = (this.sessions_filter_range + 1) % 3;
-                            cx.notify();
-                        }))
-                        .child(widgets::field_box(range_label, 130.0, true, p)),
-                    p,
-                ))
-                .child(filter_group(
-                    "SORT",
-                    div()
-                        .id("sessions-sort")
-                        .role(Role::Button)
-                        .aria_label("Sort sessions")
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.sessions_sort = (this.sessions_sort + 1) % 4;
-                            cx.notify();
-                        }))
-                        .child(widgets::field_box(sort_label, 150.0, true, p)),
-                    p,
-                )),
-        );
-
-    if !reports.is_empty() {
-        let totals = sessions::summary(&reports);
-        let avg = if totals.avg_fps > 0.0 {
-            format!("{:.1} fps", totals.avg_fps)
-        } else {
-            "—".to_owned()
-        };
-        let low = if totals.low1_fps > 0.0 {
-            format!("{:.1} fps", totals.low1_fps)
-        } else {
-            "—".to_owned()
-        };
-        let cells = div()
-            .flex()
-            .items_start()
-            .w_full()
-            .child(summary_cell(totals.runs.to_string(), "RUNS", ex.chart3, p))
-            .child(summary_cell(
-                sessions::duration_text(totals.total_seconds),
-                "TIME PLAYED",
-                ex.chart2,
-                p,
-            ))
-            .child(summary_cell(avg, "AVERAGE FPS", p.accent, p))
-            .child(summary_cell(low, "WEIGHTED 1% LOW", p.warn, p))
-            .child(summary_cell(
-                totals.ports.to_string(),
-                if totals.ports == 1 { "PORT" } else { "PORTS" },
-                p.muted,
-                p,
-            ));
-        let inner = div()
-            .relative()
-            .w_full()
-            .rounded(px(13.0))
-            .bg(rgb(p.panel))
-            .px(px(18.0))
-            .py(px(14.0))
-            .child(cells);
-        let strip = widgets::gradient_frame(ex.session_accent, 14.0, 1.0, p).child(inner);
-        content = content.child(div().mt(px(2.0)).mb(px(10.0)).mr(px(12.0)).child(strip));
-
-        let groups = sessions::port_groups(&reports);
-        if groups.len() >= 2 {
-            let mut rows = div().flex().flex_col().w_full().child(port_header_row(p));
-            for group in &groups {
-                rows = rows.child(port_data_row(group, p));
-            }
-            let card = widgets::panel_card(p, 10.0)
-                .flex()
-                .flex_col()
-                .w_full()
-                .px(px(14.0))
-                .py(px(4.0))
-                .child(rows);
-            content = content.child(
-                div()
-                    .mt(px(2.0))
-                    .mb(px(10.0))
-                    .mr(px(12.0))
-                    .child(widgets::eyebrow("PORTS ON THIS PC", p).mb(px(6.0)))
-                    .child(card),
-            );
-        }
-    }
-
-    content = content.child(div().w_full().mb(px(10.0)).child(widgets::divider(p)));
-
-    if reports.is_empty() {
-        let open_ports = widgets::secondary_icon_button(
-            "sessions-open-ports",
-            "icons/ports.svg",
-            "Open Ports",
-            p,
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.shell.select_tab(Tab::Ports);
-            cx.notify();
-        }));
-        let card = widgets::empty_state(
-            "icons/ports.svg",
-            "No sessions yet",
-            "Press Play on any port. When it closes, its frame times, the time in each band, its memory and the build's own notes are kept here.",
-            p,
-        )
-        .child(div().mt(px(14.0)).flex().child(open_ports));
-        content = content.child(
+                .gap(px(12.0))
+                .child(port_bars(app, &groups, p, cx))
+                .children(fps_trend(&reports, &groups, p)),
+            format!("statistics-in-ports-{range}"),
+            4,
+        ))
+        .child(
             div()
-                .w_full()
-                .max_w(px(640.0))
-                .mr(px(12.0))
-                .mb(px(12.0))
-                .child(card),
+                .mt(px(12.0))
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .text_size(px(16.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(p.text))
+                        .child("Sessions"),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.0))
+                        .when(app.sessions_compare.len() == 1, |row| {
+                            row.child(widgets::meta_text("Pick a second one to compare", p))
+                        })
+                        .child(sort_menu(app, p, cx)),
+                ),
         );
-    } else {
-        let mut grid = div().flex().flex_col().w_full();
-        let page_seq = app.page_anim_seq.get();
-        let mut card_index = 0usize;
-        for chunk in reports.chunks(3) {
-            let mut row = div().flex().w_full().items_start();
-            for slot in 0..3 {
-                if let Some(report) = chunk.get(slot) {
-                    let card = session_card(report, p, cx).with_animation(
-                        SharedString::from(format!("session-card-in-{}-{}", report.key, page_seq)),
-                        widgets::stagger_animation(card_index),
-                        |el, v| el.opacity(v).top(px(6.0 * (1.0 - v))),
-                    );
-                    row = row.child(card);
-                    card_index += 1;
-                } else {
-                    row = row.child(div().flex_1().min_w(px(0.0)).mr(px(12.0)).mb(px(12.0)));
-                }
-            }
-            grid = grid.child(row);
-        }
-        content = content.child(grid);
+    let mut list = widgets::panel_card(p, 16.0).p(px(4.0)).flex().flex_col();
+    for (at, report) in reports.iter().enumerate() {
+        list = list.child(widgets::rise(
+            session_row(app, report, p, cx),
+            format!("session-in-{range}-{}", report.key),
+            at + 5,
+        ));
     }
+    let list = widgets::rise(list, format!("statistics-in-list-{range}"), 5);
+    page_root(p, "sessions-home-scroll", content.child(list))
+}
 
-    page_root(p, "sessions-home-scroll", content)
+// ------------------------------------------------------------------------------------ two sessions
+
+/// Two runs over each other: the first as a filled line, the second dashed.
+fn overlay(
+    first: &SessionReport,
+    second: &SessionReport,
+    colors: (u32, u32),
+    p: &Palette,
+) -> AnyElement {
+    let (one, two) = (frame_points(first), frame_points(second));
+    let all = || one.iter().chain(&two);
+    let span = all().map(|&(at, _)| at).fold(1.0, f64::max);
+    let max = (all().map(|&(_, fps)| fps).fold(0.0, f64::max) * 1.08).max(10.0);
+    let under = chart_element(ChartSpec {
+        points: one.clone(),
+        span,
+        max,
+        height: 220.0,
+        stroke: colors.0,
+        grid: p.line,
+        reference: None,
+        average: None,
+        low: None,
+        marks: Vec::new(),
+    });
+    let over = canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+            let at = |&(x, y): &(f64, f64)| {
+                bounds.origin
+                    + point(
+                        px((x / span) as f32 * width),
+                        px(height - 1.0 - (y / max) as f32 * (height - 2.0)),
+                    )
+            };
+            let mut points = two.iter();
+            let Some(start) = points.next().filter(|_| two.len() >= 2) else {
+                return;
+            };
+            let mut line = PathBuilder::stroke(px(2.0)).dash_array(&[px(6.0), px(3.0)]);
+            line.move_to(at(start));
+            for next in points {
+                line.line_to(at(next));
+            }
+            if let Ok(path) = line.build() {
+                window.paint_path(path, rgb(colors.1));
+            }
+        },
+    )
+    .absolute()
+    .top(px(0.0))
+    .left(px(0.0))
+    .size_full();
+    div()
+        .relative()
+        .w_full()
+        .child(under)
+        .child(over)
+        .into_any_element()
+}
+
+fn render_compare(
+    first: &SessionReport,
+    second: &SessionReport,
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> AnyElement {
+    let colors = (widgets::chart_ink(p), p.warn);
+    let head = |report: &SessionReport, mark: Div| {
+        div()
+            .flex_1()
+            .min_w(px(0.0))
+            .child(
+                div().flex().items_center().gap(px(8.0)).child(mark).child(
+                    div()
+                        .min_w(px(0.0))
+                        .truncate()
+                        .text_size(px(16.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(p.text))
+                        .child(report.port_name.clone()),
+                ),
+            )
+            .child(
+                widgets::meta_text(
+                    format!(
+                        "{}  \u{00b7}  build {}",
+                        report.started_text,
+                        build_text(report)
+                    ),
+                    p,
+                )
+                .truncate(),
+            )
+    };
+    let whole = div()
+        .flex_none()
+        .w(px(24.0))
+        .h(px(4.0))
+        .rounded(px(2.0))
+        .bg(rgb(colors.0));
+    let dash = || {
+        div()
+            .w(px(8.0))
+            .h(px(4.0))
+            .rounded(px(2.0))
+            .bg(rgb(colors.1))
+    };
+    let dashed = div()
+        .flex_none()
+        .w(px(24.0))
+        .flex()
+        .justify_between()
+        .child(dash())
+        .child(dash());
+
+    let line = |label: &'static str, left: String, right: String, better: Option<bool>| {
+        let cell = |text: String, best: bool| {
+            div()
+                .flex_1()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .text_size(px(13.0))
+                .text_color(rgb(if best { p.text } else { p.muted }))
+                .when(best, |this| this.font_weight(FontWeight::SEMIBOLD))
+                .child(text)
+                .when(best, |this| {
+                    this.child(
+                        gpui::svg()
+                            .flex_none()
+                            .path("icons/check.svg")
+                            .size(px(12.0))
+                            .text_color(rgb(p.success)),
+                    )
+                })
+        };
+        div()
+            .py(px(8.0))
+            .border_t_1()
+            .border_color(rgb(p.line))
+            .flex()
+            .items_center()
+            .child(widgets::meta_text(label, p).flex_none().w(px(130.0)))
+            .child(cell(left, better == Some(true)))
+            .child(cell(right, better == Some(false)))
+    };
+    let more = |a: f64, b: f64| (a > 0.0 && b > 0.0 && (a - b).abs() >= 0.5).then_some(a > b);
+    let less = |a: f64, b: f64| more(b, a);
+    let share = |value: f64| {
+        if value > 0.0 {
+            format!("{value:.0}%")
+        } else {
+            "\u{2014}".to_owned()
+        }
+    };
+    let memory = |report: &SessionReport| {
+        if report.peak_working_set > 0 {
+            sessions::bytes_text(report.peak_working_set)
+        } else {
+            "\u{2014}".to_owned()
+        }
+    };
+    let gb = |report: &SessionReport| report.peak_working_set as f64 / 1024f64.powi(3);
+    let word =
+        |report: &SessionReport| sessions::steadiness(report).map_or("\u{2014}", Steadiness::label);
+    let table = widgets::panel_card(p, 16.0)
+        .p(px(16.0))
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .pb(px(12.0))
+                .flex()
+                .child(div().flex_none().w(px(130.0)))
+                .child(head(first, whole))
+                .child(head(second, dashed)),
+        )
+        .child(line(
+            "Average",
+            fps_text(first.avg_fps),
+            fps_text(second.avg_fps),
+            more(first.avg_fps, second.avg_fps),
+        ))
+        .child(line(
+            "Slowest 1%",
+            fps_text(first.low1_fps),
+            fps_text(second.low1_fps),
+            more(first.low1_fps, second.low1_fps),
+        ))
+        .child(line(
+            "Feel",
+            word(first).to_owned(),
+            word(second).to_owned(),
+            None,
+        ))
+        .child(line(
+            "Played",
+            first.duration_text.clone(),
+            second.duration_text.clone(),
+            None,
+        ))
+        .child(line(
+            "Most memory used",
+            memory(first),
+            memory(second),
+            less(gb(first), gb(second)),
+        ))
+        .child(line(
+            "Processor",
+            share(first.avg_cpu_percent),
+            share(second.avg_cpu_percent),
+            less(first.avg_cpu_percent, second.avg_cpu_percent),
+        ));
+    let chart = widgets::panel_card(p, 16.0)
+        .p(px(16.0))
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .child(widgets::eyebrow("FPS OVER TIME", p))
+        .child(
+            if frame_points(first).len() >= 2 || frame_points(second).len() >= 2 {
+                overlay(first, second, colors, p)
+            } else {
+                widgets::meta_text("Neither session has FPS data.", p).into_any_element()
+            },
+        );
+    page_root(
+        p,
+        "sessions-compare-scroll",
+        div()
+            .w_full()
+            .p(px(24.0))
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(
+                div().flex().child(
+                    widgets::secondary_icon_button(
+                        "sessions-compare-back",
+                        "icons/arrow-left.svg",
+                        "All sessions",
+                        p,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.sessions_compare.clear();
+                        super::super::pad::reset_focus();
+                        cx.notify();
+                    }))
+                    .pad_focus(),
+                ),
+            )
+            .child(
+                div()
+                    .text_size(px(24.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(p.text))
+                    .child("Two sessions, side by side"),
+            )
+            .child(table)
+            .child(chart),
+    )
+}
+
+// ------------------------------------------------------------------------------------ one session's chart
+
+fn peak_text(peak: f64) -> String {
+    sessions::optional_decimal_text(peak)
+}
+
+fn chart_block(report: &SessionReport, p: &Palette) -> Div {
+    let points = frame_points(report);
+    if points.len() < 2 {
+        return div()
+            .w_full()
+            .h(px(128.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(widgets::meta_text("No FPS data in this session", p));
+    }
+    let peak = points.iter().map(|&(_, fps)| fps).fold(0.0, f64::max);
+    let end = points.last().map_or(0.0, |&(at, _)| at);
+    let span = report.seconds.max(end).max(1.0);
+    // Each column names the reading nearest to its middle.
+    const COLUMNS: usize = 90;
+    let names = (0..COLUMNS)
+        .filter_map(|index| {
+            let middle = (index as f64 + 0.5) / COLUMNS as f64 * span;
+            points
+                .iter()
+                .min_by(|a, b| (a.0 - middle).abs().total_cmp(&(b.0 - middle).abs()))
+                .map(|&(at, fps)| format!("{}: {fps:.0} fps", sessions::clock_text(at)))
+        })
+        .collect();
+    let chart = chart_element(ChartSpec {
+        points,
+        span,
+        max: (peak * 1.08).max(10.0),
+        height: 220.0,
+        stroke: widgets::chart_ink(p),
+        grid: p.line,
+        reference: Some((report.median_fps, widgets::chart_ink(p), 0.95)),
+        average: Some((report.avg_fps, p.text, 120.0 / 255.0)),
+        low: Some((report.low1_fps, p.danger, 150.0 / 255.0)),
+        marks: report.shot_seconds.clone(),
+    });
+    let marks = match report.shot_seconds.len() {
+        0 => String::new(),
+        1 => "1 screenshot, marked at the bottom".to_owned(),
+        count => format!("{count} screenshots, marked at the bottom"),
+    };
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .child(
+            div()
+                .flex()
+                .justify_between()
+                .child(mono(format!("peak {} fps", peak_text(peak)), 11.0, p.muted))
+                .child(mono(
+                    format!(
+                        "dashed: average {:.0}, middle {:.0}, slowest 1% {:.0} in red",
+                        report.avg_fps, report.median_fps, report.low1_fps
+                    ),
+                    11.0,
+                    p.muted,
+                )),
+        )
+        .child(hoverable("session-fps", chart, names, p))
+        .child(
+            div()
+                .flex()
+                .justify_between()
+                .child(mono("0:00", 11.0, p.muted))
+                .child(mono(marks, 11.0, p.muted))
+                .child(mono(sessions::clock_text(report.seconds), 11.0, p.muted)),
+        )
 }
 
 // ------------------------------------------------------------------------------------ report detail
 
-fn stat_big_cell(value: String, label: &'static str, accent: bool, p: &Palette) -> Div {
-    div()
+/// The run's main number, what it felt like, and everything else it measured.
+fn report_top(report: &SessionReport, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
+    let some = |shown: bool, text: String| if shown { text } else { "\u{2014}".to_owned() };
+    let facts = [
+        ("Middle", fps_text(report.median_fps)),
+        ("Slowest 5%", fps_text(report.low5_fps)),
+        ("Slowest 1%", fps_text(report.low1_fps)),
+        ("Played", report.duration_text.clone()),
+        (
+            "Most memory",
+            some(
+                report.peak_working_set > 0,
+                sessions::bytes_text(report.peak_working_set),
+            ),
+        ),
+        (
+            "PC memory full",
+            some(
+                report.peak_ram_percent > 0.0,
+                format!("{:.0}%", report.peak_ram_percent),
+            ),
+        ),
+        (
+            "Video memory",
+            some(
+                report.peak_vram_gb > 0.0,
+                format!("{:.1} GB", report.peak_vram_gb),
+            ),
+        ),
+        (
+            "Processor",
+            some(
+                report.avg_cpu_percent > 0.0,
+                format!("{:.0}%", report.avg_cpu_percent),
+            ),
+        ),
+    ];
+    let mut grid = div()
         .flex_1()
         .min_w(px(0.0))
-        .mr(px(12.0))
-        .child(
-            mono(value, 24.0, if accent { p.accent } else { p.text })
-                .whitespace_nowrap()
-                .overflow_hidden()
-                .text_ellipsis(),
-        )
-        .child(widgets::eyebrow(label, p).mt(px(3.0)))
-}
-
-fn stat_fact_cell(value: String, label: &'static str, p: &Palette) -> Div {
-    div()
-        .flex_1()
-        .min_w(px(0.0))
-        .mr(px(12.0))
-        .child(
-            mono(value, 13.0, p.text)
-                .whitespace_nowrap()
-                .overflow_hidden()
-                .text_ellipsis(),
-        )
-        .child(widgets::eyebrow(label, p).mt(px(2.0)))
-}
-
-fn stat_band(report: &SessionReport, p: &Palette) -> Div {
-    let has = report.has_frames();
-    let fps = |value: f64| {
-        if has {
-            format!("{value:.1} fps")
-        } else {
-            "—".to_owned()
-        }
-    };
-    let frames = if report.frames > 0 {
-        sessions::count_text(report.frames)
-    } else {
-        "—".to_owned()
-    };
-    let memory = if report.peak_working_set > 0 {
-        sessions::bytes_text(report.peak_working_set)
-    } else {
-        "—".to_owned()
-    };
-    let ram = if report.peak_ram_percent > 0.0 {
-        format!("{:.1}%", report.peak_ram_percent)
-    } else {
-        "—".to_owned()
-    };
-    let vram = if report.peak_vram_gb > 0.0 {
-        format!("{:.1} GB", report.peak_vram_gb)
-    } else {
-        "—".to_owned()
-    };
-    let cpu = if report.avg_cpu_percent > 0.0 {
-        format!("{:.1}%", report.avg_cpu_percent)
-    } else {
-        "—".to_owned()
-    };
-
-    widgets::panel_card(p, 14.0)
+        .flex()
+        .flex_wrap()
+        .gap(px(8.0));
+    for (label, value) in facts {
+        grid = grid.child(
+            div()
+                // Four to a line, so the second line matches the first.
+                .flex_1()
+                .flex_basis(gpui::relative(0.22))
+                .min_w(px(110.0))
+                .p(px(12.0))
+                .rounded(px(10.0))
+                .bg(rgb(p.panel2))
+                .child(mono(value, 16.0, p.text).font_weight(FontWeight::SEMIBOLD))
+                .child(widgets::meta_text(label, p)),
+        );
+    }
+    let share = report.clone();
+    widgets::panel_card(p, 16.0)
+        .w_full()
+        .p(px(24.0))
         .flex()
         .flex_col()
-        .w_full()
-        .mt(px(16.0))
-        .px(px(16.0))
-        .py(px(14.0))
+        .gap(px(16.0))
         .child(
             div()
                 .flex()
-                .items_start()
-                .w_full()
-                .child(stat_big_cell(fps(report.avg_fps), "AVERAGE", false, p))
-                .child(stat_big_cell(fps(report.median_fps), "MEDIAN", true, p))
-                .child(stat_big_cell(fps(report.low5_fps), "5% LOW", false, p))
-                .child(stat_big_cell(fps(report.low1_fps), "1% LOW", false, p))
-                .child(stat_big_cell(frames, "FRAMES", false, p)),
-        )
-        .child(
-            div()
-                .w_full()
-                .mt(px(12.0))
-                .mb(px(10.0))
-                .child(widgets::divider(p)),
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(24.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(p.text))
+                                .child(report.port_name.clone()),
+                        )
+                        .child(widgets::meta_text(
+                            format!(
+                                "{}  \u{00b7}  build {}",
+                                report.started_text,
+                                build_text(report)
+                            ),
+                            p,
+                        ))
+                        .when(!report.machine.trim().is_empty(), |this| {
+                            this.child(widgets::meta_text(report.machine.clone(), p))
+                        }),
+                )
+                .child(
+                    widgets::secondary_icon_button(
+                        "session-share",
+                        "icons/arrow-up-right.svg",
+                        "Share to the Vice Board",
+                        p,
+                    )
+                    .flex_none()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.share_session_action(&share, cx);
+                    }))
+                    .pad_focus(),
+                ),
         )
         .child(
             div()
                 .flex()
-                .items_start()
-                .w_full()
-                .child(stat_fact_cell(
-                    report.duration_text.clone(),
-                    "TIME PLAYED",
-                    p,
-                ))
-                .child(stat_fact_cell(memory, "PEAK MEMORY", p))
-                .child(stat_fact_cell(ram, "PEAK RAM", p))
-                .child(stat_fact_cell(vram, "PEAK VRAM", p))
-                .child(stat_fact_cell(cpu, "AVERAGE CPU", p)),
+                .items_center()
+                .gap(px(24.0))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(170.0))
+                        .child(widgets::eyebrow("AVERAGE", p))
+                        .child(big(fps_text(report.avg_fps), p))
+                        .children(steadiness_tag(report, p)),
+                )
+                .child(grid),
         )
 }
 
@@ -749,7 +1331,7 @@ fn compare_cell(label: &'static str, run: f64, base: f64, delta: f64, p: &Palett
     div()
         .flex_1()
         .min_w(px(0.0))
-        .mr(px(10.0))
+        .mr(px(8.0))
         .child(
             mono(sessions::delta_text(delta), 19.0, color)
                 .font_weight(FontWeight::SEMIBOLD)
@@ -757,18 +1339,18 @@ fn compare_cell(label: &'static str, run: f64, base: f64, delta: f64, p: &Palett
                 .overflow_hidden()
                 .text_ellipsis(),
         )
-        .child(widgets::eyebrow(label, p).mt(px(2.0)))
-        .child(widgets::meta_text(format!("run {run:.1} · port {base:.1}"), p).mt(px(2.0)))
+        .child(widgets::eyebrow(label, p).mt(px(4.0)))
+        .child(widgets::meta_text(format!("run {run:.1} · port {base:.1}"), p).mt(px(4.0)))
 }
 
 fn compare_card(report: &SessionReport, compare: sessions::CompareBand, p: &Palette) -> Div {
-    widgets::panel_card(p, 14.0)
+    widgets::panel_card(p, 16.0)
         .flex()
         .flex_col()
         .w_full()
         .mt(px(8.0))
-        .px(px(14.0))
-        .py(px(14.0))
+        .px(px(16.0))
+        .py(px(12.0))
         .child(widgets::eyebrow(
             format!(
                 "THIS RUN VS {} · {} RUNS",
@@ -779,14 +1361,14 @@ fn compare_card(report: &SessionReport, compare: sessions::CompareBand, p: &Pale
         ))
         .child(
             widgets::meta_text("The port's own runs, weighted by how long each lasted.", p)
-                .mt(px(2.0)),
+                .mt(px(4.0)),
         )
         .child(
             div()
                 .flex()
                 .items_start()
                 .w_full()
-                .mt(px(10.0))
+                .mt(px(8.0))
                 .child(compare_cell(
                     "AVERAGE",
                     report.avg_fps,
@@ -795,14 +1377,14 @@ fn compare_card(report: &SessionReport, compare: sessions::CompareBand, p: &Pale
                     p,
                 ))
                 .child(compare_cell(
-                    "1% LOW",
+                    "SLOWEST 1%",
                     report.low1_fps,
                     compare.low1_fps,
                     compare.low1_delta,
                     p,
                 ))
                 .child(compare_cell(
-                    "MEDIAN",
+                    "MIDDLE",
                     report.median_fps,
                     compare.median_fps,
                     compare.median_delta,
@@ -816,8 +1398,8 @@ fn section(title: &'static str, sub: Option<String>, card: Div, p: &Palette) -> 
         .flex()
         .flex_col()
         .w_full()
-        .mt(px(20.0))
-        .child(widgets::eyebrow(title, p).mb(px(2.0)));
+        .mt(px(24.0))
+        .child(widgets::eyebrow(title, p).mb(px(4.0)));
     if let Some(sub) = sub {
         outer = outer.child(widgets::meta_text(sub, p).w_full());
     }
@@ -874,14 +1456,14 @@ fn metric_card(
             .flex_col()
             .flex_1()
             .min_w(px(0.0))
-            .mr(px(10.0))
-            .mb(px(10.0))
-            .rounded(px(8.0))
+            .mr(px(8.0))
+            .mb(px(8.0))
+            .rounded(px(10.0))
             .bg(rgb(p.panel2))
             .border_1()
             .border_color(rgb(p.line))
-            .px(px(11.0))
-            .pt(px(9.0))
+            .px(px(12.0))
+            .pt(px(8.0))
             .pb(px(8.0))
             .child(
                 div()
@@ -899,7 +1481,7 @@ fn metric_card(
                         .whitespace_nowrap(),
                     ),
             )
-            .child(div().mt(px(7.0)).w_full().child(chart_element(spec))),
+            .child(div().mt(px(8.0)).w_full().child(chart_element(spec))),
     )
 }
 
@@ -926,25 +1508,25 @@ fn band_section(bands: &[&SessionBand], p: &Palette) -> Div {
             .bg(rgb(band_color(&band.label, p)))
             .flex_grow(band.percent.max(0.05) as f32);
         if index + 1 < shown.len() {
-            segment = segment.mr(px(2.0));
+            segment = segment.mr(px(4.0));
         }
         bar = bar.child(segment);
     }
-    let mut legend = div().flex().flex_wrap().items_center().w_full().mt(px(9.0));
+    let mut legend = div().flex().flex_wrap().items_center().w_full().mt(px(8.0));
     for band in bands {
         let color = band_color(&band.label, p);
         legend = legend.child(
             div()
                 .flex()
                 .items_center()
-                .mr(px(20.0))
+                .mr(px(24.0))
                 .mt(px(4.0))
                 .child(
                     div()
                         .size(px(7.0))
                         .rounded(px(3.5))
                         .bg(rgb(color))
-                        .mr(px(6.0)),
+                        .mr(px(8.0)),
                 )
                 .child(mono(format!("{} fps", band.label), 11.0, p.text).whitespace_nowrap())
                 .child(
@@ -962,12 +1544,12 @@ fn band_section(bands: &[&SessionBand], p: &Palette) -> Div {
                 ),
         );
     }
-    let card = widgets::panel_card(p, 10.0)
+    let card = widgets::panel_card(p, 16.0)
         .flex()
         .flex_col()
         .w_full()
-        .px(px(14.0))
-        .py(px(10.0))
+        .px(px(16.0))
+        .py(px(8.0))
         .child(bar)
         .child(legend);
     let measured: f64 = bands.iter().map(|band| band.seconds.max(0.0)).sum();
@@ -990,84 +1572,31 @@ fn render_detail(
         .flex_col()
         .w_full()
         .pt(px(16.0))
-        .pl(px(28.0))
-        .pr(px(28.0))
-        .pb(px(26.0));
+        .pl(px(24.0))
+        .pr(px(24.0))
+        .pb(px(24.0));
 
     let back =
         widgets::secondary_icon_button("session-back", "icons/arrow-left.svg", "All sessions", p)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.sessions_detail = None;
+                super::super::pad::reset_focus();
                 cx.notify();
-            }));
+            }))
+            .pad_focus();
     content = content.child(div().flex().mb(px(12.0)).child(back));
 
-    // Header: the port title on the left, the visual share action on the right.
-    content = content.child(
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .w_full()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .text_size(px(30.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(p.text))
-                    .child(report.port_name.clone()),
-            )
-            .child(
-                div().ml(px(12.0)).child(
-                    widgets::secondary_icon_button(
-                        "session-share",
-                        "icons/arrow-up-right.svg",
-                        "Share to the Vice Board",
-                        p,
-                    )
-                    .on_click(cx.listener({
-                        let report = report.clone();
-                        move |this, _, _, cx| {
-                            this.share_session_action(&report, cx);
-                        }
-                    })),
-                ),
-            ),
-    );
-    content = content.child(
-        widgets::meta_text(
-            format!(
-                "{} · played {} · build {}",
-                report.started_text,
-                report.duration_text,
-                build_text(report)
-            ),
-            p,
-        )
-        .mt(px(6.0))
-        .w_full(),
-    );
-    if !report.machine.trim().is_empty() {
-        content = content.child(
-            widgets::meta_text(report.machine.clone(), p)
-                .mt(px(2.0))
-                .w_full(),
-        );
-    }
+    content = content.child(report_top(report, p, cx));
 
     let mut caveats: Vec<String> = Vec::new();
     if report.whole_session {
         caveats.push(
-            "This session was shorter than the two-minute warm-up, so every reading counts."
+            "This session ended before the minutes that are normally left out, so every reading counts."
                 .to_owned(),
         );
     } else if report.skip_seconds > 0.0 {
         caveats.push(format!(
-            "The first {} minutes are left out of every figure above: {:.1} minutes were measured.",
+            "The first {} minutes are left out of every figure here: {:.1} minutes were measured.",
             sessions::optional_decimal_text((report.skip_seconds / 60.0).floor()),
             report.measured_seconds / 60.0
         ));
@@ -1081,36 +1610,31 @@ fn render_detail(
     if !caveats.is_empty() {
         let mut block = div().flex().flex_col().w_full().mt(px(8.0));
         for line in caveats {
-            block = block.child(widgets::meta_text(line, p).mt(px(2.0)).w_full());
+            block = block.child(widgets::meta_text(line, p).mt(px(4.0)).w_full());
         }
         content = content.child(block);
     }
 
-    content = content.child(stat_band(report, p));
+    // Frame rate over the session, with its chart or the empty-card wording.
+    let fps_card = widgets::panel_card(p, 16.0)
+        .flex()
+        .flex_col()
+        .w_full()
+        .px(px(16.0))
+        .pt(px(8.0))
+        .pb(px(12.0))
+        .child(chart_block(report, p));
+    let fps_sub = report.has_frames().then(|| {
+        format!(
+            "average {:.1} fps · the slowest 1% ran at {:.1} fps",
+            report.avg_fps, report.low1_fps
+        )
+    });
+    content = content.child(section("FRAME RATE OVER THE SESSION", fps_sub, fps_card, p));
 
     if let Some(compare) = sessions::compare_band(&app.sessions.reports, report) {
         content = content.child(compare_card(report, compare, p));
     }
-
-    // Frame rate over the session, with its chart or the empty-card wording.
-    let fps_card = widgets::panel_card(p, 10.0)
-        .flex()
-        .flex_col()
-        .w_full()
-        .px(px(14.0))
-        .pt(px(10.0))
-        .pb(px(12.0))
-        .child(chart_block(report, false, p));
-    let fps_sub = format!(
-        "average {:.1} fps · the slowest 1% ran at {:.1} fps",
-        report.avg_fps, report.low1_fps
-    );
-    content = content.child(section(
-        "FRAME RATE OVER THE SESSION",
-        Some(fps_sub),
-        fps_card,
-        p,
-    ));
 
     // Machine over the session: one small graph per reading the report kept.
     let systems: &[SystemSample] = &report.system_samples;
@@ -1139,14 +1663,14 @@ fn render_detail(
                 row = row.child(card);
             }
             for _ in shown..3 {
-                row = row.child(div().flex_1().min_w(px(0.0)).mr(px(10.0)).mb(px(10.0)));
+                row = row.child(div().flex_1().min_w(px(0.0)).mr(px(8.0)).mb(px(8.0)));
             }
-            let card = widgets::panel_card(p, 10.0)
+            let card = widgets::panel_card(p, 16.0)
                 .flex()
                 .flex_col()
                 .w_full()
-                .px(px(14.0))
-                .py(px(10.0))
+                .px(px(16.0))
+                .py(px(8.0))
                 .child(row);
             content = content.child(section(
                 "MACHINE OVER THE SESSION",
@@ -1174,75 +1698,98 @@ fn render_detail(
         for note in &report.build_notes {
             notes = notes.child(
                 widgets::meta_text(format!("·  {note}"), p)
-                    .mt(px(2.0))
-                    .mb(px(2.0))
+                    .mt(px(4.0))
+                    .mb(px(4.0))
                     .w_full(),
             );
         }
-        let card = widgets::panel_card(p, 10.0)
+        let card = widgets::panel_card(p, 16.0)
             .flex()
             .flex_col()
             .w_full()
-            .px(px(14.0))
-            .py(px(10.0))
+            .px(px(16.0))
+            .py(px(8.0))
             .child(notes);
         content = content.child(section("WHAT THE RUN REPORTED", None, card, p));
     }
 
     if !report.shots.is_empty() {
         let mut flow = div().flex().flex_wrap().w_full().mt(px(4.0));
-        for (index, _name) in report.shots.iter().enumerate() {
-            let caption = report
-                .shot_seconds
-                .get(index)
-                .map(|seconds| format!("{} into the session", sessions::clock_text(*seconds)))
-                .unwrap_or_else(|| format!("Screenshot {}", index + 1));
+        for (index, name) in report.shots.iter().enumerate() {
+            let caption =
+                super::super::share::shot_caption(report.shot_seconds.get(index).copied(), index);
+            let file =
+                vl_services::session_shots::path(&app.snapshot.local_root, &report.port_id, name);
+            let picture = match file.clone() {
+                Some(file) => gpui::img(file)
+                    .w_full()
+                    .h(px(126.0))
+                    .rounded(px(6.0))
+                    .object_fit(gpui::ObjectFit::Cover)
+                    .into_any_element(),
+                None => div()
+                    .w_full()
+                    .h(px(126.0))
+                    .rounded(px(6.0))
+                    .bg(rgb(p.panel2))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(widgets::meta_text("This picture is gone", p))
+                    .into_any_element(),
+            };
             flow = flow.child(
                 div()
+                    .id(SharedString::from(format!("session-shot-{index}")))
+                    .role(Role::Button)
+                    .aria_label(format!("Open {caption}"))
+                    .when(file.is_some(), |this| {
+                        this.cursor_pointer()
+                            .hover(|style| style.border_color(rgb(p.muted)))
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(Err(error)) = file.as_deref().map(vl_platform::open_path) {
+                            this.show_info("Could not open the screenshot", error);
+                            cx.notify();
+                        }
+                    }))
                     .flex()
                     .flex_col()
                     .w(px(230.0))
                     .mr(px(8.0))
                     .mb(px(8.0))
-                    .rounded(px(8.0))
+                    .rounded(px(10.0))
                     .border_1()
                     .border_color(rgb(p.line))
                     .bg(rgb(p.panel))
                     .p(px(4.0))
-                    .child(
-                        div()
-                            .w_full()
-                            .h(px(126.0))
-                            .rounded(px(4.0))
-                            .bg(rgb(p.panel2))
-                            .border_1()
-                            .border_color(rgb(p.line))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(caps("SCREENSHOT", 11.0, p)),
-                    )
+                    .child(picture)
                     .child(
                         widgets::meta_text(caption, p)
-                            .mt(px(5.0))
-                            .ml(px(2.0))
+                            .mt(px(4.0))
+                            .ml(px(4.0))
                             .text_size(px(11.0)),
-                    ),
+                    )
+                    .pad_focus(),
             );
         }
-        let card = widgets::panel_card(p, 10.0)
+        let card = widgets::panel_card(p, 16.0)
             .flex()
             .flex_col()
             .w_full()
-            .px(px(14.0))
-            .py(px(10.0))
+            .px(px(16.0))
+            .py(px(8.0))
             .child(flow);
         let count = report.shots.len();
         let sub = format!("{count} kept · marked on the frame-rate graph");
         content = content.child(section("SCREENSHOTS", Some(sub), card, p));
     }
 
-    page_root(p, "session-detail-scroll", content)
+    page_root(
+        p,
+        "session-detail-scroll",
+        widgets::rise(content, format!("session-detail-in-{}", report.key), 0),
+    )
 }
 
 // ------------------------------------------------------------------------------------ chart painting
