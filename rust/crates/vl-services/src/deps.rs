@@ -1,12 +1,10 @@
 //! Dependency check + one-click setup (Git, Rust, VC++ runtime, DXC).
 //!
-//! Checks mirror the Windows client's `Toolchain.cs` / `VcRuntime.cs`. Installs run only on
-//! Windows; on Linux they return the distro command to run instead.
+//! Checks mirror the Windows client's `Toolchain.cs` / `VcRuntime.cs`. On Linux Git comes from the
+//! distribution's package manager, Rust from rustup and the shader compiler from its own release.
 
 use crate::progress::Reporter;
-#[cfg(any(target_os = "windows", test))]
 use serde_json::Value;
-#[cfg(target_os = "windows")]
 use std::fs;
 use std::path::PathBuf;
 #[cfg(target_os = "windows")]
@@ -86,9 +84,18 @@ fn item(id: &str, ok: bool, detail: impl Into<String>, installable: bool) -> Dep
 }
 
 fn installable_for(id: &str, winget: bool) -> bool {
-    if !cfg!(target_os = "windows") {
-        return false;
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = winget;
+        match id {
+            "git" => crate::install::can_install_linux_packages(),
+            "rust" => true,
+            // Microsoft publishes the Linux one for this processor type only.
+            "dxc" => cfg!(target_arch = "x86_64"),
+            _ => false,
+        }
     }
+    #[cfg(target_os = "windows")]
     match id {
         "git" => winget,
         // Rust falls back to rustup-init.exe; vcredist and dxc download directly.
@@ -103,11 +110,7 @@ pub fn can_install(id: &str) -> bool {
     if !IDS.contains(&id.as_str()) {
         return false;
     }
-    match id.as_str() {
-        "git" if cfg!(target_os = "windows") => has_winget(),
-        "rust" | "vcredist" | "dxc" | NV_HEAP if cfg!(target_os = "windows") => true,
-        _ => false,
-    }
+    installable_for(&id, id == "git" && has_winget())
 }
 
 /// Checks what a source build or a run may need. The NVIDIA setting is listed only on a PC with
@@ -214,7 +217,7 @@ fn check_git(winget: bool) -> DepItem {
         None => item(
             "git",
             false,
-            missing_detail("git", "Not found on PATH."),
+            missing_detail("git", "Not found on PATH.", winget),
             installable_for("git", winget),
         ),
     }
@@ -262,11 +265,12 @@ fn check_rust(winget: bool) -> DepItem {
     if let Some(line) = probe("cargo", &["--version"]).or_else(|| probe("rustc", &["--version"])) {
         return item("rust", true, line, installable);
     }
-    #[cfg(target_os = "windows")]
-    if let Some(home) = std::env::var_os("USERPROFILE") {
+    // A fresh rustup is not on the PATH of a program that is already running.
+    let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    if let Some(home) = std::env::var_os(home) {
         let bin = PathBuf::from(home).join(".cargo").join("bin");
-        for exe in ["cargo.exe", "rustc.exe"] {
-            let path = bin.join(exe);
+        for exe in ["cargo", "rustc"] {
+            let path = bin.join(format!("{exe}{}", std::env::consts::EXE_SUFFIX));
             if path.is_file()
                 && let Some(line) = probe(&path.to_string_lossy(), &["--version"])
             {
@@ -277,7 +281,7 @@ fn check_rust(winget: bool) -> DepItem {
     item(
         "rust",
         false,
-        missing_detail("rust", "Not found (no cargo or rustc)."),
+        missing_detail("rust", "Not found (no cargo or rustc).", winget),
         installable,
     )
 }
@@ -327,7 +331,7 @@ fn check_dxc(winget: bool) -> DepItem {
         None => item(
             "dxc",
             false,
-            missing_detail("dxc", "No recent enough dxc found."),
+            missing_detail("dxc", "No recent enough dxc found.", winget),
             installable_for("dxc", winget),
         ),
     }
@@ -403,7 +407,12 @@ fn dxc_candidates() -> Vec<PathBuf> {
     let named = std::env::var_os("DXC")
         .map(PathBuf::from)
         .filter(|path| path.is_file());
-    named.into_iter().chain([PathBuf::from("dxc")]).collect()
+    let local = vl_platform::app_local_root().join("tools/dxc/bin/dxc");
+    named
+        .into_iter()
+        .chain([PathBuf::from("dxc")])
+        .chain(local.is_file().then_some(local))
+        .collect()
 }
 
 /// The first shader compiler here that is new enough for the ports.
@@ -412,13 +421,19 @@ pub(crate) fn find_dxc() -> Option<PathBuf> {
 }
 
 #[cfg(target_os = "windows")]
-fn missing_detail(_id: &str, reason: &str) -> String {
+fn missing_detail(_id: &str, reason: &str, _winget: bool) -> String {
     reason.to_owned()
 }
 
 #[cfg(not(target_os = "windows"))]
-fn missing_detail(id: &str, reason: &str) -> String {
-    format!("{reason} {}", linux_hint(id))
+fn missing_detail(id: &str, reason: &str, winget: bool) -> String {
+    let how = match id {
+        _ if !installable_for(id, winget) => linux_hint(id),
+        "git" => "The launcher installs it and asks for your password once.",
+        "rust" => "The launcher gets it with rustup (about 200 MB), no password needed.",
+        _ => "The launcher downloads it from Microsoft, no password needed.",
+    };
+    format!("{reason} {how}")
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -448,33 +463,33 @@ pub fn install(id: &str, progress: &Reporter) -> Result<String, String> {
     if !IDS.contains(&id.as_str()) {
         return Err(format!("unknown dependency: {id}"));
     }
-    #[cfg(not(target_os = "windows"))]
+    if let Some(current) = check().into_iter().find(|entry| entry.id == id)
+        && current.ok
     {
-        let _ = progress;
-        Err(format!(
-            "{} is managed by your Linux distribution. {}",
+        return Ok(format!(
+            "{} is already installed ({}).",
+            current.name, current.detail
+        ));
+    }
+    #[cfg(not(target_os = "windows"))]
+    match id.as_str() {
+        _ if !can_install(&id) => Err(format!(
+            "The launcher cannot install {} on this system. {}",
             dep_name(&id),
             linux_hint(&id)
-        ))
+        )),
+        "dxc" => install_dxc(progress),
+        _ => crate::install::install_linux_dep(&id, progress)
+            .map(|()| format!("{} installed.", dep_name(&id))),
     }
     #[cfg(target_os = "windows")]
-    {
-        if let Some(current) = check().into_iter().find(|entry| entry.id == id)
-            && current.ok
-        {
-            return Ok(format!(
-                "{} is already installed ({}).",
-                current.name, current.detail
-            ));
-        }
-        match id.as_str() {
-            "git" => install_git(progress),
-            "rust" => install_rust(progress),
-            "vcredist" => install_vcredist(progress),
-            "dxc" => install_dxc(progress),
-            NV_HEAP => install_nv_heap(progress),
-            _ => Err(format!("unknown dependency: {id}")),
-        }
+    match id.as_str() {
+        "git" => install_git(progress),
+        "rust" => install_rust(progress),
+        "vcredist" => install_vcredist(progress),
+        "dxc" => install_dxc(progress),
+        NV_HEAP => install_nv_heap(progress),
+        _ => Err(format!("unknown dependency: {id}")),
     }
 }
 
@@ -493,9 +508,8 @@ fn winget_args(package: &str) -> Vec<String> {
     ]
 }
 
-/// Picks the x64 Windows release zip from the DXC latest-release JSON.
-#[cfg(any(target_os = "windows", test))]
-fn dxc_asset(root: &Value) -> Option<(String, String, Option<String>)> {
+/// Picks the x64 download for Linux or Windows from the DXC latest-release JSON.
+fn dxc_asset(root: &Value, linux: bool) -> Option<(String, String, Option<String>)> {
     let items = root.get("assets")?.as_array()?;
     items
         .iter()
@@ -503,10 +517,13 @@ fn dxc_asset(root: &Value) -> Option<(String, String, Option<String>)> {
             let name = item.get("name")?.as_str()?.trim();
             let url = item.get("browser_download_url")?.as_str()?.trim();
             let lower = name.to_ascii_lowercase();
+            let wanted = if linux {
+                lower.starts_with("linux_dxc_") && lower.ends_with(".tar.gz")
+            } else {
+                lower.starts_with("dxc_") && lower.ends_with(".zip") && !lower.contains("linux")
+            };
             if url.is_empty()
-                || !lower.ends_with(".zip")
-                || !lower.starts_with("dxc_")
-                || lower.contains("linux")
+                || !wanted
                 || lower.contains("arm")
                 || lower.contains("osx")
                 || lower.contains("macos")
@@ -587,7 +604,6 @@ fn run_streaming(mut command: Command, progress: &Reporter) -> Result<(i32, Vec<
     Ok((status.code().unwrap_or(-1), lines))
 }
 
-#[cfg(target_os = "windows")]
 fn download_with_progress(
     url: &str,
     dest: &std::path::Path,
@@ -771,15 +787,14 @@ fn install_vcredist(progress: &Reporter) -> Result<String, String> {
     ))
 }
 
-#[cfg(target_os = "windows")]
 fn install_dxc(progress: &Reporter) -> Result<String, String> {
     progress.progress(None, "Finding the latest DirectX Shader Compiler release…");
     let root = crate::net::get_json(
         "https://api.github.com/repos/microsoft/DirectXShaderCompiler/releases/latest",
         None,
     )?;
-    let (name, url, digest) = dxc_asset(&root).ok_or_else(|| {
-        "The DirectX Shader Compiler release carried no Windows x64 zip.".to_owned()
+    let (name, url, digest) = dxc_asset(&root, !cfg!(windows)).ok_or_else(|| {
+        "The DirectX Shader Compiler release has no download for this system.".to_owned()
     })?;
     let dir = std::env::temp_dir().join("ViceLauncher-tools");
     fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
@@ -791,17 +806,43 @@ fn install_dxc(progress: &Reporter) -> Result<String, String> {
         let _ = fs::remove_file(&zip);
         return Err(error);
     }
-    progress.progress(None, "Extracting dxc.exe…");
+    progress.progress(None, "Unpacking the shader compiler…");
     let folder = vl_platform::app_local_root().join("tools").join("dxc");
     if let Err(error) = extract_dxc(&zip, &folder) {
         let _ = fs::remove_file(&zip);
         return Err(error);
     }
     let _ = fs::remove_file(&zip);
+    if find_dxc().is_none() {
+        return Err("The DirectX Shader Compiler was downloaded but does not run here.".to_owned());
+    }
     Ok(format!(
         "DirectX Shader Compiler installed to {}.",
         folder.display()
     ))
+}
+
+/// Keeps the archive's own folders: the program looks for its library in `../lib`.
+#[cfg(not(target_os = "windows"))]
+fn extract_dxc(archive: &std::path::Path, folder: &std::path::Path) -> Result<(), String> {
+    let _ = fs::remove_dir_all(folder);
+    fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    let output = vl_platform::command("tar")
+        .arg("-xzf")
+        .arg(archive)
+        .arg("-C")
+        .arg(folder)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| format!("tar could not be started: {error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "The DirectX Shader Compiler could not be unpacked: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -904,21 +945,23 @@ mod tests {
     }
 
     #[test]
-    fn dxc_asset_picks_the_windows_x64_zip() {
+    fn dxc_asset_picks_the_x64_download_of_the_system() {
         let root: Value = serde_json::from_str(
             r#"{"assets":[
                 {"name":"dxc_2026_11_26.zip","browser_download_url":"https://x/dxc.zip","digest":"sha256:abc"},
-                {"name":"dxc_2026_11_26-linux.tar.gz","browser_download_url":"https://x/linux"},
+                {"name":"linux_dxc_2026_11_25.x86_x64.tar.gz","browser_download_url":"https://x/linux"},
+                {"name":"pdb_2026_11_26.zip","browser_download_url":"https://x/pdb"},
                 {"name":"dxc_2026_11_26_arm64.zip","browser_download_url":"https://x/arm"},
                 {"name":"dxc_2026_10_01.zip","browser_download_url":"https://x/old.zip"}
             ]}"#,
         )
         .unwrap();
-        let (name, url, digest) = dxc_asset(&root).unwrap();
+        assert_eq!(dxc_asset(&root, true).unwrap().1, "https://x/linux");
+        let (name, url, digest) = dxc_asset(&root, false).unwrap();
         assert_eq!(name, "dxc_2026_11_26.zip");
         assert_eq!(url, "https://x/dxc.zip");
         assert_eq!(digest.as_deref(), Some("sha256:abc"));
-        assert!(dxc_asset(&serde_json::json!({"assets": []})).is_none());
-        assert!(dxc_asset(&serde_json::json!({})).is_none());
+        assert!(dxc_asset(&serde_json::json!({"assets": []}), false).is_none());
+        assert!(dxc_asset(&serde_json::json!({}), true).is_none());
     }
 }

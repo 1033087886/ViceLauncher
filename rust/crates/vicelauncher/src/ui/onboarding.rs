@@ -114,7 +114,7 @@ impl OnboardingStep {
                 "Ports read the game files from your own copy. Nothing in that folder is ever changed."
             }
             Self::Runtime => {
-                "Tick what you want. Without the recommended parts some ports do not start."
+                "Ticked parts are installed for you. Without the recommended ones some ports do not start."
             }
             Self::Controller => {
                 "The launcher keeps looking and connects it by itself. No controller? Just continue."
@@ -2338,13 +2338,12 @@ fn pack_control(pack: &PackItem, p: &Palette) -> AnyElement {
         }
         return box_el.into_any_element();
     }
-    div()
+    // Nothing to tick here, so it must not look like a box.
+    svg()
+        .path("icons/alert.svg")
         .flex_none()
         .size(px(18.0))
-        .rounded(px(6.0))
-        .border_1()
-        .border_color(rgb(p.line))
-        .opacity(0.45)
+        .text_color(rgb(p.warn))
         .into_any_element()
 }
 
@@ -2381,7 +2380,9 @@ fn pack_row(
         .aria_label(format!(
             "{} {}",
             pack.name,
-            if pack.checked {
+            if !can_toggle {
+                "missing"
+            } else if pack.checked {
                 "selected"
             } else {
                 "not selected"

@@ -1157,103 +1157,6 @@ impl LauncherApp {
             tabs = tabs.child(item);
         }
 
-        let checking_label = if self.tasks.contains_key("bg:update-check") {
-            let installed = self.ports.rows.iter().filter(|row| row.installed).count();
-            Some(format!("Checking {installed} installed ports…"))
-        } else if self.tasks.contains_key("updates") {
-            Some("Checking for updates…".to_owned())
-        } else if self
-            .tasks
-            .keys()
-            .any(|task| task.starts_with("update-check:"))
-        {
-            Some("Checking this port's repository…".to_owned())
-        } else {
-            self.tasks.get("bg:ports-refresh").map(|task| {
-                if task.label.starts_with("Refreshing") {
-                    "Checking PortWatch…".to_owned()
-                } else {
-                    "Reading the port list…".to_owned()
-                }
-            })
-        };
-        let checking = checking_label.is_some();
-        let checked_percent = self
-            .tasks
-            .iter()
-            .find(|(task, _)| {
-                matches!(
-                    task.as_str(),
-                    "bg:update-check" | "updates" | "bg:ports-refresh"
-                ) || task.starts_with("update-check:")
-            })
-            .and_then(|(_, task)| task.percent);
-        let status = if let Some(label) = checking_label {
-            label
-        } else {
-            match self
-                .snapshot
-                .settings
-                .string("lastCheckUtc")
-                .map(str::trim)
-                .filter(|text| !text.is_empty())
-                .map(vl_services::ports::ago_text)
-                .filter(|text| !text.is_empty())
-            {
-                Some(ago) => format!("checked {ago}"),
-                None => "not checked yet".to_owned(),
-            }
-        };
-        let mut check_host = div()
-            .w(px(170.0))
-            .mr(px(12.0))
-            .flex()
-            .flex_col()
-            .items_end()
-            .justify_center()
-            .child(
-                div()
-                    .w_full()
-                    .text_size(px(11.0))
-                    .text_color(rgb(if checking { p.text } else { p.muted }))
-                    .text_align(gpui::TextAlign::Right)
-                    .child(status),
-            );
-        if checking {
-            check_host =
-                check_host.child(div().mt(px(4.0)).w_full().child(widgets::progress_track(
-                    SharedString::from("header-check-sweep"),
-                    checked_percent,
-                    3.0,
-                    extra(p.id).progress,
-                    p,
-                )));
-        }
-        let update_button: Option<AnyElement> = self
-            .app_update
-            .as_ref()
-            .filter(|_| !self.tasks.contains_key("app-update"))
-            .map(|info| {
-                widgets::ghost_button_sized(
-                    "header-update",
-                    if self.update_screen.ready.is_some() {
-                        "Restart to update".to_owned()
-                    } else {
-                        format!("Update launcher · {}", info.version)
-                    },
-                    p,
-                    11.5,
-                    10.0,
-                    4.0,
-                )
-                .mr(px(8.0))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.offer_app_update();
-                    cx.notify();
-                }))
-                .pad_focus()
-                .into_any_element()
-            });
         let stop_button: Option<AnyElement> = self.running_port_id().map(|port_id| {
             widgets::danger_button("header-stop", "Stop", p)
                 .mr(px(8.0))
@@ -1281,11 +1184,9 @@ impl LauncherApp {
                         .flex()
                         .justify_end()
                         .items_center()
-                        .pr(px(12.0))
-                        .window_control_area(gpui::WindowControlArea::Drag)
-                        .child(check_host),
+                        .window_control_area(gpui::WindowControlArea::Drag),
                 );
-            for button in [update_button, stop_button].into_iter().flatten() {
+            if let Some(button) = stop_button {
                 right = right.child(button);
             }
             right.child(window_controls(p, _maximized))
@@ -1299,17 +1200,15 @@ impl LauncherApp {
                 .flex()
                 .justify_end()
                 .items_center();
-            for button in [update_button, stop_button].into_iter().flatten() {
+            if let Some(button) = stop_button {
                 right = right.child(button);
             }
-            right
-                .child(div().pr(px(12.0)).child(check_host))
-                .child(window_controls_linux(
-                    p,
-                    _maximized,
-                    Self::allow_main_close,
-                    cx,
-                ))
+            right.child(window_controls_linux(
+                p,
+                _maximized,
+                Self::allow_main_close,
+                cx,
+            ))
         };
 
         div()
@@ -1773,6 +1672,87 @@ impl LauncherApp {
             // The number of ports and the last check are on the right.
             (String::new(), false)
         };
+        let checking_label = if self.tasks.contains_key("bg:update-check") {
+            let installed = self.ports.rows.iter().filter(|row| row.installed).count();
+            Some(format!("Checking {installed} installed ports…"))
+        } else if self.tasks.contains_key("updates") {
+            Some("Checking for updates…".to_owned())
+        } else if self
+            .tasks
+            .keys()
+            .any(|task| task.starts_with("update-check:"))
+        {
+            Some("Checking this port's repository…".to_owned())
+        } else {
+            self.tasks.get("bg:ports-refresh").map(|task| {
+                if task.label.starts_with("Refreshing") {
+                    "Checking PortWatch…".to_owned()
+                } else {
+                    "Reading the port list…".to_owned()
+                }
+            })
+        };
+        let checked_percent = self
+            .tasks
+            .iter()
+            .find(|(task, _)| {
+                matches!(
+                    task.as_str(),
+                    "bg:update-check" | "updates" | "bg:ports-refresh"
+                ) || task.starts_with("update-check:")
+            })
+            .and_then(|(_, task)| task.percent);
+        // Under the ports, not in the title bar: there it ran over the tabs of a small window.
+        let tracker = div()
+            .ml(px(12.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .text_size(px(11.0));
+        let tracker = match checking_label {
+            Some(label) => {
+                tracker
+                    .text_color(rgb(p.text))
+                    .child(label)
+                    .child(div().w(px(64.0)).child(widgets::progress_track(
+                        SharedString::from("status-check-sweep"),
+                        checked_percent,
+                        3.0,
+                        extra(p.id).progress,
+                        p,
+                    )))
+            }
+            None => tracker.text_color(rgb(p.muted)).child(catalog_tracker_text(
+                &self.snapshot.settings,
+                self.ports.rows.len(),
+            )),
+        };
+        let update_button: Option<AnyElement> = self
+            .app_update
+            .as_ref()
+            .filter(|_| !self.tasks.contains_key("app-update"))
+            .map(|info| {
+                widgets::ghost_button_sized(
+                    "status-update",
+                    if self.update_screen.ready.is_some() {
+                        "Restart to update".to_owned()
+                    } else {
+                        format!("Update launcher · {}", info.version)
+                    },
+                    p,
+                    11.0,
+                    8.0,
+                    2.0,
+                )
+                .mr(px(8.0))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.offer_app_update();
+                    cx.notify();
+                }))
+                .pad_focus()
+                .into_any_element()
+            });
         let color = if is_error { p.danger } else { p.muted };
         div()
             .h(px(32.0))
@@ -1791,6 +1771,7 @@ impl LauncherApp {
                 div()
                     .flex()
                     .items_center()
+                    .children(update_button)
                     .when(self.controller_indicator(p).is_some(), |style| {
                         style.child(self.controller_indicator(p).unwrap())
                     })
@@ -1851,16 +1832,7 @@ impl LauncherApp {
                             }))
                             .pad_focus_ring(6.0),
                     )
-                    .child(
-                        div()
-                            .ml(px(12.0))
-                            .text_size(px(11.0))
-                            .text_color(rgb(p.muted))
-                            .child(catalog_tracker_text(
-                                &self.snapshot.settings,
-                                self.ports.rows.len(),
-                            )),
-                    ),
+                    .child(tracker),
             )
     }
 }
@@ -2298,7 +2270,8 @@ impl Render for LauncherApp {
             .when(
                 !(super::pad::is_in_use()
                     && window.viewport_size().height < px(700.0)
-                    && self.status_message.is_none()),
+                    && self.status_message.is_none()
+                    && self.app_update.is_none()),
                 |style| style.child(self.status_bar(p, cx)),
             );
         if self.failure_view.is_some() {

@@ -2881,6 +2881,27 @@ fn linux_immutable() -> bool {
     .contains(&id.as_str())
 }
 
+/// Whether the launcher can ask this system's package manager for something.
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn can_install_linux_packages() -> bool {
+    matches!(linux_family(), "fedora" | "debian" | "arch" | "suse")
+        && !linux_immutable()
+        && which_in_tool_path("pkexec").is_some()
+}
+
+/// Git or Rust, outside of a port's install.
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn install_linux_dep(id: &str, progress: &Reporter) -> Result<(), String> {
+    let log_path = std::env::temp_dir().join("vicelauncher-setup.log");
+    let mut log = InstallLog::new(progress, &log_path);
+    match id {
+        "git" => ensure_linux_tools(&["git".to_owned()], &mut log),
+        "rust" => ensure_linux_rust(&mut log).map(|_| ()),
+        _ => Err(format!("unknown dependency: {id}")),
+    }
+    .map_err(|error| error.replace(", then press Retry install", ""))
+}
+
 #[cfg(not(target_os = "windows"))]
 fn linux_tool_package(tool: &str, family: &str) -> Option<&'static str> {
     let (fedora, debian, arch, suse) = match tool {
