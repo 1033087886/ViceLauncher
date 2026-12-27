@@ -3791,6 +3791,7 @@
       },
       "runtimes": [
         {
+          "cards": [20, 30, 40, 50],
           "name": "NVIDIA Streamline 2.14.16",
           "url": "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip",
           "sha256": "32041e51db0cab709a271b72a352281b690c2abbd669a827809401a5dd23956b",
@@ -3844,6 +3845,53 @@
               "path": "streamline/reflex.license.txt",
               "member": "bin/x64/reflex.license.txt",
               "sha256": "ebf83c07fb3b2939908c3795d887afde3161c89a28ba391724efc784ce1bdabe"
+            }
+          ]
+        }
+      ],
+      "extraRuntimes": [
+        {
+          "name": "MFG Unlocker 1.8.1",
+          "url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.8.1/MFGUnlocker-v1.8.1.zip",
+          "sha256": "76c935760981f9870f63d5d0295ae75d4eeb69c97ccc6bdfc32fcdfab414fd1a",
+          "cards": [20, 30, 40],
+          "when": "frames",
+          "env": {
+            "LARP_MFG_UNLOCKER": "mfg/MFGUnlocker.dll"
+          },
+          "files": [
+            {
+              "path": "mfg/MFGUnlocker.dll",
+              "member": "MFGUnlocker.dll",
+              "sha256": "9e2173a119684b0352f3390cd762905239ffcc23ad52b1011949700c5d1e8fa7"
+            }
+          ]
+        },
+        {
+          "name": "DLSS 5 Neural Rendering (745 MB)",
+          "url": "https://github.com/ShyVortex/dlss-unlocked/releases/download/NR-v0.10.11/dlss-unlocked-standalone-NR-v0.10.11.zip",
+          "sha256": "ccdaeed76f8a1cf4247909b11635b79aa23a727012a7baf867c8b4796f7488e4",
+          "cards": [50],
+          "when": "neural",
+          "files": [
+            {
+              "path": "dlss/nvngx_dlssnr.dll",
+              "member": "OptiScaler/streamline/nvngx_dlssnr.dll",
+              "sha256": "2bc19bc09a7b89dd44f73e2ac0108fcc586e2154bdd0830f242f4f040e28789f"
+            }
+          ]
+        },
+        {
+          "name": "DLSS 5 Neural Rendering (745 MB)",
+          "url": "https://github.com/ShyVortex/dlss-unlocked/releases/download/NR-v0.10.11/dlss-unlocked-standalone-NR-v0.10.11.zip",
+          "sha256": "ccdaeed76f8a1cf4247909b11635b79aa23a727012a7baf867c8b4796f7488e4",
+          "cards": [20, 30, 40],
+          "when": "neural",
+          "files": [
+            {
+              "path": "dlss-nr-compat/nvngx_dlssnr.dll",
+              "member": "nvngx_dlssnr.dll",
+              "sha256": "cdfa6c1ec784867182164c7836f324f087b5c9f374d0c9fe46f54999feabf3ed"
             }
           ]
         }
@@ -4411,7 +4459,7 @@
         {
           "key": "LARP_FRAME_GENERATION",
           "label": "Frame generation",
-          "desc": "Extra pictures between real frames. FSR works with this install. DLSS works on RTX 40 and 50 cards, whose files ViceLauncher installs. XeSS needs more files, which the port's own launcher can fetch under System, Runtimes.",
+          "desc": "Extra pictures between real frames. FSR works with this install. DLSS works on RTX cards, and ViceLauncher installs its files. RTX 20 and 30 need a helper called MFG Unlocker, as do 3x and 4x on RTX 40; it is fetched when you press Play. XeSS needs more files, which the port's own launcher can fetch under System, Runtimes.",
           "kind": "Env",
           "default": "",
           "value": "2x",
@@ -4455,7 +4503,7 @@
         {
           "key": "LARP_MFG_UNLOCKER",
           "label": "MFG Unlocker file",
-          "desc": "Full path of MFGUnlocker.dll, for DLSS frame generation on RTX 20, 30 and 40 cards.",
+          "desc": "ViceLauncher fetches MFGUnlocker.dll by itself when your card needs it for DLSS frame generation. Set this only to use your own file.",
           "kind": "Env",
           "default": "",
           "value": "",

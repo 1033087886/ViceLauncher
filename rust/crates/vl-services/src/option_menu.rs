@@ -1266,6 +1266,19 @@ pub(crate) fn vendor(rig: &Rig) -> &'static str {
     }
 }
 
+/// The series of an NVIDIA RTX card: 20, 30, 40 or 50.
+pub(crate) fn rtx_series(rig: &Rig) -> Option<u8> {
+    let name = rig.gpu_name.to_ascii_uppercase();
+    let number: String = name
+        .split_once("RTX ")?
+        .1
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    let series = number.get(..2)?.parse::<u8>().ok()? / 10 * 10;
+    (vendor(rig) == "NVIDIA" && matches!(series, 20..=50)).then_some(series)
+}
+
 pub(crate) fn is_rtx_40_or_50(rig: &Rig) -> bool {
     let text = rig.gpu_name.to_ascii_uppercase();
     text.contains("RTX 40")

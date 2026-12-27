@@ -1620,6 +1620,10 @@ impl LauncherApp {
             .set_steam_input(vl_services::controllers::uses_steam_input(
                 &self.snapshot.settings,
             ));
+        self.controllers
+            .set_direct(vl_services::controllers::passes_through(
+                &self.snapshot.settings,
+            ));
     }
 
     pub fn status_seq_next(&mut self) -> u64 {

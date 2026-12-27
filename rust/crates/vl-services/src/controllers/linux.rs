@@ -625,6 +625,7 @@ fn classify(device: &Device, name: &str) -> Option<ControllerKind> {
     }
     let known = match (id.vendor(), id.product()) {
         (0x054C, 0x0CE6) | (0x054C, 0x0DF2) => ControllerKind::Ps5,
+        (0x054C, 0x05C4 | 0x09CC | 0x0BA0) => ControllerKind::Ps4,
         (0x057E, 0x2067 | 0x2006) => ControllerKind::Switch2JoyConLeft,
         (0x057E, 0x2066 | 0x2007) => ControllerKind::Switch2JoyConRight,
         // Older Nintendo controllers have the same buttons in the same places.

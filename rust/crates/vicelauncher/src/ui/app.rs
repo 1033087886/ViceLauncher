@@ -249,6 +249,7 @@ impl LauncherApp {
             demo_start,
         );
         controllers.set_auto_pair(snapshot.settings.boolean("controllerAutoPair", true));
+        controllers.set_direct(vl_services::controllers::passes_through(&snapshot.settings));
         let input_focus = cx.focus_handle();
         let (tx, rx) = std::sync::mpsc::channel();
         let (tray_tx, tray_rx) = std::sync::mpsc::channel();

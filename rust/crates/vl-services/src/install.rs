@@ -3928,6 +3928,19 @@ struct RuntimePack {
     url: String,
     sha256: String,
     files: Vec<PackedFile>,
+    /// The series of RTX cards that use it.
+    #[serde(default = "newer_cards")]
+    cards: Vec<u8>,
+    /// For `extraRuntimes`: what the player has to turn on first, `frames` or `neural`.
+    #[serde(default)]
+    when: String,
+    /// For `extraRuntimes`: what the port is told once the files are there.
+    #[serde(default)]
+    env: BTreeMap<String, String>,
+}
+
+fn newer_cards() -> Vec<u8> {
+    vec![40, 50]
 }
 
 #[derive(serde::Deserialize)]
@@ -3939,17 +3952,135 @@ struct PackedFile {
 
 /// The packs this PC can use. All of them are for DLSS frame generation so far.
 fn runtime_packs(recipe: &Recipe, settings: &Settings) -> Vec<RuntimePack> {
-    let Some(packs) = recipe.extra.get("runtimes") else {
+    packs_for_card(recipe, settings, "runtimes")
+}
+
+fn packs_for_card(recipe: &Recipe, settings: &Settings, list: &str) -> Vec<RuntimePack> {
+    let Some(packs) = recipe.extra.get(list) else {
         return Vec::new();
     };
     if vl_platform::current_os() != vl_platform::Os::Windows {
         return Vec::new();
     }
     let rig = crate::score::detect_rig(settings.string("gpuAdapter"));
-    if crate::option_menu::vendor(&rig) != "NVIDIA" || !crate::option_menu::is_rtx_40_or_50(&rig) {
+    let Some(series) = crate::option_menu::rtx_series(&rig) else {
         return Vec::new();
+    };
+    let mut packs: Vec<RuntimePack> = serde_json::from_value(packs.clone()).unwrap_or_default();
+    packs.retain(|pack| pack.cards.contains(&series));
+    packs
+}
+
+/// What the player chose, in the launcher's options or in the port's own menu (`saved`, the text
+/// of its settings.ini). The options win, as they do in the port.
+fn port_choice(
+    env: &BTreeMap<String, String>,
+    saved: &str,
+    variable: &str,
+    key: &str,
+) -> Option<String> {
+    let clean = |text: &str| text.trim().to_ascii_lowercase();
+    env.iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(variable))
+        .map(|(_, value)| clean(value))
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            saved
+                .lines()
+                .rev()
+                .filter_map(|line| line.split_once('='))
+                .find(|(name, _)| name.trim() == key)
+                .and_then(|(_, value)| value.split([';', '#']).next())
+                .map(clean)
+        })
+}
+
+/// Whether the MFG Unlocker is needed for the frame generation the player chose. It hooks into
+/// NVIDIA's files, so it is left out whenever it does nothing. RTX 40 cards make 2x without it.
+fn wants_unlocker(series: u8, env: &BTreeMap<String, String>, saved: &str) -> bool {
+    let choice = |variable: &str, key: &str| port_choice(env, saved, variable, key);
+    let rate = choice("LARP_FRAME_GENERATION", "frame_generation").unwrap_or_default();
+    let rate = rate.trim_end_matches('x').parse::<u8>().unwrap_or(0);
+    let generator = choice("LARP_FRAME_GENERATOR", "frame_generator").unwrap_or_default();
+    let off = |value: Option<String>| value.is_none_or(|value| matches!(&*value, "0" | "off"));
+    let needed = match series {
+        20 | 30 => (1..=4).contains(&rate),
+        40 => (3..=4).contains(&rate),
+        _ => false,
+    };
+    needed
+        && !matches!(&*generator, "2" | "fsr" | "3" | "xess")
+        && off(choice("LARP_XESS_FG", ""))
+        // It brings its own frame generation, and the two crash together.
+        && off(choice("LARP_DLSS_INT8", ""))
+}
+
+/// Files that only some players need (recipe `extraRuntimes`): fetched before the first start
+/// after the player turned on what they are for. The port also runs without them.
+fn add_chosen_runtimes(
+    local_root: &Path,
+    settings: &Settings,
+    id: &str,
+    recipe: &Recipe,
+    env: &mut BTreeMap<String, String>,
+    progress: &Reporter,
+) {
+    let packs = packs_for_card(recipe, settings, "extraRuntimes");
+    if packs.is_empty() {
+        return;
     }
-    serde_json::from_value(packs.clone()).unwrap_or_default()
+    let rig = crate::score::detect_rig(settings.string("gpuAdapter"));
+    let series = crate::option_menu::rtx_series(&rig).unwrap_or(0);
+    let saved = crate::saves_ops::folder_for(local_root, settings, id, Some(recipe))
+        .parent()
+        .and_then(|data| fs::read_to_string(data.join("settings.ini")).ok())
+        .unwrap_or_default();
+    let app = crate::store::app_dir(local_root, settings, id);
+    let own = crate::store::own_copy(settings, id).is_some();
+    let log_path = crate::store::logs_dir(local_root, settings, id).join("launch.log");
+    let mut log = InstallLog::new(progress, &log_path);
+    for pack in packs {
+        let wanted = match &*pack.when {
+            "frames" => wants_unlocker(series, env, &saved),
+            "neural" => port_choice(env, &saved, "", "neural_rendering").as_deref() == Some("on"),
+            _ => false,
+        };
+        if !wanted {
+            continue;
+        }
+        let there = |app: &Path| {
+            pack.files
+                .iter()
+                .all(|file| safe_join(app, &file.path).is_some_and(|path| path.is_file()))
+        };
+        // Nothing is put into the player's own folder without being asked.
+        if !own && !there(&app) {
+            let fetched =
+                fetch_runtime_pack(&app, &pack, false, settings, &mut log).and_then(|()| {
+                    pack.files
+                        .iter()
+                        .filter_map(|file| Some((safe_join(&app, &file.path)?, &file.path)))
+                        .try_for_each(|(path, name)| log.virus_check(&path, name, settings))
+                });
+            if let Err(error) = fetched {
+                log.line(format!("{} is not there yet: {error}", pack.name));
+            }
+        }
+        if there(&app) {
+            // Its own menu would otherwise open over the game the first time.
+            let menu = app.join("RTX40MFG-UI.ini");
+            if pack.when == "frames" && !own && !menu.exists() {
+                let _ = fs::write(&menu, "[Overlay]\r\nFirstLaunchMenuShown=1\r\n");
+            }
+            for (key, path) in &pack.env {
+                if let Some(path) = safe_join(&app, path)
+                    && !env_has(env, key)
+                {
+                    env_set(env, key, &path.to_string_lossy());
+                }
+            }
+        }
+    }
 }
 
 /// Puts the files of `pack` that are missing into `app`; with `verify`, damaged ones too.
@@ -3982,8 +4113,9 @@ fn fetch_runtime_pack(
                 pack.name
             ));
         }
-        // No virus check: the checksum above proves it is the very file NVIDIA published, and going
-        // through an archive this big takes long.
+        // No virus check here: the checksum above proves it is the very file that was looked at, and
+        // going through an archive this big takes long. Files that are not NVIDIA's own are
+        // checked once unpacked.
         unpack_runtime_files(&archive, &wanted)
     })();
     let _ = fs::remove_file(&archive);
@@ -6159,6 +6291,7 @@ pub fn launch(
         ],
         &map_path,
     );
+    add_chosen_runtimes(local_root, settings, id, &recipe, &mut env, progress);
     #[cfg(not(target_os = "linux"))]
     let command_line = format!(
         "{}{}",
@@ -7981,6 +8114,79 @@ mod tests {
         assert_eq!(env["COROQ_VRAM_SPILL"], "0");
         assert!(!env.contains_key("COROQ_OTHER"));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_unlocker_is_only_used_for_frames_it_is_needed_for() {
+        let set = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+            pairs
+                .iter()
+                .map(|(key, value)| (key.to_string(), value.to_string()))
+                .collect()
+        };
+        let none = set(&[]);
+        let saved = "[video]\r\nframe_generation = 2x ; note\r\nneural_rendering=on\r\n";
+        assert!(!wants_unlocker(30, &none, ""), "nothing chosen");
+        assert!(
+            wants_unlocker(30, &none, saved),
+            "chosen in the port's menu"
+        );
+        assert!(!wants_unlocker(40, &none, saved), "2x works by itself");
+        assert!(!wants_unlocker(50, &none, saved));
+        let faster = set(&[("LARP_FRAME_GENERATION", "4x")]);
+        assert!(wants_unlocker(40, &faster, saved));
+        for other in [
+            ("LARP_FRAME_GENERATION", "off"),
+            ("LARP_FRAME_GENERATOR", "fsr"),
+            ("LARP_XESS_FG", "2"),
+            ("LARP_DLSS_INT8", "auto"),
+        ] {
+            assert!(!wants_unlocker(20, &set(&[other]), saved), "{other:?}");
+        }
+        let neural = port_choice(&none, saved, "", "neural_rendering");
+        assert_eq!(neural.as_deref(), Some("on"));
+    }
+
+    #[test]
+    fn vodka_continued_has_files_for_every_rtx_card() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let runners =
+            vl_core::runner::parse_runners(&fs::read_to_string(root.join("runners.json")).unwrap())
+                .unwrap();
+        let recipe = &runners
+            .iter()
+            .find(|runner| runner.id == "vodka-continued")
+            .unwrap()
+            .recipe;
+        let packs = |list: &str| -> Vec<RuntimePack> {
+            serde_json::from_value(recipe.extra[list].clone()).unwrap()
+        };
+        assert_eq!(packs("runtimes")[0].cards, [20, 30, 40, 50]);
+        let extra = packs("extraRuntimes");
+        for card in [20, 30, 40, 50] {
+            let neural: Vec<_> = extra
+                .iter()
+                .filter(|pack| pack.when == "neural" && pack.cards.contains(&card))
+                .collect();
+            assert_eq!(neural.len(), 1, "{card}");
+        }
+        let unlocker = extra.iter().find(|pack| pack.when == "frames").unwrap();
+        assert_eq!(unlocker.cards, [20, 30, 40]);
+        assert_eq!(unlocker.env["LARP_MFG_UNLOCKER"], unlocker.files[0].path);
+        let rig = |name: &str| crate::score::Rig {
+            gpu_name: name.to_owned(),
+            gpu_vendor: "NVIDIA".to_owned(),
+            ..Default::default()
+        };
+        for (name, series) in [
+            ("NVIDIA GeForce RTX 2080 Ti", Some(20)),
+            ("NVIDIA GeForce RTX 3060 Laptop GPU", Some(30)),
+            ("NVIDIA GeForce RTX 5070", Some(50)),
+            ("NVIDIA GeForce GTX 1660", None),
+            ("NVIDIA RTX A2000", None),
+        ] {
+            assert_eq!(crate::option_menu::rtx_series(&rig(name)), series, "{name}");
+        }
     }
 
     #[test]

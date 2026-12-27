@@ -286,7 +286,8 @@ const STEAM_2015: DiagramArt = DiagramArt {
 /// The pictures of a controller, from left to right.
 pub(crate) fn diagrams(kind: ControllerKind) -> &'static [DiagramArt] {
     match kind {
-        ControllerKind::Ps5 => &[PS5],
+        // shortcut: no drawing of a DualShock 4 yet, its buttons sit in the same places.
+        ControllerKind::Ps5 | ControllerKind::Ps4 => &[PS5],
         ControllerKind::Xbox | ControllerKind::Generic => &[XBOX],
         ControllerKind::Switch2Pro => &[SWITCH_PRO],
         ControllerKind::Switch2JoyConLeft => &[JOYCON_LEFT],

@@ -107,6 +107,7 @@ enum Command {
     AutoPair(bool),
     Level(String),
     SteamInput(bool),
+    Direct(bool),
     Stop,
 }
 
@@ -146,7 +147,7 @@ fn platform_backends(_local_root: &Path) -> (Box<dyn PadSource>, Box<dyn Virtual
     (Box::new(EmptySource), Box::new(EmptySink))
 }
 
-/// The setting for who reads the controllers: `auto`, `steam` or `launcher`.
+/// The setting for who reads the controllers: `auto`, `steam`, `launcher` or `port`.
 pub const READER_KEY: &str = "controllerReader";
 
 /// Whether Steam Input handles the controllers of this program and the ports it starts.
@@ -157,13 +158,18 @@ pub fn uses_steam_input(settings: &Settings) -> bool {
     )
 }
 
+/// Whether ports get the controllers unchanged.
+pub fn passes_through(settings: &Settings) -> bool {
+    settings.string(READER_KEY) == Some("port")
+}
+
 /// Steam hands a program it runs with Steam Input the list of real controllers to skip.
 /// shortcut: a kind of controller that is switched off in Steam is not told apart, so its owner
 /// has to choose the launcher by hand; read the list per controller when that comes up.
 fn steam_input_from(settings: &Settings, skipped: Option<String>) -> bool {
     match settings.string(READER_KEY) {
         Some("steam") => true,
-        Some("launcher") => false,
+        Some("launcher" | "port") => false,
         _ => skipped.is_some_and(|list| !list.trim().is_empty()),
     }
 }
@@ -285,6 +291,7 @@ impl ControllerService {
                                 steam_input = on;
                                 engine.set_steam_input(steam_lock.check(on));
                             }
+                            Command::Direct(on) => engine.set_direct(on),
                             Command::Stop => {
                                 stop = true;
                                 break;
@@ -371,6 +378,10 @@ impl ControllerService {
 
     pub fn set_steam_input(&self, on: bool) {
         let _ = self.commands.send(Command::SteamInput(on));
+    }
+
+    pub fn set_direct(&self, on: bool) {
+        let _ = self.commands.send(Command::Direct(on));
     }
 
     /// Takes how a controller lies on a flat surface as level.

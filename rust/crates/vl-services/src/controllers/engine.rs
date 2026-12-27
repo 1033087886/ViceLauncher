@@ -245,6 +245,8 @@ pub struct Engine {
     /// The player is in the launcher while the port waits: it gets no input.
     paused: bool,
     steam_input: bool,
+    /// Ports get the controllers as they are, without a virtual one in between.
+    direct: bool,
     motion: std::collections::HashMap<String, Motion>,
     aims: std::collections::HashMap<String, Aim>,
     /// The player number of every connected controller. Both Joy-Cons of a pair share one.
@@ -278,6 +280,7 @@ impl Engine {
             launcher_front: false,
             paused: false,
             steam_input: false,
+            direct: false,
             motion: std::collections::HashMap::new(),
             aims: std::collections::HashMap::new(),
             players: std::collections::HashMap::new(),
@@ -340,6 +343,10 @@ impl Engine {
             self.steam_input = on;
             self.source.set_steam_input(on);
         }
+    }
+
+    pub fn set_direct(&mut self, on: bool) {
+        self.direct = on;
     }
 
     /// Stops every vibration that has run out by `now`.
@@ -547,9 +554,13 @@ impl Engine {
         // virtual one while a port runs.
         let foreign = |pad: &PolledPad| {
             pad.requires_virtual
-                || playing && pad.kind != ControllerKind::Xbox && pad.id != demo::DEMO_ID
+                || playing
+                    && !self.direct
+                    && pad.kind != ControllerKind::Xbox
+                    && pad.id != demo::DEMO_ID
         };
-        let virtualize = keep || !self.profile.is_identity() || pads.iter().any(foreign);
+        let virtualize =
+            keep || !self.direct && !self.profile.is_identity() || pads.iter().any(foreign);
         let keys: Vec<Key> = if virtualize {
             Key::ALL
                 .iter()
@@ -1194,6 +1205,31 @@ mod tests {
             engine.tick(0.1);
             let last = engine.last.as_ref().unwrap();
             assert_eq!(last.devices[0].sight, sight, "{kind:?} in a port");
+        }
+    }
+
+    #[test]
+    fn a_controller_passed_through_never_gets_a_virtual_one() {
+        for (requires_virtual, sight) in [(false, GameSight::Itself), (true, GameSight::Virtual)] {
+            let pads = vec![PolledPad {
+                kind: ControllerKind::Ps4,
+                requires_virtual,
+                ..pad(PadState::default())
+            }];
+            let mut engine = Engine::new(
+                Box::new(FakeSource {
+                    pads: Arc::new(Mutex::new(pads)),
+                    ..FakeSource::default()
+                }),
+                Box::new(RecordingSink::default()),
+                ControllerProfile::default_profile(),
+                false,
+            );
+            engine.set_direct(true);
+            engine.set_game_active(true);
+            engine.tick(0.1);
+            let last = engine.last.as_ref().unwrap();
+            assert_eq!(last.devices[0].sight, sight);
         }
     }
 

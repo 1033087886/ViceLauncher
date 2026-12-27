@@ -1553,6 +1553,9 @@ fn reader_card(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) ->
         "steam" => {
             "Steam handles every controller it knows, and ViceLauncher only passes on what Steam makes of them. This needs ports started from Steam."
         }
+        "port" => {
+            "The port gets your controller as it is, so PlayStation controllers keep their button names, light bar and triggers where a port supports them. Button changes, tilt control and paddles set here do nothing in the game."
+        }
         "launcher" => {
             "ViceLauncher reads controllers itself, with the buttons, paddles and gyro you set here. Close Steam while you play, or turn Steam Input off for the port."
         }
@@ -1582,14 +1585,15 @@ fn reader_card(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) ->
                     segments(
                         "controller-reader",
                         &[
-                            ("Automatic", !matches!(chosen, "steam" | "launcher")),
+                            ("Automatic", !matches!(chosen, "steam" | "launcher" | "port")),
                             ("ViceLauncher", chosen == "launcher"),
                             ("Steam Input", chosen == "steam"),
+                            ("The port", chosen == "port"),
                         ],
                         p,
                         cx,
                         |this, index, cx| {
-                            let reader = ["auto", "launcher", "steam"][index.min(2)];
+                            let reader = ["auto", "launcher", "steam", "port"][index.min(3)];
                             this.set_setting(READER_KEY, serde_json::json!(reader), cx);
                         },
                     )

@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 #[serde(rename_all = "snake_case")]
 pub enum ControllerKind {
     Ps5,
+    Ps4,
     Xbox,
     Switch2Pro,
     Switch2JoyConLeft,
@@ -27,6 +28,7 @@ impl ControllerKind {
     pub fn display_name(self) -> &'static str {
         match self {
             Self::Ps5 => "DualSense (PS5)",
+            Self::Ps4 => "DualShock 4 (PS4)",
             Self::Xbox => "Xbox controller",
             Self::Switch2Pro => "Switch 2 Pro Controller",
             Self::Switch2JoyConLeft => "Joy-Con 2 (Left)",
@@ -223,6 +225,8 @@ impl InputId {
     pub fn label(self, kind: ControllerKind) -> &'static str {
         use InputId::*;
         match (kind, self) {
+            (ControllerKind::Ps4, Back) => "Share",
+            (ControllerKind::Ps4, _) => self.label(ControllerKind::Ps5),
             (ControllerKind::Ps5, South) => "Cross",
             (ControllerKind::Ps5, East) => "Circle",
             (ControllerKind::Ps5, North) => "Triangle",
@@ -1262,8 +1266,8 @@ pub fn mouse_motion(
     }
     if control.source.uses_tilt() {
         // Switch 2 controllers report yaw on Z and pitch on X (Joy-Cons differ vertically).
-        // The DualSense reports it on Y.
-        let yaw = if kind == ControllerKind::Ps5 {
+        // PlayStation controllers report it on Y.
+        let yaw = if matches!(kind, ControllerKind::Ps5 | ControllerKind::Ps4) {
             state.gyro_y
         } else {
             state.gyro_z
@@ -1539,6 +1543,8 @@ mod tests {
     #[test]
     fn labels_follow_the_controller_family() {
         assert_eq!(InputId::South.label(ControllerKind::Ps5), "Cross");
+        assert_eq!(InputId::South.label(ControllerKind::Ps4), "Cross");
+        assert_eq!(InputId::Back.label(ControllerKind::Ps4), "Share");
         assert_eq!(InputId::South.label(ControllerKind::Xbox), "A");
         assert_eq!(InputId::South.label(ControllerKind::Switch2Pro), "A");
         assert_eq!(InputId::East.label(ControllerKind::Switch2Pro), "B");

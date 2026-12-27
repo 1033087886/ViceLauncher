@@ -422,7 +422,7 @@ pub(crate) struct Glyphs {
 
 pub(crate) fn glyphs(kind: ControllerKind) -> Glyphs {
     match kind {
-        ControllerKind::Ps5 => Glyphs {
+        ControllerKind::Ps5 | ControllerKind::Ps4 => Glyphs {
             select: "Cross",
             back: "Circle",
             main: "Square",

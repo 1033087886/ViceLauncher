@@ -254,6 +254,7 @@ fn run_port(port_id: &str) -> ExitCode {
                 false,
             );
             service.set_auto_pair(settings.boolean("controllerAutoPair", true));
+            service.set_direct(vl_services::controllers::passes_through(settings));
             service.set_game_active(true);
             service
         });
