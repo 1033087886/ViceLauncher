@@ -57,6 +57,7 @@ impl LauncherApp {
         self.options_view = None;
         self.tools = None;
         self.save_manager = None;
+        self.find_view = None;
         self.search_target = None;
         self.open_dropdown = None;
         self.launch_menu = None;
@@ -71,7 +72,10 @@ impl LauncherApp {
 
     /// True while a screen lies over the selected tab.
     pub(super) fn port_screen_open(&self) -> bool {
-        self.options_view.is_some() || self.tools.is_some() || self.save_manager.is_some()
+        self.options_view.is_some()
+            || self.tools.is_some()
+            || self.save_manager.is_some()
+            || self.find_view.is_some()
     }
 }
 
@@ -166,6 +170,51 @@ pub fn frame(
     p: &Palette,
     cx: &mut Context<LauncherApp>,
 ) -> AnyElement {
+    let parts = div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(4.0))
+        .p(px(3.0))
+        .rounded(px(10.0))
+        .bg(rgb(p.panel2))
+        .border_1()
+        .border_color(rgb(p.line))
+        .child(part_button(Part::Options, part, port_id, p, cx))
+        .child(part_button(Part::Tools, part, port_id, p, cx));
+    let (hint, done_id) = match part {
+        Part::Options => (
+            "Changes count from the next time you start this port.",
+            "options-done",
+        ),
+        Part::Tools => ("These only touch this port.", "tools-done"),
+    };
+    shell(
+        app,
+        port_name(app, port_id),
+        chips,
+        Some(parts),
+        hint,
+        done_id,
+        body,
+        p,
+        cx,
+    )
+}
+
+/// A screen over the selected tab: a way back, a title, and a line for what just happened.
+#[allow(clippy::too_many_arguments)]
+pub fn shell(
+    app: &LauncherApp,
+    title: String,
+    chips: Vec<Div>,
+    side: Option<Div>,
+    hint: &'static str,
+    done_id: &'static str,
+    body: impl IntoElement,
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> AnyElement {
     let header = div()
         .flex_none()
         .flex()
@@ -191,41 +240,17 @@ pub fn frame(
                         .text_size(px(20.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
-                        .child(port_name(app, port_id)),
+                        .child(title),
                 )
                 .children(chips.into_iter().map(|chip| chip.flex_none())),
         )
-        .child(
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(4.0))
-                .p(px(3.0))
-                .rounded(px(10.0))
-                .bg(rgb(p.panel2))
-                .border_1()
-                .border_color(rgb(p.line))
-                .child(part_button(Part::Options, part, port_id, p, cx))
-                .child(part_button(Part::Tools, part, port_id, p, cx)),
-        );
+        .children(side);
     let (note, color) = match app.status_message.as_ref() {
         Some(message) => (
             SharedString::from(message.text.clone()),
             if message.ok { p.muted } else { p.danger },
         ),
-        None => (
-            match part {
-                Part::Options => "Changes count from the next time you start this port.",
-                Part::Tools => "These only touch this port.",
-            }
-            .into(),
-            p.muted,
-        ),
-    };
-    let (done_id, done) = match part {
-        Part::Options => ("options-done", PrimaryAction::CloseOptions),
-        Part::Tools => ("tools-done", PrimaryAction::CloseTools),
+        None => (hint.into(), p.muted),
     };
     let footer = div()
         .flex_none()
@@ -256,7 +281,7 @@ pub fn frame(
             20.0,
             7.0,
             Some(108.0),
-            done,
+            PrimaryAction::ClosePortScreen,
             cx,
         ));
     div()

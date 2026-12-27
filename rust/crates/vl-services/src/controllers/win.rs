@@ -57,7 +57,9 @@ struct WinSource {
     ignored: HashSet<String>,
     last_scan: Option<Instant>,
     ble: Switch2Source,
-    steam: SteamSource,
+    /// None while Steam handles its own controllers.
+    steam: Option<SteamSource>,
+    steam_input: bool,
     radio: AutoPair,
     /// When each XInput slot was last found empty; asking an empty slot is slow.
     empty_slots: [Option<Instant>; 4],
@@ -78,7 +80,8 @@ impl WinSource {
             ignored: HashSet::new(),
             last_scan: None,
             ble: Switch2Source::start(radio.link.clone()),
-            steam: SteamSource::start(),
+            steam: None,
+            steam_input: false,
             radio,
             empty_slots: [None; 4],
         }
@@ -175,8 +178,11 @@ impl WinSource {
 impl PadSource for WinSource {
     fn poll(&mut self) -> Vec<PolledPad> {
         let now = Instant::now();
-        self.scan_hid(now);
-        self.poll_dualsense();
+        if !self.steam_input {
+            self.scan_hid(now);
+            self.poll_dualsense();
+            self.steam.get_or_insert_with(SteamSource::start);
+        }
         let excluded = self
             .excluded
             .lock()
@@ -194,7 +200,7 @@ impl PadSource for WinSource {
             });
         }
         pads.extend(self.ble.poll());
-        pads.extend(self.steam.poll());
+        pads.extend(self.steam.iter().flat_map(SteamSource::poll));
         pads.retain(|pad| !self.ignored.contains(&pad.id));
         pads
     }
@@ -204,7 +210,9 @@ impl PadSource for WinSource {
         if id.starts_with("switch2:") {
             self.ble.disconnect(id);
         }
-        self.steam.disconnect(id);
+        if let Some(steam) = &self.steam {
+            steam.disconnect(id);
+        }
         self.dualsense
             .retain(|pad| format!("dualsense:{}", pad.path.to_string_lossy()) != id);
     }
@@ -221,7 +229,9 @@ impl PadSource for WinSource {
         if on {
             self.ble.click(id);
         }
-        self.steam.buzz(id, on);
+        if let Some(steam) = &self.steam {
+            steam.buzz(id, on);
+        }
         if let Some(slot) = id
             .strip_prefix("xinput:")
             .and_then(|slot| slot.parse().ok())
@@ -264,7 +274,19 @@ impl PadSource for WinSource {
         self.ignored.clear();
         self.last_scan = None;
         self.ble.reconnect();
-        self.steam.reconnect();
+        if let Some(steam) = &self.steam {
+            steam.reconnect();
+        }
+    }
+
+    fn set_steam_input(&mut self, on: bool) {
+        self.steam_input = on;
+        if on {
+            // Letting go of them first puts Steam Controllers back the way Steam expects them.
+            self.steam = None;
+            self.dualsense.clear();
+        }
+        self.last_scan = None;
     }
 
     fn note(&self) -> String {

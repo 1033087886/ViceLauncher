@@ -681,17 +681,30 @@ pub(crate) fn arm_capture(snapshot: &ControllersSnapshot) {
     });
 }
 
-/// Result of polling a controller while waiting for a mouse-control button.
+/// What the button that is waited for is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Capture {
+    /// Every button counts, so B and the triggers can be found too.
+    Any,
+    /// B cancels.
+    Tilt,
+    /// B cancels, and the triggers stay reserved for the mouse buttons.
+    Mouse,
+}
+
+/// Result of polling a controller while waiting for a button.
 pub(crate) enum CaptureOutcome {
     Button(InputId),
     /// Face B (back) pressed: leave the button unbound.
     Cancel,
 }
 
-/// Returns the first newly pressed physical button while capturing a mouse-control button,
+/// Returns the first newly pressed physical button while waiting for one,
 /// or `Cancel` when Back (B / Circle, flipped for Nintendo layouts) is pressed.
-/// With `any`, every button counts, so B and the triggers can be found too.
-pub(crate) fn capture_input(snapshot: &ControllersSnapshot, any: bool) -> Option<CaptureOutcome> {
+pub(crate) fn capture_input(
+    snapshot: &ControllersSnapshot,
+    wanted: Capture,
+) -> Option<CaptureOutcome> {
     if NAV.with(|nav| nav.borrow().game_active) {
         return None;
     }
@@ -703,12 +716,11 @@ pub(crate) fn capture_input(snapshot: &ControllersSnapshot, any: bool) -> Option
         state.capture_prev = raw_buttons;
         state.previous_buttons = raw_buttons;
         state.in_use = true;
-        if !any && rising_nav & InputId::East.bit() != 0 {
+        if wanted != Capture::Any && rising_nav & InputId::East.bit() != 0 {
             return Some(CaptureOutcome::Cancel);
         }
         for input in InputId::ALL {
-            // Triggers stay reserved for the mouse buttons.
-            if !any && matches!(input, InputId::L2 | InputId::R2) {
+            if wanted == Capture::Mouse && matches!(input, InputId::L2 | InputId::R2) {
                 continue;
             }
             if rising & input.bit() != 0 {
@@ -1787,16 +1799,28 @@ mod tests {
         arm_capture(&rest);
         let gl = snapshot_with(PadState::default().press(InputId::GL), "xinput:0");
         assert!(matches!(
-            capture_input(&gl, false),
+            capture_input(&gl, Capture::Mouse),
             Some(CaptureOutcome::Button(InputId::GL))
         ));
-        let _ = capture_input(&rest, false);
+        let _ = capture_input(&rest, Capture::Mouse);
 
         arm_capture(&rest);
         let back = snapshot_with(PadState::default().press(InputId::East), "xinput:0");
         assert!(matches!(
-            capture_input(&back, false),
+            capture_input(&back, Capture::Mouse),
             Some(CaptureOutcome::Cancel)
+        ));
+
+        // Only aiming can use a trigger: with mouse control they are the mouse buttons.
+        let mut state = PadState::default();
+        state.set_trigger(InputId::L2, 1.0);
+        let pulled = snapshot_with(state, "xinput:0");
+        let _ = capture_input(&rest, Capture::Mouse);
+        assert!(capture_input(&pulled, Capture::Mouse).is_none());
+        let _ = capture_input(&rest, Capture::Tilt);
+        assert!(matches!(
+            capture_input(&pulled, Capture::Tilt),
+            Some(CaptureOutcome::Button(InputId::L2))
         ));
     }
 

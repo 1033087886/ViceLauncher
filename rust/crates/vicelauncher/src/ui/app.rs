@@ -102,6 +102,7 @@ pub struct LauncherApp {
     pub(super) dialog_needs_focus: bool,
     pub(super) input_focus: FocusHandle,
     pub(super) tools: Option<ToolsView>,
+    pub(super) find_view: Option<super::find_ports::FindView>,
     pub(super) ports_filter: PortsFilter,
     pub(super) ports_sort: PortsSort,
     pub(super) ports_show_incompatible: bool,
@@ -226,8 +227,9 @@ impl LauncherApp {
         let controller_draft = controller_loaded.clone();
         let controllers_drivers = vl_services::controllers::drivers::statuses();
         // Each check runs programs, so only setup waits for them.
-        let first_run = vl_services::onboarding::setup_due(&snapshot.settings).is_some();
-        let deps = if first_run {
+        let setup = vl_services::onboarding::setup_due(&snapshot.settings);
+        let first_run = setup.is_some();
+        let deps = if first_run && setup != Some(vl_services::onboarding::SetupKind::News) {
             vl_services::deps::check()
         } else {
             Vec::new()
@@ -243,6 +245,7 @@ impl LauncherApp {
         let controllers = ControllerService::start(
             snapshot.local_root.clone(),
             controller_loaded.clone(),
+            vl_services::controllers::uses_steam_input(&snapshot.settings),
             demo_start,
         );
         controllers.set_auto_pair(snapshot.settings.boolean("controllerAutoPair", true));
@@ -339,6 +342,7 @@ impl LauncherApp {
             dialog_needs_focus: false,
             input_focus,
             tools: None,
+            find_view: None,
             ports_filter: PortsFilter::All,
             ports_sort: PortsSort::Fit,
             ports_show_incompatible: true,
@@ -896,9 +900,10 @@ impl LauncherApp {
             .on_click(cx.listener(move |this, _, window, cx| {
                 match &action {
                     PrimaryAction::SubmitDialog => this.submit_dialog(window, cx),
-                    PrimaryAction::CloseTools | PrimaryAction::CloseOptions => {
-                        this.leave_port_screen(cx);
-                    }
+                    PrimaryAction::ClosePortScreen => this.leave_port_screen(cx),
+                    PrimaryAction::ImportAmericas => this.import_americas(cx),
+                    PrimaryAction::ImportCustom => this.import_custom(cx),
+                    PrimaryAction::CarrySaves => this.carry_saves(cx),
                     PrimaryAction::PortPrimary(port) => {
                         this.port_primary(port, cx);
                     }
@@ -1518,6 +1523,8 @@ impl LauncherApp {
             format!("options {:?}", view.page)
         } else if self.tools.is_some() {
             "tools".to_owned()
+        } else if self.find_view.is_some() {
+            "find".to_owned()
         } else {
             let part = match self.shell.active_tab {
                 Tab::Controllers => self.controllers_page.label(),
@@ -2091,14 +2098,13 @@ impl Render for LauncherApp {
                 }
                 window.focus(&self.input_focus, cx);
                 self.onboarding_check_saved(cx);
+                self.read_carry_saves(cx);
             }
-            window.set_window_title(
-                if self.onboarding.as_ref().is_some_and(|state| state.updated) {
-                    "ViceLauncher was updated"
-                } else {
-                    "Set up ViceLauncher"
-                },
-            );
+            window.set_window_title(match &self.onboarding {
+                Some(state) if state.by_hand => "Carry over saves",
+                Some(state) if state.updated || state.news => "ViceLauncher was updated",
+                _ => "Set up ViceLauncher",
+            });
             let body = super::onboarding::render(self, p, cx);
             #[allow(unused_mut)]
             let mut root = div().relative().size_full().child(body);
@@ -2169,6 +2175,8 @@ impl Render for LauncherApp {
             "options"
         } else if self.tools.is_some() {
             "tools"
+        } else if self.find_view.is_some() {
+            "find"
         } else {
             ""
         };
@@ -2193,7 +2201,16 @@ impl Render for LauncherApp {
                     .background_executor()
                     .spawn(async { vl_services::score::gpu_adapters() })
                     .await;
-                let _ = this.update(cx, |app, _| app.gpu_adapters = cards);
+                let _ = this.update(cx, |app, _| {
+                    vl_services::debug_log::write(
+                        "app",
+                        &format!(
+                            "graphics cards: {cards:?}, using {}",
+                            app.ports.rig.gpu_name
+                        ),
+                    );
+                    app.gpu_adapters = cards;
+                });
             })
             .detach();
             if self.snapshot.settings.boolean("keepInTray", false)
@@ -2234,6 +2251,8 @@ impl Render for LauncherApp {
             super::options::render(self, p, cx)
         } else if self.tools.is_some() {
             super::tools::render(self, p, cx)
+        } else if self.find_view.is_some() {
+            super::find_ports::render(self, p, cx)
         } else {
             match self.shell.active_tab {
                 Tab::Play => pages::play::render(self, p, cx),

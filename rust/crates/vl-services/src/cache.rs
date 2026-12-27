@@ -709,7 +709,7 @@ fn port_infos(catalog: &Catalog, rows: &[PortRow]) -> Vec<PortInfo> {
     ports
 }
 
-fn dir_size(path: &Path) -> u64 {
+pub(crate) fn dir_size(path: &Path) -> u64 {
     let Ok(meta) = fs::symlink_metadata(path) else {
         return 0;
     };

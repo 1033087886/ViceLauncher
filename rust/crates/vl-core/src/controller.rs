@@ -633,7 +633,7 @@ fn default_mouse_sensitivity() -> f32 {
 /// The slowest and fastest the mouse can be set to.
 pub const MOUSE_SPEED: (f32, f32) = (0.2, 5.0);
 
-/// Hold `button` to steer the mouse from `source`; the triggers become right/left click.
+/// `button` lets `source` steer the mouse, while held or until pressed again; the triggers become right/left click.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct MouseControl {
     pub source: MouseSource,
@@ -644,6 +644,9 @@ pub struct MouseControl {
     /// Tilting up moves the pointer down. The stick has its own switch with the other sticks.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub flip_tilt: bool,
+    /// One press starts it and the next one stops it, instead of holding the button.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub toggle: bool,
 }
 
 impl MouseControl {
@@ -653,6 +656,7 @@ impl MouseControl {
             button: None,
             sensitivity: 1.0,
             flip_tilt: false,
+            toggle: false,
         }
     }
 
@@ -697,11 +701,22 @@ pub struct TiltControl {
     pub moves: TiltUse,
     /// Degrees that push the stick all the way.
     pub range: f32,
+    /// Leaning only counts while this is held. It keeps its usual job. Without one, always.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub button: Option<InputId>,
+    /// One press starts it and the next one stops it, instead of holding the button.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub toggle: bool,
 }
 
 impl TiltControl {
     pub fn new(moves: TiltUse) -> Self {
-        Self { moves, range: 30.0 }
+        Self {
+            moves,
+            range: 30.0,
+            button: None,
+            toggle: false,
+        }
     }
 
     pub fn range(&self) -> f32 {
@@ -712,8 +727,17 @@ impl TiltControl {
         }
     }
 
-    /// Adds the lean to what the player does with the stick itself.
-    pub fn apply(&self, state: &mut PadState, tilt: &Tilt) {
+    /// Where the lean counts from when the button starts it, right and forward in degrees. Looking
+    /// around starts from how the controller is held then, or the view would jump.
+    pub fn start(&self, tilt: &Tilt) -> (f32, f32) {
+        match self.moves {
+            TiltUse::Look if self.button.is_some() => (tilt.right, tilt.forward),
+            _ => (0.0, 0.0),
+        }
+    }
+
+    /// Adds the lean, counted from `start`, to what the player does with the stick itself.
+    pub fn apply(&self, state: &mut PadState, tilt: &Tilt, start: (f32, f32)) {
         if tilt.leveling {
             return;
         }
@@ -721,10 +745,10 @@ impl TiltControl {
         let push = |degrees: f32| (deadzone(degrees, TILT_REST) / full).clamp(-1.0, 1.0);
         let add = |stick: &mut f32, push: f32| *stick = (*stick + push).clamp(-1.0, 1.0);
         match self.moves {
-            TiltUse::Steer => add(&mut state.left_x, push(tilt.right)),
+            TiltUse::Steer => add(&mut state.left_x, push(tilt.right - start.0)),
             TiltUse::Look => {
-                add(&mut state.right_x, push(tilt.right));
-                add(&mut state.right_y, -push(tilt.forward));
+                add(&mut state.right_x, push(tilt.right - start.0));
+                add(&mut state.right_y, -push(tilt.forward - start.1));
             }
         }
     }
@@ -1553,6 +1577,7 @@ mod tests {
             button: Some(InputId::GR),
             sensitivity: 1.0,
             flip_tilt: false,
+            toggle: false,
         });
         assert!(!profile.is_identity());
         assert_eq!(profile.remap_count(), 1);
@@ -1612,6 +1637,7 @@ mod tests {
                 button: Some(InputId::GL),
                 sensitivity: 1.0,
                 flip_tilt: false,
+                toggle: false,
             });
             let kept = apply_profile(&state, &profile).left_x;
             let motion = mouse_motion(&state, ControllerKind::Switch2Pro, &profile, 0.01).unwrap();
@@ -1674,7 +1700,7 @@ mod tests {
                 forward,
                 ..Tilt::default()
             };
-            TiltControl::new(moves).apply(&mut state, &tilt);
+            TiltControl::new(moves).apply(&mut state, &tilt, (0.0, 0.0));
             (state.left_x, state.right_x, state.right_y)
         };
         assert_eq!(lean(TiltUse::Steer, 2.0, 40.0, 0.0), (0.0, 0.0, 0.0));
@@ -1720,6 +1746,7 @@ mod tests {
             button: Some(InputId::GL),
             sensitivity: 99.0,
             flip_tilt: false,
+            toggle: false,
         });
         let state = PadState {
             gyro_z: -200.0,

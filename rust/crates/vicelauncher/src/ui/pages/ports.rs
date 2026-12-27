@@ -528,9 +528,9 @@ fn runs_on(row: &PortRow) -> String {
     } else {
         row.gpu_labels.join(", ")
     };
-    let system = if row.is_native_linux() {
+    let system = if row.linux_only() {
         "Linux only"
-    } else if row.linux_good {
+    } else if row.linux_good || row.linux_badge {
         "Windows and Linux"
     } else {
         "Windows"
@@ -561,18 +561,18 @@ fn row_labels(row: &PortRow, p: &Palette) -> Vec<(String, u32)> {
     if labels.is_empty() {
         labels.push(("Any card".to_owned(), p.muted));
     }
-    if row.is_native_linux() {
+    if row.linux_only() {
         labels.push(("Linux only".to_owned(), ink));
-    } else if row.linux_good {
+    } else if row.linux_good || row.linux_badge {
         labels.push(("Linux".to_owned(), ink));
     }
     labels
 }
 
 pub(super) fn linux_badge(row: &PortRow, p: &Palette) -> Option<Div> {
-    if row.is_native_linux() {
+    if row.linux_only() {
         Some(row_chip("LINUX ONLY", widgets::chart_ink(p), p))
-    } else if row.linux_good {
+    } else if row.linux_good || row.linux_badge {
         Some(row_chip("LINUX", widgets::chart_ink(p), p))
     } else {
         None
@@ -3086,10 +3086,10 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .child(icon_action(
             "ports-find",
             "icons/folder.svg",
-            "Find ports already on this PC",
+            "Ports you already have: import them or choose their folders",
             p,
             cx,
-            |this, _, cx| this.scan_for_ports(cx),
+            |this, _, cx| this.open_find_ports(cx),
         ))
         .child(icon_action(
             "ports-add-runner",

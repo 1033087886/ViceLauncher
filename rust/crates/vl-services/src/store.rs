@@ -629,7 +629,40 @@ pub fn effective_flags(
     id: &str,
     recipe: &Recipe,
 ) -> Vec<FlagSpec> {
-    merge_flags(load_flag_cache(local_root, settings, id), &recipe.flags)
+    let mut flags = merge_flags(load_flag_cache(local_root, settings, id), &recipe.flags);
+    if let Some(key) = recipe.extra.get("ownedEnv").and_then(Value::as_str)
+        && !flags
+            .iter()
+            .any(|flag| flag.key.trim().eq_ignore_ascii_case(key))
+    {
+        flags.push(owned_flag(key));
+    }
+    flags
+}
+
+/// "Editions you own" for a port that can be told but does not list the option itself.
+fn owned_flag(key: &str) -> FlagSpec {
+    FlagSpec {
+        key: key.to_owned(),
+        label: "Editions you own".to_owned(),
+        desc: "Tells the game which bought extras this copy has. Pick only what you own."
+            .to_owned(),
+        kind: "Env".to_owned(),
+        value: Value::String("9PN4LLBR8RCH".to_owned()),
+        section: "In the game".to_owned(),
+        extra: serde_json::Map::from_iter([
+            ("group".to_owned(), "In the game".into()),
+            (
+                "choices".to_owned(),
+                serde_json::json!([
+                    "9PN4LLBR8RCH|Ultimate Edition",
+                    "9PLVSSH8849X|Vice City Pack",
+                    "9PN4LLBR8RCH,9PLVSSH8849X|Both"
+                ]),
+            ),
+        ]),
+        ..FlagSpec::default()
+    }
 }
 
 #[cfg(test)]
@@ -780,6 +813,25 @@ mod tests {
             ..Recipe::default()
         };
         let merged = effective_flags(&root, &settings, "demo", &recipe);
+        let mut owns = recipe.clone();
+        owns.extra
+            .insert("ownedEnv".to_owned(), "DEMO_OWNED".into());
+        let with_editions = effective_flags(&root, &settings, "demo", &owns);
+        assert_eq!(with_editions.len(), merged.len() + 1);
+        let editions = with_editions.last().unwrap();
+        assert_eq!(
+            crate::option_groups::group_of(editions),
+            crate::option_groups::Group::Game
+        );
+        assert_eq!(
+            crate::option_menu::choices_for(editions).map(|choices| choices.len()),
+            Some(3)
+        );
+        owns.flags.push(owned_flag("DEMO_OWNED"));
+        assert_eq!(
+            effective_flags(&root, &settings, "demo", &owns).len(),
+            with_editions.len()
+        );
         assert_eq!(merged.len(), 2);
         assert_eq!(merged[0].label, "Cached");
         assert_eq!(merged[1].key, "--extra");

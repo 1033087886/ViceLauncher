@@ -50,9 +50,10 @@
       "files": [
         {
           "path": "run-vicelauncher.cmd",
-          "text": "@echo off\r\nsetlocal\r\nset \"MINIXS_PROFILE=--series-s\"\r\nif /I \"%MINIXS_SERIES_X%\"==\"1\" set \"MINIXS_PROFILE=--series-x\"\r\nset \"MINIXS_FPS_ARG=\"\r\nif not \"%MINIXS_FPS%\"==\"\" set \"MINIXS_FPS_ARG=--fps %MINIXS_FPS%\"\r\n\"%~dp0MiniXS.exe\" play \"%~1\" %MINIXS_PROFILE% %MINIXS_FPS_ARG%\r\nexit /b %ERRORLEVEL%\r\n"
+          "text": "@echo off\r\nsetlocal\r\nset \"MINIXS_PROFILE=--series-s\"\r\nif /I \"%MINIXS_SERIES_X%\"==\"1\" set \"MINIXS_PROFILE=--series-x\"\r\nset \"MINIXS_FPS_ARG=\"\r\nif not \"%MINIXS_FPS%\"==\"\" set \"MINIXS_FPS_ARG=--fps %MINIXS_FPS%\"\r\n\"%~dp0MiniXS.exe\" play \"%~1\" %MINIXS_PROFILE% %MINIXS_FPS_ARG% %2 %3 %4 %5 %6 %7 %8 %9\r\nexit /b %ERRORLEVEL%\r\n"
         }
       ],
+      "dataEnv": "VICTORY_DATA_DIR",
       "saves": "%LOCALAPPDATA%/larp/data/7952987A/saves",
       "flags": [
         {

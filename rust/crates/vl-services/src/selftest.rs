@@ -326,6 +326,11 @@ fn check_onboarding() -> Result<(), String> {
         if setup_due(&crate::store::load_settings(&old)) != Some(SetupKind::Updated) {
             return Err("an older version was not walked through the update".to_owned());
         }
+        let last = crate::store::set_setting(&old, "setupVersion", 1.into())
+            .map_err(|error| error.to_string())?;
+        if setup_due(&last) != Some(SetupKind::News) {
+            return Err("an update did not show what is new".to_owned());
+        }
         let kept = keep_folders(&old)?;
         if setup_due(&kept).is_some()
             || kept.game_folder() != Some("Z:\\gone")
@@ -397,6 +402,7 @@ fn check_controllers() -> Result<(), String> {
         button: Some(InputId::GL),
         sensitivity: 1.0,
         flip_tilt: false,
+        toggle: false,
     });
     crate::controllers::profiles::save_profile(&root, mouse.clone())
         .map_err(|error| format!("save mouse profile: {error}"))?;

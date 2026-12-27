@@ -247,7 +247,12 @@ fn run_port(port_id: &str) -> ExitCode {
             let (root, settings) = (&snapshot.local_root, &snapshot.settings);
             let profile = profiles::for_port(root, settings, port_id)
                 .unwrap_or_else(|| profiles::load_active(root, settings));
-            let service = ControllerService::start(root.clone(), profile, false);
+            let service = ControllerService::start(
+                root.clone(),
+                profile,
+                vl_services::controllers::uses_steam_input(settings),
+                false,
+            );
             service.set_auto_pair(settings.boolean("controllerAutoPair", true));
             service.set_game_active(true);
             service

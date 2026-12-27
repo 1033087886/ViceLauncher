@@ -217,6 +217,8 @@ struct List<'a> {
     recommendation: &'a Recommendation,
     /// The option's real name helps when following a guide.
     show_keys: bool,
+    /// The option for the editions the player owns, which Settings fills in until it is set here.
+    owned_key: &'a str,
 }
 
 fn option_row(
@@ -243,6 +245,22 @@ fn option_row(
     } else {
         sentence(flag.desc.trim())
     };
+
+    let from_settings = key.eq_ignore_ascii_case(list.owned_key);
+    if from_settings {
+        let settings = &app.snapshot.settings;
+        about.push_str(
+            match (
+                settings.boolean("ownsUltimateEdition", false),
+                settings.boolean("ownsViceCityPack", false),
+            ) {
+                (true, true) => "\nSettings has: both.",
+                (true, false) => "\nSettings has: Ultimate Edition.",
+                (false, true) => "\nSettings has: Vice City Pack.",
+                (false, false) => "\nSettings has: none.",
+            },
+        );
+    }
 
     let mut advice = String::new();
     let control: AnyElement = if option_menu::is_toggle(flag) {
@@ -346,7 +364,12 @@ fn option_row(
             custom,
         ));
         if choices.len() <= MAX_CHIPS {
-            entries[0].0 = "Normal".to_owned();
+            entries[0].0 = if from_settings {
+                "As in Settings"
+            } else {
+                "Normal"
+            }
+            .to_owned();
             if !custom {
                 entries[choices.len() + 1].0 = "Other…".to_owned();
             }
@@ -1123,11 +1146,33 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
         .flex()
         .flex_col()
         .gap(px(16.0));
+    let owned_key = recipe
+        .extra
+        .get("ownedEnv")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    // On the first page the editions have a card of their own, beside the graphics presets.
+    let editions = (!searching && page == landing)
+        .then(|| {
+            flags
+                .iter()
+                .position(|flag| flag.key.trim().eq_ignore_ascii_case(owned_key))
+        })
+        .flatten();
+    let list = List {
+        port_id,
+        options: &options,
+        recommendation: &recommendation,
+        show_keys: searching || page == Page::Of(Group::Advanced),
+        owned_key,
+    };
     let shown: Vec<(usize, &FlagSpec)> = flags
         .iter()
         .enumerate()
-        .filter(|(_, flag)| {
-            if searching {
+        .filter(|(index, flag)| {
+            if editions == Some(*index) {
+                false
+            } else if searching {
                 option_groups::matches(flag, query)
             } else {
                 shows(page, flag, &options)
@@ -1155,6 +1200,13 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
         main = main.child(widgets::rise(
             quality_card(app, port_id, &flags, &options, p, cx),
             "options-in-quality",
+            1,
+        ));
+    }
+    if let Some(index) = editions {
+        main = main.child(widgets::rise(
+            card(p).child(option_row(app, &list, index, &flags[index], true, p, cx)),
+            "options-in-editions",
             1,
         ));
     }
@@ -1189,12 +1241,6 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
             p,
         )));
     } else {
-        let list = List {
-            port_id,
-            options: &options,
-            recommendation: &recommendation,
-            show_keys: searching || page == Page::Of(Group::Advanced),
-        };
         // Long mixed lists keep the group names, so a setting's place can be learnt.
         let split = searching || matches!(page, Page::All | Page::Changed);
         if split && flags.len() > SHORT_LIST {

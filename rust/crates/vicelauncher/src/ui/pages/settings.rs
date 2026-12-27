@@ -416,6 +416,11 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         .is_some_and(|tab| tab.eq_ignore_ascii_case("ports"));
     let share = settings.raw("shareData").and_then(|value| value.as_bool()) == Some(true);
 
+    let own_folders = settings
+        .raw("portFolders")
+        .and_then(Value::as_object)
+        .map_or(0, |all| all.len());
+
     let folders = card(p)
         .child(card_title("Folders", p))
         .child(div().h(px(10.0)))
@@ -616,6 +621,21 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                             }
                         })).pad_focus(),
                     )
+                    .into_any_element(),
+            ),
+            p,
+        ))
+        .child(folder_row(
+            "PORTS YOU ALREADY HAVE",
+            match own_folders {
+                0 => "None in use".to_owned(),
+                count => format!("{} in a folder of your own", vl_core::count_text(count, "port")),
+            },
+            "Take ports over from Americas Launcher, search this PC for more, or give any port another folder.",
+            Some(
+                widgets::secondary_button_sized("open-find-ports", "Open", p, 11.5, 12.0, 5.0)
+                    .on_click(cx.listener(|this, _, _, cx| this.open_find_ports(cx)))
+                    .pad_focus()
                     .into_any_element(),
             ),
             p,

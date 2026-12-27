@@ -299,7 +299,7 @@ fn suggestions<'a>(
                     .recipe
                     .as_ref()
                     .is_some_and(|recipe| !recipe.source.kind.eq_ignore_ascii_case("manual"))
-                && !(cfg!(target_os = "windows") && row.is_native_linux())
+                && !(cfg!(target_os = "windows") && row.linux_only())
         })
         .collect();
     let mut picks: Vec<(&'static str, &PortRow)> = Vec::with_capacity(3);

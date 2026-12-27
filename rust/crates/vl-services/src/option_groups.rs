@@ -310,6 +310,14 @@ mod tests {
     }
 
     #[test]
+    fn the_editions_you_own_are_in_the_game_group() {
+        assert_eq!(
+            group_of(&flag("LARP_OWNED", "Editions you own", "Game")),
+            Group::Game
+        );
+    }
+
+    #[test]
     fn the_option_decides_before_the_recipes_section() {
         for (key, label, section, group) in [
             (

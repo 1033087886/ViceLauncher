@@ -144,8 +144,14 @@ impl PortRow {
         self.fps > 0.0 || self.playable >= 1.0
     }
 
-    pub fn is_native_linux(&self) -> bool {
+    /// It has no build for Windows.
+    pub fn linux_only(&self) -> bool {
         self.platform.eq_ignore_ascii_case("linux")
+    }
+
+    /// It has a build made for Linux, maybe next to one for Windows.
+    pub fn is_native_linux(&self) -> bool {
+        self.linux_only()
             || self.linux_badge
             || self
                 .recipe
@@ -259,7 +265,18 @@ impl PortsSnapshot {
                 continue;
             }
             installed_only.insert(key);
-            rows.push(row_for_installed(catalog, &id));
+            let mut row = row_for_installed(catalog, &id);
+            // PortWatch can have results for it without listing it among its best ten.
+            if !row.has_build()
+                && let (Some(tracker), Some(community)) = (&cache.tracker, &cache.community)
+                && let Some(found) =
+                    parse_portwatch_inner(tracker, community, &claims, catalog, false)
+                        .into_iter()
+                        .find(|found| found.id.eq_ignore_ascii_case(&id))
+            {
+                row = found;
+            }
+            rows.push(row);
         }
 
         for row in &mut rows {
@@ -1140,6 +1157,30 @@ fn runner_platform(runner: &Runner) -> String {
         .to_owned()
 }
 
+/// The frame rate people reported for a build: on this system when enough did, else on all.
+fn reported_fps(build: &Value, os: &str) -> Option<f64> {
+    const ENOUGH: f64 = 5.0;
+    let systems: Vec<(bool, f64, f64)> = build
+        .get("byOs")?
+        .as_object()?
+        .iter()
+        .map(|(name, value)| {
+            let ours = name.eq_ignore_ascii_case(os);
+            (ours, num(value, "reports"), num(value, "fps"))
+        })
+        .filter(|(_, reports, fps)| *reports > 0.0 && *fps > 0.0)
+        .collect();
+    if let Some((.., fps)) = systems
+        .iter()
+        .find(|(ours, reports, _)| *ours && *reports >= ENOUGH)
+    {
+        return Some(*fps);
+    }
+    let reports: f64 = systems.iter().map(|(_, reports, _)| reports).sum();
+    let frames: f64 = systems.iter().map(|(_, reports, fps)| reports * fps).sum();
+    (reports >= ENOUGH).then(|| frames / reports)
+}
+
 /// True when PortWatch's community data lists Linux test reports for this build.
 fn build_has_linux_reports(build: &Value) -> bool {
     fn has_linux(by_os: Option<&Value>) -> bool {
@@ -1654,6 +1695,11 @@ fn parse_portwatch_inner(
             if let Some(gta) = build.get("gta").filter(|value| value.is_object()) {
                 apply_gta_metrics(&mut row, gta);
             }
+            // A new version starts without an average of its own until enough people tested it.
+            if row.fps <= 0.0 && find_runner(catalog, &canon).is_none_or(|runner| runner.fps <= 0.0)
+            {
+                row.fps = reported_fps(build, std::env::consts::OS).unwrap_or(0.0);
+            }
             if let Some(lab) = build.get("lab").filter(|value| value.is_object())
                 && let Some(score) = lab.get("score").and_then(Value::as_f64)
             {
@@ -1991,6 +2037,52 @@ mod tests {
             serde_json::json!({"builds": builds}).to_string(),
         )
         .unwrap();
+    }
+
+    /// PortWatch starts over with each new version. LarpCity then had no score at all.
+    #[test]
+    fn a_port_that_is_tested_again_keeps_a_fit() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(3)
+            .unwrap();
+        let catalog = crate::catalog::load_catalog(&AssetLayout::from_root(repo)).unwrap();
+        let build = serde_json::json!({
+            "name": "LarpCity", "repo": null, "status": "testing", "rt": "on", "testers": 65,
+            "gta": {"loads": 0.5, "boots": 0, "menu": 0, "world": 0, "playable": 0},
+            "lab": {"score": 3, "playable": false},
+            "byVendor": {"NVIDIA": {"reports": 32}, "AMD": {"reports": 25}},
+            "byOs": {"Windows": {"reports": 52, "fps": 15.8}, "Linux": {"reports": 11, "fps": 30.2}},
+        });
+        assert_eq!(reported_fps(&build, "linux"), Some(30.2));
+        let all = reported_fps(&build, "other").unwrap();
+        assert!((18.0..19.0).contains(&all), "{all}");
+        let few = serde_json::json!({"byOs": {"Linux": {"reports": 2, "fps": 1236.7}}});
+        assert_eq!(reported_fps(&few, "linux"), None);
+
+        let rows = parse_portwatch_inner(
+            &serde_json::json!({}),
+            &serde_json::json!({"builds": {"cnf": build}}),
+            &IntelClaims::default(),
+            &catalog,
+            false,
+        );
+        let row = rows.iter().find(|row| row.id == "cnf").unwrap();
+        let rig = Rig {
+            gpu_vendor: "NVIDIA".to_owned(),
+            ..Rig::default()
+        };
+        assert!(row.has_build());
+        let fit = score::fit(row, &rig);
+        assert!((40..75).contains(&fit), "{fit}");
+        // It has a Windows build too, and its Linux bonus waits until it plays again.
+        let badge = PortRow {
+            linux_badge: true,
+            linux_fit: 97,
+            ..row.clone()
+        };
+        assert!(badge.is_native_linux() && !badge.linux_only());
+        assert_eq!(score::native_linux_fit(&badge, &rig), None);
     }
 
     #[test]

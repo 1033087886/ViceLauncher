@@ -360,11 +360,13 @@ fn trigger_bar(label: &'static str, value: f32, p: &Palette) -> Div {
         )
 }
 
-/// The controller's input with the lean on top, as the engine sends it on.
+/// The controller's input with the lean on top, as the engine sends it on. Its button is the one of
+/// the saved profile, which the engine follows.
 fn tilted(device: &DeviceSnapshot, profile: &ControllerProfile) -> PadState {
     let mut state = device.state.clone();
-    if let (Some(control), Some(tilt)) = (&profile.tilt, &device.tilt) {
-        control.apply(&mut state, tilt);
+    if let (Some(control), Some(tilt), Some(from)) = (&profile.tilt, &device.tilt, device.tilt_from)
+    {
+        control.apply(&mut state, tilt, from);
     }
     state
 }
@@ -433,7 +435,7 @@ fn live_page(
                         .pad_focus(),
                 ),
         )
-        .child(sight_line(device, p, cx))
+        .child(sight_line(device, app.controllers_view.steam_input, p, cx))
         .child(div().w_full().flex().justify_center().child(
             controller_diagram::controller_diagram(device.kind, state, p),
         ))
@@ -583,7 +585,8 @@ fn live_page(
 /// Shown on Live view while nothing is connected.
 fn searching(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
     let gone = app.controllers_view.disconnected.len();
-    let looking = auto_pair(app);
+    let by_steam = app.controllers_view.steam_input;
+    let looking = auto_pair(app) && !by_steam;
     panel(p)
         .items_center()
         .p(px(24.0))
@@ -597,7 +600,9 @@ fn searching(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> D
                 .text_size(px(16.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.text))
-                .child(if looking {
+                .child(if by_steam {
+                    "Steam handles the controllers"
+                } else if looking {
                     "Looking for controllers"
                 } else {
                     "No controller connected"
@@ -605,7 +610,9 @@ fn searching(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> D
         )
         .child(
             widgets::meta_text(
-                if looking {
+                if by_steam {
+                    "Steam Input is on, so ViceLauncher leaves them alone. Set buttons, paddles and gyro in Steam, or change who reads the controller in Setup."
+                } else if looking {
                     "Plug one in with a cable, or put it in pairing mode and it connects by itself."
                 } else {
                     "Plug one in with a cable, or pair it with the button on the left. Automatic pairing is off."
@@ -615,7 +622,9 @@ fn searching(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> D
             .max_w(px(470.0))
             .text_align(gpui::TextAlign::Center),
         )
-        .child(div().w_full().max_w(px(520.0)).child(pair_steps(p)))
+        .when(!by_steam, |card| {
+            card.child(div().w_full().max_w(px(520.0)).child(pair_steps(p)))
+        })
         .when(looking, |card| {
             card.child(
                 div()
@@ -860,6 +869,96 @@ fn sticks_page(
 
 // ------------------------------------------------------------------------------------ mouse
 
+/// A setting inside a card: its name, what it does, and its control.
+fn setting_row(label: &'static str, line: &'static str, control: Div, p: &Palette) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(16.0))
+        .child(
+            div()
+                .min_w(px(0.0))
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .text_color(rgb(p.text))
+                        .child(label),
+                )
+                .child(widgets::meta_text(line, p)),
+        )
+        .child(control)
+}
+
+/// Shows the chosen button and waits for a press to change it. `none` is what no button means, and
+/// `clear` goes back to that.
+fn button_picker(
+    waiting: bool,
+    button: Option<InputId>,
+    kind: ControllerKind,
+    (none, clear): (&'static str, &'static str),
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> Div {
+    let mut row = div().flex().flex_none().items_center().gap(px(8.0)).child(
+        div()
+            .text_size(px(13.0))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(if waiting { p.warn } else { p.text }))
+            .child(match (waiting, button) {
+                (true, _) => "Press a button on the controller",
+                (false, Some(button)) => button.label(kind),
+                (false, None) => none,
+            }),
+    );
+    if waiting {
+        return row.child(
+            widgets::secondary_button("capture-cancel", "Cancel", p)
+                .on_click(cx.listener(|this, _, _, cx| this.cancel_controller_capture(cx)))
+                .pad_focus(),
+        );
+    }
+    let label = if button.is_some() {
+        "Change"
+    } else {
+        "Pick a button"
+    };
+    row = row.child(
+        widgets::secondary_button("capture-bind", label, p)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.begin_controller_capture(cx);
+                cx.notify();
+            }))
+            .pad_focus(),
+    );
+    row.children(button.map(|_| {
+        widgets::ghost_button("capture-clear", clear, p)
+            .on_click(cx.listener(|this, _, _, cx| this.clear_controller_capture(cx)))
+            .pad_focus()
+    }))
+}
+
+/// Hold the button, or press it once for on and once more for off.
+fn hold_or_toggle(
+    toggle: bool,
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+    set: impl Fn(&mut LauncherApp, bool) + Clone + 'static,
+) -> Div {
+    setting_row(
+        "How the button works",
+        "Hold it, or press it once for on and again for off.",
+        segments(
+            "capture-toggle",
+            &[("Hold", !toggle), ("Toggle", toggle)],
+            p,
+            cx,
+            move |this, index, _| set(this, index == 1),
+        ),
+        p,
+    )
+}
+
 fn mouse_page(
     app: &LauncherApp,
     kind: ControllerKind,
@@ -870,76 +969,30 @@ fn mouse_page(
     let button = mouse.and_then(|mouse| mouse.button);
     let source = mouse.map_or(MouseSource::LeftStick, |mouse| mouse.source);
     let speed = mouse.map_or(1.0, |mouse| mouse.sensitivity());
-    let waiting = app.controller_capturing;
-    let mut hold = div().flex().flex_none().items_center().gap(px(8.0)).child(
-        div()
-            .text_size(px(13.0))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(if waiting { p.warn } else { p.text }))
-            .child(match (waiting, button) {
-                (true, _) => "Press a button on the controller",
-                (false, Some(button)) => button.label(kind),
-                (false, None) => "Off",
-            }),
+    let hold = button_picker(
+        app.controller_capturing,
+        button,
+        kind,
+        ("Off", "Turn off"),
+        p,
+        cx,
     );
-    if waiting {
-        hold = hold.child(
-            widgets::secondary_button("mouse-capture-cancel", "Cancel", p)
-                .on_click(cx.listener(|this, _, _, cx| this.cancel_controller_mouse_capture(cx)))
-                .pad_focus(),
-        );
-    } else {
-        hold = hold.child(
-            widgets::secondary_button(
-                "mouse-bind",
-                if button.is_some() {
-                    "Change"
-                } else {
-                    "Pick a button"
-                },
-                p,
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.begin_controller_mouse_capture(cx);
-                cx.notify();
-            }))
-            .pad_focus(),
-        );
-        if button.is_some() {
-            hold = hold.child(
-                widgets::ghost_button("mouse-clear", "Turn off", p)
-                    .on_click(cx.listener(|this, _, _, cx| this.clear_controller_mouse_button(cx)))
-                    .pad_focus(),
-            );
-        }
-    }
-    let row = |label: &'static str, line: &'static str, control: Div| {
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(16.0))
-            .child(
-                div()
-                    .min_w(px(0.0))
-                    .child(
-                        div()
-                            .text_size(px(13.0))
-                            .text_color(rgb(p.text))
-                            .child(label),
-                    )
-                    .child(widgets::meta_text(line, p)),
-            )
-            .child(control)
-    };
-    let mut card = panel(p).child(row(
-        "Hold this button",
-        "While you hold it, the controller moves the mouse. Save the profile, then try it right here.",
+    let mut card = panel(p).child(setting_row(
+        "Button for the mouse",
+        "With it, the controller moves the mouse. Save the profile, then try it right here.",
         hold,
+        p,
     ));
+    if let Some(mouse) = mouse.filter(|mouse| mouse.button.is_some()) {
+        card = card.child(hold_or_toggle(mouse.toggle, p, cx, |this, toggle| {
+            if let Some(mouse) = this.controller_draft.mouse.as_mut() {
+                mouse.toggle = toggle;
+            }
+        }));
+    }
     // Xbox controllers have no motion sensor, so the choice only shows to get away from tilt.
     if kind != ControllerKind::Xbox || source != MouseSource::LeftStick {
-        card = card.child(row(
+        card = card.child(setting_row(
             "Move with",
             "The left stick, tilting the controller, or both at once.",
             segments(
@@ -959,6 +1012,7 @@ fn mouse_page(
                     );
                 },
             ),
+            p,
         ));
     }
     if source.uses_stick() {
@@ -1010,7 +1064,7 @@ fn mouse_page(
         .child(title(
             "Mouse control",
             format!(
-                "For menus that need a mouse. While the button is held, {} is left click and {} is right click.",
+                "For menus that need a mouse. While it is on, {} is left click and {} is right click.",
                 InputId::L2.label(kind),
                 InputId::R2.label(kind)
             ),
@@ -1149,20 +1203,43 @@ fn tilt_page(
                 p,
                 cx,
                 |this, index, _| {
-                    let range = this.controller_draft.tilt.map(|control| control.range);
+                    let old = this.controller_draft.tilt;
+                    this.controller_capturing = false;
                     this.controller_draft.tilt = [None, Some(TiltUse::Steer), Some(TiltUse::Look)]
                         [index.min(2)]
-                    .map(|moves| {
-                        let new = TiltControl::new(moves);
-                        TiltControl {
-                            range: range.unwrap_or(new.range),
-                            ..new
-                        }
+                    .map(|moves| TiltControl {
+                        moves,
+                        ..old.unwrap_or(TiltControl::new(moves))
                     });
                 },
             )),
     );
     if let Some(control) = control {
+        let picker = button_picker(
+            app.controller_capturing,
+            control.button,
+            device.kind,
+            ("Always on", "Always on"),
+            p,
+            cx,
+        );
+        card = card.child(setting_row(
+            "Only with a button",
+            if control.moves == TiltUse::Look {
+                "Aims only while the button is on, from how you hold it then. The button keeps its usual job, so the aim trigger works well."
+            } else {
+                "Steers only while the button is on. The button keeps its usual job."
+            },
+            picker,
+            p,
+        ));
+        if control.button.is_some() {
+            card = card.child(hold_or_toggle(control.toggle, p, cx, |this, toggle| {
+                if let Some(control) = this.controller_draft.tilt.as_mut() {
+                    control.toggle = toggle;
+                }
+            }));
+        }
         let (low, high) = TILT_RANGE;
         card = card.child(stepper(
             "tilt-range",
@@ -1468,6 +1545,63 @@ fn driver_row(driver: &DriverStatus, p: &Palette, cx: &mut Context<LauncherApp>)
     card
 }
 
+/// Whether the launcher or Steam reads the controllers. Both at once press everything twice.
+fn reader_card(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
+    use vl_services::controllers::READER_KEY;
+    let chosen = app.snapshot.settings.string(READER_KEY).unwrap_or("auto");
+    let help = match chosen {
+        "steam" => {
+            "Steam handles every controller it knows, and ViceLauncher only passes on what Steam makes of them. This needs ports started from Steam."
+        }
+        "launcher" => {
+            "ViceLauncher reads controllers itself, with the buttons, paddles and gyro you set here. Close Steam while you play, or turn Steam Input off for the port."
+        }
+        _ => {
+            "Steam handles them when Steam started the port or ViceLauncher with Steam Input on. Otherwise ViceLauncher reads them itself."
+        }
+    };
+    panel(p)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(16.0))
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .child(
+                            div()
+                                .text_size(px(13.0))
+                                .text_color(rgb(p.text))
+                                .child("Who reads the controller"),
+                        )
+                        .child(widgets::meta_text(help, p)),
+                )
+                .child(
+                    segments(
+                        "controller-reader",
+                        &[
+                            ("Automatic", !matches!(chosen, "steam" | "launcher")),
+                            ("ViceLauncher", chosen == "launcher"),
+                            ("Steam Input", chosen == "steam"),
+                        ],
+                        p,
+                        cx,
+                        |this, index, cx| {
+                            let reader = ["auto", "launcher", "steam"][index.min(2)];
+                            this.set_setting(READER_KEY, serde_json::json!(reader), cx);
+                        },
+                    )
+                    .flex_none(),
+                ),
+        )
+        .child(widgets::meta_text(
+            "To use a Steam Input layout: open the port on the Ports page and press Add to Steam, restart Steam, then start it from your Steam library. Every port has its own layout there.",
+            p,
+        ))
+}
+
 fn setup_page(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
     let gone = app.controllers_view.disconnected.len();
     let mut page = div()
@@ -1525,6 +1659,7 @@ fn setup_page(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     )
                 }),
         );
+    page = page.child(reader_card(app, p, cx));
     for driver in &app.controllers_drivers {
         page = page.child(driver_row(driver, p, cx));
     }
@@ -1541,9 +1676,19 @@ fn setup_page(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
 // ------------------------------------------------------------------------------------ shell
 
 /// What games get to see of this controller, with a way to fix it when that is nothing.
-fn sight_line(device: &DeviceSnapshot, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
+fn sight_line(
+    device: &DeviceSnapshot,
+    by_steam: bool,
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> Div {
     use vl_services::controllers::GameSight;
     let (icon, ink, text) = match device.sight {
+        GameSight::Itself if by_steam => (
+            "icons/check.svg",
+            p.success,
+            "Steam Input passes this controller on. Set its buttons, paddles and gyro in Steam.",
+        ),
         GameSight::Itself => (
             "icons/check.svg",
             p.success,
@@ -1552,7 +1697,7 @@ fn sight_line(device: &DeviceSnapshot, p: &Palette, cx: &mut Context<LauncherApp
         GameSight::Virtual if device.kind.is_steam() => (
             "icons/check.svg",
             p.success,
-            "Games see it as an Xbox 360 controller while ViceLauncher is open. Close Steam while you play, or Steam presses buttons of its own.",
+            "Games see it as an Xbox 360 controller while ViceLauncher is open. Close Steam while you play, or choose Steam Input in Setup, so nothing is pressed twice.",
         ),
         GameSight::Virtual => (
             "icons/check.svg",

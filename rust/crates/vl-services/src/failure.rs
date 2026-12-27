@@ -90,6 +90,73 @@ pub fn tail(output: &str, lines: usize) -> String {
     all[all.len().saturating_sub(lines)..].join("\n")
 }
 
+/// The part of a log that explains a crash, in at most `max` bytes: the lines around the first
+/// error, then the end. The end alone is mostly the port's crash reporter listing its own upload.
+pub fn crash_lines(output: &str, max: usize) -> String {
+    const REPORTER: [&str; 5] = [
+        "http_upload.cc",
+        "WER - ",
+        "BacktraceBreakpad:",
+        "submit.backtrace.io",
+        "Payload size:",
+    ];
+    const ERRORS: [&str; 4] = [
+        "unhandled exception",
+        "panicked at",
+        "fatal error",
+        "device removed",
+    ];
+    let cleaned = strip(output);
+    let lines: Vec<&str> = cleaned
+        .lines()
+        .map(str::trim_end)
+        .filter(|line| !line.trim().is_empty())
+        .filter(|line| !REPORTER.iter().any(|sign| line.contains(sign)))
+        .collect();
+    let size = |lines: &[&str]| lines.iter().map(|line| line.len() + 1).sum::<usize>();
+    // Whole lines from the end that fit.
+    let last = |lines: &[&str], room: usize| {
+        let mut used = 0;
+        let fit = lines
+            .iter()
+            .rev()
+            .take_while(|line| {
+                used += line.len() + 1;
+                used <= room
+            })
+            .count();
+        lines.len() - fit
+    };
+    if size(&lines) <= max {
+        return lines.join("\n");
+    }
+    let first = lines
+        .iter()
+        .position(|line| ERRORS.iter().any(|sign| contains_ci(line, sign)));
+    let Some(first) = first else {
+        return lines[last(&lines, max)..].join("\n");
+    };
+    let start = last(&lines[..first], max / 4);
+    let mut used = 0;
+    let end = start
+        + lines[start..]
+            .iter()
+            .take_while(|line| {
+                used += line.len() + 1;
+                used <= max * 2 / 3
+            })
+            .count();
+    let rest = &lines[end..];
+    let room = max.saturating_sub(size(&lines[start..end]) + 8);
+    let mut out = lines[start..end].to_vec();
+    let from = last(rest, room);
+    if from > 0 {
+        out.push("[...]");
+    }
+    out.extend(&rest[from..]);
+    out.join("\n")
+}
+
 fn status_text(code: u32) -> String {
     if code < 0x100 && code != 0 {
         format!("code {code}")
@@ -932,19 +999,10 @@ pub fn port_crash_url(
     rig: &Rig,
     local_root: &Path,
 ) -> String {
-    let mut tail = sanitize(&tail(log, 60), Some(port_id), settings, local_root);
-    if tail.len() > 3000 {
-        let mut start = tail.len() - 3000;
-        while !tail.is_char_boundary(start) {
-            start += 1;
-        }
-        tail = tail[start..].to_owned();
-        if let Some(newline) = tail.find('\n')
-            && newline < 200
-        {
-            tail = tail[newline + 1..].to_owned();
-        }
-    }
+    let tail = crash_lines(
+        &sanitize(&strip(log), Some(port_id), settings, local_root),
+        3000,
+    );
     let system = sanitize(&machine_line(rig), Some(port_id), settings, local_root);
     let code = format!("{exit_code} (0x{:08X})", exit_code as u32);
     format!(
@@ -1094,6 +1152,27 @@ pub fn port_log_fallback_tail(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_crash_report_shows_the_first_error() {
+        let mut log = "old line\n".repeat(900);
+        log.push_str("asset read failed\nlarp: unhandled exception 0xC0000005 at game.dll+0x1\n");
+        log.push_str(&"  #1 frame\n".repeat(400));
+        log.push_str("larp: unhandled exception 0x80000003 at game.dll+0x2\n");
+        for _ in 0..200 {
+            log.push_str("title said: BacktraceBreakpad:c:\\http_upload.cc:488:parameter `x`\n");
+        }
+        let short = crash_lines(&log, 3000);
+        assert!(short.len() <= 3000);
+        let read = short.find("asset read failed").unwrap();
+        let first = short.find("0xC0000005").unwrap();
+        assert!(read < first && first < short.find("[...]").unwrap());
+        assert!(short.ends_with("0x80000003 at game.dll+0x2"));
+        assert!(!short.contains("http_upload"));
+        // Without an error in it, the end counts; a short log stays whole.
+        assert!(crash_lines(&"a line\n".repeat(900), 100).len() <= 100);
+        assert_eq!(crash_lines("one\n\ntwo\n", 100), "one\ntwo");
+    }
 
     #[test]
     fn classifier_matches_known_cases() {

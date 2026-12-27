@@ -80,10 +80,10 @@ fn new_state() -> (OnboardingState, PathBuf) {
 
 #[test]
 fn step_metadata_is_ordered_complete_and_round_trips() {
-    assert_eq!(OnboardingStep::ALL.len(), 9);
+    assert_eq!(OnboardingStep::ALL.len(), 10);
     for (index, step) in OnboardingStep::ALL.into_iter().enumerate() {
         assert_eq!(step.index(), index);
-        assert_eq!(step.total(), 9);
+        assert_eq!(step.total(), 10);
         assert!(!step.label().trim().is_empty());
         assert!(!step.title().trim().is_empty());
         assert!(!step.subtitle().trim().is_empty());
@@ -101,6 +101,7 @@ fn step_metadata_is_ordered_complete_and_round_trips() {
             OnboardingStep::Welcome,
             OnboardingStep::Tour,
             OnboardingStep::Folders,
+            OnboardingStep::Saves,
             OnboardingStep::Runtime,
             OnboardingStep::Controller,
             OnboardingStep::Privacy,
@@ -116,10 +117,8 @@ fn step_metadata_is_ordered_complete_and_round_trips() {
     assert_eq!(OnboardingStep::Accessibility.skip_label(), "Skip for now");
     assert_eq!(OnboardingStep::Theme.skip_label(), "Skip setup");
     assert_eq!(OnboardingStep::Welcome.next(), Some(OnboardingStep::Tour));
-    assert_eq!(
-        OnboardingStep::Folders.next(),
-        Some(OnboardingStep::Runtime)
-    );
+    assert_eq!(OnboardingStep::Folders.next(), Some(OnboardingStep::Saves));
+    assert_eq!(OnboardingStep::Saves.next(), Some(OnboardingStep::Runtime));
     assert_eq!(
         OnboardingStep::Runtime.next(),
         Some(OnboardingStep::Controller)
@@ -308,6 +307,8 @@ fn advance_and_back_are_animated_and_guarded() {
     assert_eq!(state.step_anim_seq, 2);
     assert_eq!(state.step_anim_dir, 1);
     assert!(state.advance());
+    assert_eq!(state.step, OnboardingStep::Saves);
+    assert!(state.advance());
     assert_eq!(state.step, OnboardingStep::Runtime);
     assert!(state.advance());
     assert_eq!(state.step, OnboardingStep::Controller);
@@ -419,6 +420,19 @@ fn an_updated_launcher_goes_through_setup_with_its_old_choices_filled_in() {
         "setupVersion",
         vl_services::onboarding::SETUP_VERSION.into(),
     );
+    // Setup is done, so an update only shows what is new and the saves page.
+    let mut state = OnboardingState::new(&root, &settings, &[], &[]);
+    assert!(state.news && !state.updated);
+    assert_eq!(state.folders_problem(), None);
+    assert!(state.advance());
+    assert_eq!(state.step, OnboardingStep::Saves);
+    assert!(!state.advance());
+    assert!(state.back());
+    assert_eq!(state.step, OnboardingStep::Welcome);
+    state.only_saves();
+    assert!(!state.back());
+
+    settings.set("newsVersion", vl_services::onboarding::NEWS_VERSION.into());
     assert_eq!(vl_services::onboarding::setup_due(&settings), None);
     let _ = fs::remove_dir_all(&root);
 }
@@ -451,4 +465,41 @@ fn a_no_to_sharing_explains_itself_once_and_then_stands() {
     assert!(state.advance());
     assert_eq!(state.step, OnboardingStep::Theme);
     let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn only_ports_without_saves_are_ticked_by_themselves() {
+    use vicelauncher_app::ui::carry_saves::CarryView;
+    use vl_services::carry_saves::{Found, Source, Target};
+    use vl_services::save_progress::SaveSummary;
+
+    let source = |name: &str| Source {
+        name: name.to_owned(),
+        place: PathBuf::from(name),
+        ..Source::default()
+    };
+    let target = |id: &str, files: usize| Target {
+        port_id: id.to_owned(),
+        folder: PathBuf::from(id),
+        story: SaveSummary {
+            file_count: files,
+            ..SaveSummary::default()
+        },
+        ..Target::default()
+    };
+    let found = Found {
+        sources: vec![source("vodka"), source("old")],
+        targets: vec![target("vodka", 3), target("coroq", 2), target("darner", 0)],
+    };
+    let mut view = CarryView::default();
+    assert!(view.ports().is_empty());
+    view.show(found, None);
+    assert_eq!(view.ports(), ["darner"]);
+    view.toggle("coroq");
+    assert_eq!(view.ports(), ["coroq", "darner"]);
+    // Other saves start again from the safe choice.
+    view.choose(1);
+    assert_eq!(view.ports(), ["darner"]);
+    view.show(Found::default(), None);
+    assert!(view.ports().is_empty());
 }

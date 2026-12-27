@@ -26,6 +26,7 @@ pub enum OnboardingStep {
     Welcome,
     Tour,
     Folders,
+    Saves,
     Runtime,
     Controller,
     Privacy,
@@ -35,10 +36,11 @@ pub enum OnboardingStep {
 }
 
 impl OnboardingStep {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Welcome,
         Self::Tour,
         Self::Folders,
+        Self::Saves,
         Self::Runtime,
         Self::Controller,
         Self::Privacy,
@@ -52,12 +54,13 @@ impl OnboardingStep {
             Self::Welcome => 0,
             Self::Tour => 1,
             Self::Folders => 2,
-            Self::Runtime => 3,
-            Self::Controller => 4,
-            Self::Privacy => 5,
-            Self::Theme => 6,
-            Self::Accessibility => 7,
-            Self::Features => 8,
+            Self::Saves => 3,
+            Self::Runtime => 4,
+            Self::Controller => 5,
+            Self::Privacy => 6,
+            Self::Theme => 7,
+            Self::Accessibility => 8,
+            Self::Features => 9,
         }
     }
 
@@ -81,6 +84,7 @@ impl OnboardingStep {
             Self::Welcome => "Welcome",
             Self::Tour => "What is inside",
             Self::Folders => "Your game",
+            Self::Saves => "Your saves",
             Self::Runtime => "What ports need",
             Self::Controller => "Controller",
             Self::Privacy => "Anonymous stats",
@@ -95,6 +99,7 @@ impl OnboardingStep {
             Self::Welcome => "Welcome to ViceLauncher",
             Self::Tour => "Everything it can do",
             Self::Folders => "Where is your game?",
+            Self::Saves => "Carry over your saves",
             Self::Runtime => "What ports need to run",
             Self::Controller => "Turn on your controller",
             Self::Privacy => "Share how ports run?",
@@ -112,6 +117,9 @@ impl OnboardingStep {
             Self::Tour => "A look around before you start. All of it is ready once setup is done.",
             Self::Folders => {
                 "Ports read the game files from your own copy. Nothing in that folder is ever changed."
+            }
+            Self::Saves => {
+                "Played in another launcher or port before? Bring your progress along and go on where you stopped."
             }
             Self::Runtime => {
                 "Ticked parts are installed for you. Without the recommended ones some ports do not start."
@@ -166,13 +174,13 @@ impl OnboardingStep {
                 "You are up to date",
                 "Your ports, saves and play time are right where you left them.",
             ),
-            Self::Controller | Self::Accessibility => return None,
+            Self::Saves | Self::Controller | Self::Accessibility => return None,
         })
     }
 
     pub fn skip_label(self) -> &'static str {
         match self {
-            Self::Runtime | Self::Controller | Self::Accessibility => "Skip for now",
+            Self::Saves | Self::Runtime | Self::Controller | Self::Accessibility => "Skip for now",
             _ => "Skip setup",
         }
     }
@@ -234,6 +242,11 @@ pub struct OnboardingState {
     pub folder_dialog_open: bool,
     /// Coming from an older version, with folders and settings already there.
     pub updated: bool,
+    /// Setup was done before: only what is new and the saves page are shown.
+    pub news: bool,
+    /// The player opened the saves page by a button.
+    pub by_hand: bool,
+    pub(super) saves: super::carry_saves::CarryView,
     /// The game and ports folder that were already in use.
     saved_folders: Option<(String, String)>,
 }
@@ -262,8 +275,10 @@ impl OnboardingState {
             Some(false) => Some(PrivacyAnswer::Refuse),
             None => None,
         };
-        let updated = onboarding::setup_due(settings) == Some(SetupKind::Updated);
-        let saved_folders = updated.then(|| (game_folder.clone(), ports_folder.clone()));
+        let due = onboarding::setup_due(settings);
+        let updated = due == Some(SetupKind::Updated);
+        let news = due == Some(SetupKind::News);
+        let saved_folders = (updated || news).then(|| (game_folder.clone(), ports_folder.clone()));
         let mut state = Self {
             step: OnboardingStep::Welcome,
             step_anim_seq: 0,
@@ -286,6 +301,9 @@ impl OnboardingState {
             notice: None,
             folder_dialog_open: false,
             updated,
+            news,
+            by_hand: false,
+            saves: Default::default(),
             saved_folders,
         };
         state.refresh_packs(deps, drivers);
@@ -511,8 +529,20 @@ impl OnboardingState {
         true
     }
 
+    /// Nothing but the saves page, for whoever comes back to it.
+    pub fn only_saves(&mut self) {
+        self.news = true;
+        self.by_hand = true;
+        self.step = OnboardingStep::Saves;
+    }
+
     pub fn advance(&mut self) -> bool {
-        let Some(next) = self.step.next() else {
+        let next = match self.step {
+            OnboardingStep::Welcome if self.news => Some(OnboardingStep::Saves),
+            _ if self.news => None,
+            step => step.next(),
+        };
+        let Some(next) = next else {
             return false;
         };
         self.go_to(next, 1);
@@ -533,7 +563,12 @@ impl OnboardingState {
             self.go_to(OnboardingStep::Privacy, -1);
             return true;
         }
-        let Some(previous) = self.step.previous() else {
+        let previous = match self.step {
+            OnboardingStep::Saves if self.by_hand => None,
+            OnboardingStep::Saves if self.news => Some(OnboardingStep::Welcome),
+            step => step.previous(),
+        };
+        let Some(previous) = previous else {
             return false;
         };
         self.go_to(previous, -1);
@@ -561,7 +596,7 @@ fn tab_label_kind(kind: PackKind) -> &'static str {
     }
 }
 
-fn logo_path(festive: bool) -> &'static str {
+pub(super) fn logo_path(festive: bool) -> &'static str {
     if festive {
         "logo-christmas.png"
     } else {
@@ -571,7 +606,7 @@ fn logo_path(festive: bool) -> &'static str {
 
 const RAIL_WIDTH: f32 = 264.0;
 /// Kept free of anything to click, so the window can be moved by it.
-const DRAG_HEIGHT: f32 = 44.0;
+pub(super) const DRAG_HEIGHT: f32 = 44.0;
 const CONTENT_WIDTH: f32 = 760.0;
 
 /// First-run setup: a welcome page, then one job per page beside a list of the steps.
@@ -582,7 +617,9 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
     let reduce = app.snapshot.settings.reduce_motion();
     let festive = vl_services::festive::active(&app.snapshot.settings);
     let welcome = state.step == OnboardingStep::Welcome;
-    let page = if welcome {
+    let page = if welcome && state.news {
+        super::carry_saves::news_page(app, state, festive, p, cx)
+    } else if welcome {
         welcome_page(app, state, festive, p, cx)
     } else {
         div()
@@ -600,7 +637,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .min_h(px(0.0))
         .w_full()
         .flex()
-        .when(!welcome, |row| {
+        .when(!welcome && !state.news, |row| {
             row.child(rail(state, festive, p, cx, reduce))
         })
         .child(page);
@@ -645,7 +682,7 @@ fn drag_strip(cx: &mut Context<LauncherApp>) -> gpui::Stateful<Div> {
     }
 }
 
-fn gradient_bar(height: f32, p: &Palette) -> Div {
+pub(super) fn gradient_bar(height: f32, p: &Palette) -> Div {
     div().h(px(height)).child(widgets::gradient_strip_rounded(
         super::palette_extra::extra(p.id).progress,
         90.0,
@@ -838,7 +875,7 @@ fn progress_bar(state: &OnboardingState, p: &Palette, reduce: bool) -> Div {
 // ------------------------------------------------------------------------------------ pages
 
 /// One part of a page coming in after the one before it.
-fn enter(index: usize, id: &str, part: Div) -> AnyElement {
+pub(super) fn enter(index: usize, id: &str, part: Div) -> AnyElement {
     div()
         .w_full()
         .relative()
@@ -1153,7 +1190,13 @@ fn step_page(
                 .px(px(40.0))
                 .pt(px(12.0))
                 .pb(px(24.0))
-                .child(animated_step(content.into_any_element(), state, reduce)),
+                // Without the list of steps beside it, the page belongs in the middle.
+                .child(
+                    div()
+                        .w_full()
+                        .when(state.news, |page| page.max_w(px(CONTENT_WIDTH)).mx_auto())
+                        .child(animated_step(content.into_any_element(), state, reduce)),
+                ),
         )
         .child(notice_bar(state, p))
 }
@@ -1185,6 +1228,7 @@ fn step_content(
         OnboardingStep::Welcome => div().into_any_element(),
         OnboardingStep::Tour => super::onboarding_tour::render(state.updated, p),
         OnboardingStep::Folders => folders_step(state, p, cx),
+        OnboardingStep::Saves => super::carry_saves::step(state, p, cx),
         OnboardingStep::Runtime => runtime_step(app, state, p, cx),
         OnboardingStep::Controller => controller_step(app, p, cx),
         OnboardingStep::Privacy if state.privacy_ask => privacy_ask_step(p, cx),
@@ -1280,7 +1324,7 @@ fn controller_step(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>
     .into_any_element()
 }
 
-fn card(p: &Palette) -> Div {
+pub(super) fn card(p: &Palette) -> Div {
     div()
         .w_full()
         .flex()
@@ -2646,9 +2690,14 @@ fn footer(
     let busy = app.tasks.contains_key("onboarding-packs");
     let packs = state.selected_count();
     let install = step == OnboardingStep::Runtime && packs > 0;
+    let saves = match step {
+        OnboardingStep::Saves => state.saves.ports().len(),
+        _ => 0,
+    };
     // Only a step with something to leave out offers to skip it.
     let skip = match step {
         OnboardingStep::Runtime if install && !busy => Some(true),
+        OnboardingStep::Saves if saves > 0 && !state.saves.busy => Some(true),
         OnboardingStep::Folders if !state.updated => Some(false),
         _ => None,
     };
@@ -2668,9 +2717,19 @@ fn footer(
             format!("Install {packs} selected"),
             PrimaryAction::OnboardingInstall,
         ),
+        _ if saves > 0 => (
+            "onboarding-carry",
+            format!("Copy to {}", vl_core::count_text(saves, "port")),
+            PrimaryAction::CarrySaves,
+        ),
         _ => (
             "onboarding-next",
-            "Continue".to_owned(),
+            match (state.by_hand, state.news) {
+                (true, _) => "Done",
+                (_, true) => "Open ViceLauncher",
+                _ => "Continue",
+            }
+            .to_owned(),
             PrimaryAction::OnboardingNext,
         ),
     };
@@ -2678,6 +2737,8 @@ fn footer(
     let waiting = step == OnboardingStep::Privacy && state.privacy_answer.is_none();
     let next = if busy && step == OnboardingStep::Runtime {
         disabled_action("Installing\u{2026}", p).into_any_element()
+    } else if step == OnboardingStep::Saves && state.saves.busy {
+        disabled_action("Working\u{2026}", p).into_any_element()
     } else if waiting {
         disabled_action("Choose one to continue", p).into_any_element()
     } else {
@@ -2761,6 +2822,9 @@ impl LauncherApp {
                 OnboardingStep::Runtime
                     if !self.tasks.contains_key("onboarding-packs") && selected == 0 =>
                 {
+                    self.onboarding_advance(cx);
+                }
+                OnboardingStep::Saves if state.saves.ports().is_empty() => {
                     self.onboarding_advance(cx);
                 }
                 OnboardingStep::Features => self.onboarding_enter(cx),
@@ -3078,6 +3142,14 @@ impl LauncherApp {
                     return;
                 }
             }
+            OnboardingStep::Saves if state.saves.busy => {
+                self.onboarding_notice("Wait until the saves are done.", false, cx);
+                return;
+            }
+            OnboardingStep::Saves if state.news => {
+                self.onboarding_enter(cx);
+                return;
+            }
             OnboardingStep::Runtime if self.tasks.contains_key("onboarding-packs") => {
                 self.onboarding_notice(
                     "Still installing the selected packs. Wait for them to finish.",
@@ -3110,6 +3182,14 @@ impl LauncherApp {
     }
 
     pub(super) fn onboarding_back(&mut self, cx: &mut Context<Self>) {
+        if self
+            .onboarding
+            .as_ref()
+            .is_some_and(|state| state.by_hand && !state.saves.busy)
+        {
+            self.onboarding_enter(cx);
+            return;
+        }
         if self.onboarding.as_mut().is_some_and(OnboardingState::back) {
             super::pad::reset_focus();
             cx.notify();
@@ -3259,6 +3339,13 @@ impl LauncherApp {
         let Some(state) = self.onboarding.as_ref() else {
             return;
         };
+        if state.by_hand {
+            self.onboarding = None;
+            super::pad::reset_focus();
+            self.reload_settings_and_all();
+            cx.notify();
+            return;
+        }
         if let Some(problem) = state.folders_problem() {
             self.onboarding_notice(problem, false, cx);
             return;
@@ -3269,7 +3356,7 @@ impl LauncherApp {
         } else {
             onboarding::save_folders(&local_root, &state.game_folder, &state.ports_folder)
         };
-        let message = if state.updated {
+        let message = if state.updated || state.news {
             "Welcome back. Everything is where you left it."
         } else {
             "You're all set. Welcome to ViceLauncher."

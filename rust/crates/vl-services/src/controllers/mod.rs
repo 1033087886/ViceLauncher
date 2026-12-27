@@ -29,6 +29,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use vl_core::controller::ControllerProfile;
+use vl_core::settings::Settings;
 
 /// True when an engine note is the Linux input-permission warning that has a Fix action.
 pub fn needs_input_permission_fix(note: &str) -> bool {
@@ -105,6 +106,7 @@ enum Command {
     Pair,
     AutoPair(bool),
     Level(String),
+    SteamInput(bool),
     Stop,
 }
 
@@ -144,6 +146,61 @@ fn platform_backends(_local_root: &Path) -> (Box<dyn PadSource>, Box<dyn Virtual
     (Box::new(EmptySource), Box::new(EmptySink))
 }
 
+/// The setting for who reads the controllers: `auto`, `steam` or `launcher`.
+pub const READER_KEY: &str = "controllerReader";
+
+/// Whether Steam Input handles the controllers of this program and the ports it starts.
+pub fn uses_steam_input(settings: &Settings) -> bool {
+    steam_input_from(
+        settings,
+        std::env::var("SDL_GAMECONTROLLER_IGNORE_DEVICES").ok(),
+    )
+}
+
+/// Steam hands a program it runs with Steam Input the list of real controllers to skip.
+/// shortcut: a kind of controller that is switched off in Steam is not told apart, so its owner
+/// has to choose the launcher by hand; read the list per controller when that comes up.
+fn steam_input_from(settings: &Settings, skipped: Option<String>) -> bool {
+    match settings.string(READER_KEY) {
+        Some("steam") => true,
+        Some("launcher") => false,
+        _ => skipped.is_some_and(|list| !list.trim().is_empty()),
+    }
+}
+
+/// A port that Steam started tells an open launcher to let go of the controllers. The lock ends
+/// with the program, also when it crashes.
+struct SteamLock {
+    path: PathBuf,
+    held: Option<std::fs::File>,
+}
+
+impl SteamLock {
+    fn new(dir: &Path) -> Self {
+        let _ = std::fs::create_dir_all(dir);
+        Self {
+            path: dir.join("steam-input.lock"),
+            held: None,
+        }
+    }
+
+    /// Whether Steam handles the controllers, here or for another ViceLauncher.
+    fn check(&mut self, here: bool) -> bool {
+        if !here {
+            self.held = None;
+            return std::fs::File::open(&self.path).is_ok_and(|file| {
+                matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+            });
+        }
+        if self.held.is_none() {
+            self.held = std::fs::File::create(&self.path)
+                .ok()
+                .filter(|file| file.lock_shared().is_ok());
+        }
+        true
+    }
+}
+
 /// Waits until no other ViceLauncher uses the controllers, such as a port started from its shortcut
 /// while the launcher is open: two would fight over them. `None` when told to stop meanwhile.
 /// Commands that came in are left in `waiting`.
@@ -178,7 +235,12 @@ pub struct ControllerService {
 }
 
 impl ControllerService {
-    pub fn start(local_root: PathBuf, profile: ControllerProfile, demo: bool) -> Self {
+    pub fn start(
+        local_root: PathBuf,
+        profile: ControllerProfile,
+        mut steam_input: bool,
+        demo: bool,
+    ) -> Self {
         let shared = Arc::new(Mutex::new(ControllersSnapshot::default()));
         let (commands, rx) = channel();
         let thread_shared = shared.clone();
@@ -186,6 +248,9 @@ impl ControllerService {
             .name("vl-controllers".to_owned())
             .spawn(move || {
                 let mut waiting = Vec::new();
+                // Before waiting for the controllers: the launcher that has them has to know.
+                let mut steam_lock = SteamLock::new(&local_root.join("controllers"));
+                steam_lock.check(steam_input);
                 let Some(_claim) = claim(&local_root.join("controllers"), &rx, &mut waiting) else {
                     return;
                 };
@@ -199,7 +264,9 @@ impl ControllerService {
                 {
                     engine.set_levels(known);
                 }
+                engine.set_steam_input(steam_lock.check(steam_input));
                 let start = std::time::Instant::now();
+                let mut checked = start;
                 loop {
                     let mut stop = false;
                     for command in waiting.drain(..).chain(rx.try_iter()) {
@@ -214,6 +281,10 @@ impl ControllerService {
                             Command::Pair => engine.pair(),
                             Command::AutoPair(on) => engine.set_auto_pair(on),
                             Command::Level(id) => engine.set_level(&id),
+                            Command::SteamInput(on) => {
+                                steam_input = on;
+                                engine.set_steam_input(steam_lock.check(on));
+                            }
                             Command::Stop => {
                                 stop = true;
                                 break;
@@ -223,6 +294,10 @@ impl ControllerService {
                     if stop {
                         engine.hush(f32::INFINITY);
                         break;
+                    }
+                    if checked.elapsed() > std::time::Duration::from_millis(500) {
+                        checked = std::time::Instant::now();
+                        engine.set_steam_input(steam_lock.check(steam_input));
                     }
                     let now = start.elapsed().as_secs_f32();
                     let changed = engine.tick(now);
@@ -294,6 +369,10 @@ impl ControllerService {
         let _ = self.commands.send(Command::AutoPair(on));
     }
 
+    pub fn set_steam_input(&self, on: bool) {
+        let _ = self.commands.send(Command::SteamInput(on));
+    }
+
     /// Takes how a controller lies on a flat surface as level.
     pub fn set_level(&self, id: &str) {
         let _ = self.commands.send(Command::Level(id.to_owned()));
@@ -345,10 +424,39 @@ mod tests {
     }
 
     #[test]
+    fn steam_input_is_noticed_and_can_be_chosen() {
+        let mut settings = Settings::empty();
+        let list = |text: &str| Some(text.to_owned());
+        assert!(!steam_input_from(&settings, None));
+        assert!(!steam_input_from(&settings, list("")));
+        assert!(steam_input_from(&settings, list("0x28de/0x1302")));
+        settings.set(READER_KEY, serde_json::json!("launcher"));
+        assert!(!steam_input_from(&settings, list("0x28de/0x1302")));
+        settings.set(READER_KEY, serde_json::json!("steam"));
+        assert!(steam_input_from(&settings, None));
+    }
+
+    #[test]
+    fn an_open_launcher_lets_go_while_a_port_from_steam_runs() {
+        let dir = std::env::temp_dir().join(format!("vl-steam-lock-{}", std::process::id()));
+        let (mut launcher, mut port) = (SteamLock::new(&dir), SteamLock::new(&dir));
+        let mut second = SteamLock::new(&dir);
+        assert!(!launcher.check(false));
+        assert!(port.check(true) && second.check(true));
+        assert!(launcher.check(false));
+        drop(port);
+        assert!(launcher.check(false), "one is still running");
+        drop(second);
+        assert!(!launcher.check(false));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn service_runs_demo_pad_and_applies_profile_swaps() {
         let root =
             std::env::temp_dir().join(format!("vl-controller-service-{}", std::process::id()));
-        let service = ControllerService::start(root, ControllerProfile::default_profile(), true);
+        let service =
+            ControllerService::start(root, ControllerProfile::default_profile(), false, true);
         let mut snapshot = ControllersSnapshot::default();
         for _ in 0..100 {
             snapshot = service.snapshot();

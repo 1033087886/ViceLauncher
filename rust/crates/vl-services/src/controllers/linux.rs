@@ -442,6 +442,9 @@ fn env_for(vendors: &[u16]) -> Vec<(&'static str, String)> {
     env
 }
 
+/// The controller Steam Input makes for the programs it starts.
+const STEAM_PAD: (u16, u16) = (0x28DE, 0x11FF);
+
 struct LinuxSource {
     pads: Vec<PhysicalPad>,
     ignored: HashSet<String>,
@@ -450,7 +453,9 @@ struct LinuxSource {
     capture: bool,
     note: String,
     ble: Switch2Source,
-    steam: SteamSource,
+    /// None while Steam handles its own controllers.
+    steam: Option<SteamSource>,
+    steam_input: bool,
     radio: AutoPair,
 }
 
@@ -465,7 +470,8 @@ impl LinuxSource {
             capture: false,
             note: String::new(),
             ble: Switch2Source::start(radio.link.clone()),
-            steam: SteamSource::start(),
+            steam: None,
+            steam_input: false,
             radio,
         }
     }
@@ -491,6 +497,10 @@ impl LinuxSource {
             }
             let name = device.name().unwrap_or("").to_owned();
             if name.starts_with(VIRTUAL_PREFIX) {
+                continue;
+            }
+            let id = device.input_id();
+            if self.steam_input && (id.vendor(), id.product()) != STEAM_PAD {
                 continue;
             }
             let Some(kind) = classify(&device, &name) else {
@@ -535,7 +545,9 @@ impl LinuxSource {
                 device,
             });
         }
-        if steam::locked() || found_any == 0 && permission_blocked(event_nodes, readable_events) {
+        if !self.steam_input && steam::locked()
+            || found_any == 0 && permission_blocked(event_nodes, readable_events)
+        {
             result_note = PERMISSION_NOTE.to_owned();
         }
         self.note = result_note;
@@ -747,6 +759,9 @@ fn handle_axis(pad: &mut PhysicalPad, code: AbsoluteAxisCode, value: i32) {
 impl PadSource for LinuxSource {
     fn poll(&mut self) -> Vec<PolledPad> {
         let now = Instant::now();
+        if !self.steam_input {
+            self.steam.get_or_insert_with(SteamSource::start);
+        }
         self.scan(now);
         let mut alive = Vec::with_capacity(self.pads.len());
         for mut pad in self.pads.drain(..) {
@@ -797,7 +812,7 @@ impl PadSource for LinuxSource {
             })
             .collect();
         pads.extend(self.ble.poll());
-        let steam = self.steam.poll();
+        let steam: Vec<PolledPad> = self.steam.iter().flat_map(SteamSource::poll).collect();
         if !steam.is_empty() {
             pads.retain(|pad| !pad.kind.is_steam());
             pads.extend(steam);
@@ -818,7 +833,9 @@ impl PadSource for LinuxSource {
         if on {
             self.ble.click(id);
         }
-        self.steam.buzz(id, on);
+        if let Some(steam) = &self.steam {
+            steam.buzz(id, on);
+        }
         let Some(pad) = self
             .pads
             .iter_mut()
@@ -857,7 +874,9 @@ impl PadSource for LinuxSource {
         if id.starts_with("switch2:") {
             self.ble.disconnect(id);
         }
-        self.steam.disconnect(id);
+        if let Some(steam) = &self.steam {
+            steam.disconnect(id);
+        }
         let mut kept = Vec::with_capacity(self.pads.len());
         for mut pad in self.pads.drain(..) {
             if format!("evdev:{}", pad.path.display()) == id {
@@ -891,7 +910,20 @@ impl PadSource for LinuxSource {
         self.ignored.clear();
         self.last_scan = None;
         self.ble.reconnect();
-        self.steam.reconnect();
+        if let Some(steam) = &self.steam {
+            steam.reconnect();
+        }
+    }
+
+    fn set_steam_input(&mut self, on: bool) {
+        self.steam_input = on;
+        if on {
+            // Letting go of them first puts Steam Controllers back the way Steam expects them.
+            self.steam = None;
+        }
+        // Closing a device also gives it back to everybody else.
+        self.pads.clear();
+        self.last_scan = None;
     }
 
     fn note(&self) -> String {

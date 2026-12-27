@@ -235,6 +235,8 @@ pub struct DialogField {
 
 #[derive(Debug, Clone)]
 pub enum DialogAction {
+    /// Options typed or pasted for a custom import.
+    CustomOptions,
     CaptureSave {
         port_id: String,
     },
@@ -271,10 +273,6 @@ pub enum DialogAction {
     /// Deletes the copy ViceLauncher installed, after the player switched to their own.
     RemoveLauncherCopy {
         port_id: String,
-    },
-    /// Makes ports run from folders that a search found.
-    UseFound {
-        found: Vec<vl_services::own_ports::Found>,
     },
     ProxyAddress,
     ShotMinutes,
@@ -891,9 +889,16 @@ impl LauncherApp {
                             .found_ports
                             .lock()
                             .ok()
-                            .and_then(|mut slot| slot.take());
-                        self.offer_found_ports(found.unwrap_or_default(), cx);
+                            .and_then(|slot| (*slot).clone());
+                        if let Some(view) = self.find_view.as_mut() {
+                            view.found = found;
+                        }
                         handled = true;
+                    }
+                    if task == super::find_ports::IMPORT_TASK {
+                        // Also after an error: the other ports were taken over.
+                        self.reload_everything();
+                        self.read_americas(cx);
                     }
                     if task == "updates" && ok {
                         let info = self
@@ -1108,12 +1113,9 @@ impl LauncherApp {
         let mouse_mode = self
             .controller_loaded
             .mouse
-            .and_then(|mouse| mouse.button)
-            .is_some_and(|button| {
-                self.controllers_view.devices.iter().any(|device| {
-                    device.id != vl_services::controllers::demo::DEMO_ID
-                        && device.state.is_down(button)
-                })
+            .is_some_and(|mouse| mouse.button.is_some())
+            && self.controllers_view.devices.iter().any(|device| {
+                device.id != vl_services::controllers::demo::DEMO_ID && device.mouse_on
             });
         if let Some(last) = self.controllers_testing {
             let pressed = self
@@ -1131,7 +1133,7 @@ impl LauncherApp {
         let mouse_mode = mouse_mode || self.controllers_testing.is_some();
         if !game_active && self.controller_finding {
             if let Some(super::pad::CaptureOutcome::Button(input)) =
-                super::pad::capture_input(&self.controllers_view, true)
+                super::pad::capture_input(&self.controllers_view, super::pad::Capture::Any)
             {
                 self.controller_finding = false;
                 self.controller_capturing = false;
@@ -1140,15 +1142,25 @@ impl LauncherApp {
                 changed = true;
             }
         } else if !game_active && self.controller_capturing {
-            match super::pad::capture_input(&self.controllers_view, false) {
+            let for_tilt = self.controllers_page == ControllersPage::Tilt;
+            let wanted = if for_tilt {
+                super::pad::Capture::Tilt
+            } else {
+                super::pad::Capture::Mouse
+            };
+            match super::pad::capture_input(&self.controllers_view, wanted) {
                 Some(super::pad::CaptureOutcome::Cancel) => {
                     self.controller_capturing = false;
-                    self.set_status("Mouse control button unchanged.", true, cx);
+                    self.set_status("Button unchanged.", true, cx);
                     changed = true;
                 }
                 Some(super::pad::CaptureOutcome::Button(input)) => {
                     self.controller_capturing = false;
-                    if self.controller_mapping_open {
+                    if for_tilt {
+                        if let Some(tilt) = self.controller_draft.tilt.as_mut() {
+                            tilt.button = Some(input);
+                        }
+                    } else if self.controller_mapping_open {
                         let mouse = self
                             .controller_draft
                             .mouse
@@ -1156,10 +1168,7 @@ impl LauncherApp {
                         mouse.button = Some(input);
                         let kind = self.controller_kind();
                         self.set_status(
-                            format!(
-                                "Mouse control button set to {}. Hold it to steer the mouse.",
-                                input.label(kind)
-                            ),
+                            format!("Mouse control button set to {}.", input.label(kind)),
                             true,
                             cx,
                         );
@@ -1605,6 +1614,10 @@ impl LauncherApp {
         );
         self.controllers
             .set_auto_pair(self.snapshot.settings.boolean("controllerAutoPair", true));
+        self.controllers
+            .set_steam_input(vl_services::controllers::uses_steam_input(
+                &self.snapshot.settings,
+            ));
     }
 
     pub fn status_seq_next(&mut self) -> u64 {
@@ -2086,7 +2099,7 @@ impl LauncherApp {
         }
     }
 
-    fn leave_install_queue(&mut self, port_id: &str) -> bool {
+    pub(super) fn leave_install_queue(&mut self, port_id: &str) -> bool {
         let before = self.pending_installs.len();
         self.pending_installs
             .retain(|pending| !pending.port_id.eq_ignore_ascii_case(port_id));
@@ -2360,7 +2373,12 @@ impl LauncherApp {
         );
     }
 
-    fn use_port_folder(&mut self, port_id: &str, folder: &std::path::Path, cx: &mut Context<Self>) {
+    pub(super) fn use_port_folder(
+        &mut self,
+        port_id: &str,
+        folder: &std::path::Path,
+        cx: &mut Context<Self>,
+    ) {
         let root = self.snapshot.local_root.clone();
         let name = port_name(self, port_id);
         let Some(recipe) = vl_services::store::recipe_for_id(&self.snapshot.catalog, port_id)
@@ -2379,6 +2397,15 @@ impl LauncherApp {
                 self.snapshot.settings = settings;
                 self.reload_everything();
                 self.reload_tools();
+                // It is in its place now, so the search has nothing more to say about it.
+                if let Ok(mut slot) = self.found_ports.lock()
+                    && let Some(found) = slot.as_mut()
+                {
+                    found.retain(|item| item.port_id != port_id);
+                    if let Some(view) = self.find_view.as_mut() {
+                        view.found = Some(found.clone());
+                    }
+                }
                 self.set_status(
                     if ready {
                         format!("{name} now starts from {}", folder.display())
@@ -2449,41 +2476,6 @@ impl LauncherApp {
                 })
             },
         );
-    }
-
-    pub(super) fn offer_found_ports(
-        &mut self,
-        found: Vec<vl_services::own_ports::Found>,
-        cx: &mut Context<Self>,
-    ) {
-        if found.is_empty() {
-            self.show_info(
-                "No other ports found",
-                "The search knows a port by the name of its program, and some ports share one. If you have a port already, open it in the list and press \"I have it already\".",
-            );
-            cx.notify();
-            return;
-        }
-        let choices = found
-            .iter()
-            .enumerate()
-            .map(|(index, item)| {
-                (
-                    format!("{}  \u{00b7}  {}", item.name, item.folder.display()),
-                    index.to_string(),
-                )
-            })
-            .collect();
-        let mut dialog = DialogState::confirm(
-            "Ports found on this PC",
-            "Pick one to start it from where it is. Nothing is copied or moved.",
-            "Use it",
-            false,
-            DialogAction::UseFound { found },
-        )
-        .with_choices(choices);
-        dialog.cancel_label = "Close".to_owned();
-        self.open_dialog_later(dialog, cx);
     }
 
     pub fn handle_dropped_files(
@@ -4463,6 +4455,7 @@ impl LauncherApp {
         let _ = recipe;
         self.options_view = None;
         self.save_manager = None;
+        self.find_view = None;
         self.tools = Some(ToolsView {
             port_id: port_id.to_owned(),
             port_name: name,
@@ -4954,6 +4947,13 @@ impl LauncherApp {
                 .unwrap_or_default()
         };
         match action {
+            DialogAction::CustomOptions => {
+                self.set_custom_options(
+                    vl_services::custom_import::parse(&value(0), None),
+                    "Typed",
+                    cx,
+                );
+            }
             DialogAction::CaptureSave { port_id } => {
                 let name = value(0);
                 let note = value(1);
@@ -5143,19 +5143,6 @@ impl LauncherApp {
                         )
                     },
                 );
-            }
-            DialogAction::UseFound { mut found } => {
-                if let Ok(picked) = value(0).parse::<usize>()
-                    && picked < found.len()
-                {
-                    let item = found.remove(picked);
-                    // Other copies of the same port are answered with this choice.
-                    found.retain(|other| other.port_id != item.port_id);
-                    self.use_port_folder(&item.port_id, &item.folder, cx);
-                    if !found.is_empty() {
-                        self.offer_found_ports(found, cx);
-                    }
-                }
             }
             DialogAction::ProxyAddress => {
                 let raw = value(0).trim().to_owned();
@@ -5615,6 +5602,7 @@ impl LauncherApp {
         self.tools = None;
         self.options_view = None;
         self.save_manager = None;
+        self.find_view = None;
         self.close_controller_mapping(cx);
         self.sessions_compare.clear();
         if tab == Tab::Play {
@@ -5743,31 +5731,36 @@ impl LauncherApp {
         let needs_button = mouse.button.is_none();
         cx.notify();
         if needs_button {
-            self.begin_controller_mouse_capture(cx);
+            self.begin_controller_capture(cx);
         }
     }
 
-    pub fn begin_controller_mouse_capture(&mut self, cx: &mut Context<Self>) {
-        if self.controller_draft.mouse.is_none() {
+    /// Waits for the button of the page that is open: tilt control or mouse control.
+    pub fn begin_controller_capture(&mut self, cx: &mut Context<Self>) {
+        if self.controllers_page != ControllersPage::Tilt && self.controller_draft.mouse.is_none() {
             self.controller_draft.mouse = Some(MouseControl::new(MouseSource::LeftStick));
         }
         self.controller_capturing = true;
         super::pad::arm_capture(&self.controllers_view);
         self.set_status(
-            "Press a controller button to hold for mouse control (B or Esc cancels).",
+            "Press a button on the controller (B or Esc cancels).",
             true,
             cx,
         );
     }
 
-    pub fn cancel_controller_mouse_capture(&mut self, cx: &mut Context<Self>) {
+    pub fn cancel_controller_capture(&mut self, cx: &mut Context<Self>) {
         self.controller_capturing = false;
         cx.notify();
     }
 
-    pub fn clear_controller_mouse_button(&mut self, cx: &mut Context<Self>) {
+    pub fn clear_controller_capture(&mut self, cx: &mut Context<Self>) {
         self.controller_capturing = false;
-        if let Some(mouse) = self.controller_draft.mouse.as_mut() {
+        if self.controllers_page == ControllersPage::Tilt {
+            if let Some(tilt) = self.controller_draft.tilt.as_mut() {
+                tilt.button = None;
+            }
+        } else if let Some(mouse) = self.controller_draft.mouse.as_mut() {
             mouse.button = None;
         }
         cx.notify();
@@ -6403,8 +6396,10 @@ pub enum PrimaryAction {
     PortUpdateNow(String),
     CloseWhatsNew,
     CaptureSave(String),
-    CloseTools,
-    CloseOptions,
+    ClosePortScreen,
+    ImportAmericas,
+    ImportCustom,
+    CarrySaves,
     OnboardingNext,
     OnboardingInstall,
     OnboardingShare,

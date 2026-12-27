@@ -37,6 +37,8 @@ pub enum PairState {
 
 pub trait PadSource: Send {
     fn poll(&mut self) -> Vec<PolledPad>;
+    /// Leaves the controllers Steam Input can handle to Steam, whose own pads are read instead.
+    fn set_steam_input(&mut self, _on: bool) {}
     /// Linux grabs the physical pad exclusively while a virtual pad replaces it.
     fn set_capture(&mut self, _capture: bool) {}
     /// Stops polling a controller until `reconnect` (Bluetooth links are dropped too).
@@ -106,6 +108,10 @@ pub struct DeviceSnapshot {
     pub tilt: Option<Tilt>,
     /// How the left half of a Joy-Con pair is held. `tilt` is that of the right one.
     pub left_tilt: Option<Tilt>,
+    /// Leaning it counts now, from this many degrees right and forward.
+    pub tilt_from: Option<(f32, f32)>,
+    /// It moves the mouse now.
+    pub mouse_on: bool,
     pub sight: GameSight,
 }
 
@@ -119,6 +125,8 @@ impl Default for DeviceSnapshot {
             state: PadState::default(),
             tilt: None,
             left_tilt: None,
+            tilt_from: None,
+            mouse_on: false,
             sight: GameSight::default(),
         }
     }
@@ -135,6 +143,8 @@ pub struct ControllersSnapshot {
     pub applying: bool,
     pub note: String,
     pub pairing: PairState,
+    /// Steam handles the controllers, and what is listed are the ones it stands in for.
+    pub steam_input: bool,
 }
 
 impl Default for ControllersSnapshot {
@@ -148,6 +158,7 @@ impl Default for ControllersSnapshot {
             applying: false,
             note: String::new(),
             pairing: PairState::Idle,
+            steam_input: false,
         }
     }
 }
@@ -191,6 +202,33 @@ fn combine_notes(first: String, second: String) -> String {
     }
 }
 
+/// The buttons that let one controller aim by leaning and move the mouse.
+#[derive(Default)]
+struct Aim {
+    tilt: Switch,
+    tilt_from: Option<(f32, f32)>,
+    mouse: Switch,
+}
+
+#[derive(Default)]
+struct Switch {
+    down: bool,
+    on: bool,
+}
+
+impl Switch {
+    /// Whether it is on, now that its button is `down` or not. `asleep` keeps a press from counting.
+    fn follow(&mut self, down: bool, toggle: bool, asleep: bool) -> bool {
+        if !toggle {
+            self.on = down;
+        } else if down && !self.down && !asleep {
+            self.on = !self.on;
+        }
+        self.down = down;
+        self.on
+    }
+}
+
 pub struct Engine {
     source: Box<dyn PadSource>,
     sink: Box<dyn VirtualSink>,
@@ -206,7 +244,9 @@ pub struct Engine {
     launcher_front: bool,
     /// The player is in the launcher while the port waits: it gets no input.
     paused: bool,
+    steam_input: bool,
     motion: std::collections::HashMap<String, Motion>,
+    aims: std::collections::HashMap<String, Aim>,
     /// The player number of every connected controller. Both Joy-Cons of a pair share one.
     players: std::collections::HashMap<String, usize>,
     /// Controllers that vibrate now, and until when.
@@ -237,7 +277,9 @@ impl Engine {
             pressed: false,
             launcher_front: false,
             paused: false,
+            steam_input: false,
             motion: std::collections::HashMap::new(),
+            aims: std::collections::HashMap::new(),
             players: std::collections::HashMap::new(),
             buzzing: Vec::new(),
             levels: Levels::new(),
@@ -248,11 +290,25 @@ impl Engine {
         }
     }
 
+    /// Turns off what a press turned on, so every port starts without it.
+    fn aim_off(&mut self) {
+        for aim in self.aims.values_mut() {
+            aim.tilt.on = false;
+            aim.mouse.on = false;
+        }
+    }
+
     pub fn set_profile(&mut self, profile: ControllerProfile) {
+        if self.profile != profile {
+            self.aim_off();
+        }
         self.profile = profile;
     }
 
     pub fn set_game_active(&mut self, active: bool) {
+        if active != self.game_active {
+            self.aim_off();
+        }
         if active && !self.game_active {
             self.presses = 0;
         } else if self.game_active && !active && self.presses > 0 {
@@ -272,6 +328,18 @@ impl Engine {
     /// Keeps the input from the port, whose virtual controller stays.
     pub fn set_paused(&mut self, paused: bool) {
         self.paused = paused;
+    }
+
+    pub fn set_steam_input(&mut self, on: bool) {
+        if on != self.steam_input {
+            log(if on {
+                "Steam Input handles the controllers"
+            } else {
+                "The launcher reads the controllers itself"
+            });
+            self.steam_input = on;
+            self.source.set_steam_input(on);
+        }
     }
 
     /// Stops every vibration that has run out by `now`.
@@ -419,9 +487,34 @@ impl Engine {
             .pause_pairing(self.game_active && !pads.is_empty());
         self.motion
             .retain(|id, _| pads.iter().chain(&lefts).any(|pad| pad.id == *id));
+        self.aims
+            .retain(|id, _| pads.iter().any(|pad| pad.id == *id));
         self.hush(now);
         self.welcome(&pads, now);
-        let held: Vec<_> = pads.iter().map(|pad| self.follow(pad, dt)).collect();
+        let mut held: Vec<_> = pads.iter().map(|pad| self.follow(pad, dt)).collect();
+        for (pad, (state, tilt)) in pads.iter_mut().zip(&mut held) {
+            let aim = self.aims.entry(pad.id.clone()).or_default();
+            aim.tilt_from = match (&self.profile.tilt, tilt) {
+                (Some(control), Some(tilt)) => {
+                    let on = control.button.is_none_or(|button| {
+                        let down = pad.state.is_down(button);
+                        aim.tilt.follow(down, control.toggle, self.paused)
+                    });
+                    on.then(|| aim.tilt_from.unwrap_or_else(|| control.start(tilt)))
+                }
+                _ => None,
+            };
+            if let Some((button, toggle)) = self
+                .profile
+                .mouse
+                .and_then(|mouse| Some((mouse.button?, mouse.toggle)))
+            {
+                let down = pad.state.is_down(button);
+                let on = aim.mouse.follow(down, toggle, self.paused);
+                // From here on the button counts as held for as long as it is on.
+                state.set_down(button, on);
+            }
+        }
         let left_tilts: Vec<_> = lefts
             .iter()
             .map(|left| (left.id.as_str(), self.follow(left, dt).1))
@@ -431,8 +524,14 @@ impl Engine {
             .zip(&held)
             .map(|(pad, (_, tilt))| {
                 let mut state = pad.state.clone();
-                if let (Some(control), Some(tilt)) = (&self.profile.tilt, tilt) {
-                    control.apply(&mut state, tilt);
+                let aim = &self.aims[&pad.id];
+                if let (Some(control), Some(tilt), Some(from)) =
+                    (&self.profile.tilt, tilt, aim.tilt_from)
+                {
+                    control.apply(&mut state, tilt, from);
+                }
+                if let Some(button) = self.profile.mouse.and_then(|mouse| mouse.button) {
+                    state.set_down(button, aim.mouse.on);
                 }
                 apply_profile(&state, &self.profile)
             })
@@ -550,6 +649,8 @@ impl Engine {
                     .iter()
                     .find(|(left, _)| pad.id != *left && halves(&pad.id).contains(left))
                     .and_then(|(_, tilt)| *tilt),
+                tilt_from: self.aims[&pad.id].tilt_from,
+                mouse_on: steering && self.aims[&pad.id].mouse.on,
                 sight: sight(pad.requires_virtual),
             })
             .collect();
@@ -562,6 +663,7 @@ impl Engine {
             applying: active_virtual && self.sink.active(),
             note: combine_notes(self.source.note(), self.sink.note()),
             pairing: self.source.pairing(),
+            steam_input: self.steam_input,
         };
         if self.last.as_ref() == Some(&snapshot) {
             None
@@ -585,6 +687,32 @@ pub fn maps_to_button(profile: &ControllerProfile, input: InputId, button: Input
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The paddles press what was chosen for them, and turning the controller moves the mouse.
+    #[test]
+    fn a_steam_controller_maps_paddles_and_gyro() {
+        use vl_core::controller::{MouseControl, MouseSource};
+        let mut profile = ControllerProfile::new("Paddles");
+        profile.set_target(InputId::GL, Target::Key { key: Key::R });
+        profile.set_target(
+            InputId::R5,
+            Target::Pad {
+                button: InputId::South,
+            },
+        );
+        profile.mouse = Some(MouseControl {
+            button: Some(InputId::L2),
+            ..MouseControl::new(MouseSource::Gyro)
+        });
+        let mut state = PadState::default().press(InputId::GL).press(InputId::R5);
+        let output = apply_profile(&state, &profile);
+        assert!(output.keys.contains(&Key::R) && output.is_down(InputId::South));
+        state.gyro_z = 2000.0;
+        assert!(mouse_motion(&state, ControllerKind::Steam, &profile, 0.01).is_none());
+        state.set_trigger(InputId::L2, 1.0);
+        let moved = mouse_motion(&state, ControllerKind::Steam, &profile, 0.01).unwrap();
+        assert!(moved.dx < 0.0 && moved.dy == 0.0);
+    }
     use std::sync::{Arc, Mutex};
     use vl_core::controller::Target;
 
@@ -819,6 +947,69 @@ mod tests {
         assert_eq!(steered(), 0.0);
         assert!(engine.new_levels().is_some_and(|levels| levels.len() == 1));
         assert!(engine.new_levels().is_none());
+    }
+
+    #[test]
+    fn aiming_by_leaning_waits_for_its_button() {
+        use vl_core::controller::{TiltControl, TiltUse};
+        // By how much it leans to the right, and whether the trigger is pulled.
+        let held = |x: f32, down: bool| {
+            let mut state = PadState {
+                accel: [-x, (1.0 - x * x).sqrt(), 0.0],
+                ..PadState::default()
+            };
+            state.set_trigger(InputId::L2, if down { 1.0 } else { 0.0 });
+            pad(state)
+        };
+        let mut control = TiltControl {
+            button: Some(InputId::L2),
+            ..TiltControl::new(TiltUse::Look)
+        };
+        let mut profile = ControllerProfile::new("Aim");
+        profile.tilt = Some(control);
+        let pads = Arc::new(Mutex::new(vec![held(0.5, false)]));
+        let sink = RecordingSink::default();
+        let seen = sink.seen.clone();
+        let mut engine = Engine::new(
+            Box::new(FakeSource {
+                pads: pads.clone(),
+                ..FakeSource::default()
+            }),
+            Box::new(sink),
+            profile.clone(),
+            false,
+        );
+        let mut now = 0.0;
+        let mut look = |engine: &mut Engine, x: f32, down: bool| {
+            *pads.lock().unwrap() = vec![held(x, down)];
+            // Long enough to follow the lean.
+            for _ in 0..400 {
+                now += 0.008;
+                engine.tick(now);
+            }
+            let out = seen.lock().unwrap().last().unwrap().0[0].clone();
+            assert_eq!(out.is_down(InputId::L2), down, "it keeps its own job");
+            out.right_x
+        };
+        assert_eq!(look(&mut engine, 0.5, false), 0.0);
+        // Counted from how it is held at the press, so the view does not jump.
+        assert_eq!(look(&mut engine, 0.5, true), 0.0);
+        assert!(look(&mut engine, 0.0, true) < -0.9);
+        assert_eq!(look(&mut engine, 0.0, false), 0.0);
+
+        control.toggle = true;
+        profile.tilt = Some(control);
+        engine.set_profile(profile);
+        assert_eq!(look(&mut engine, 0.0, true), 0.0);
+        assert!(look(&mut engine, 0.5, false) > 0.9);
+        look(&mut engine, 0.5, true);
+        assert_eq!(look(&mut engine, 0.0, false), 0.0);
+        // Left on when a port closes, it is off for the next one.
+        look(&mut engine, 0.0, true);
+        assert!(look(&mut engine, 0.5, false) > 0.9);
+        engine.set_game_active(false);
+        engine.set_game_active(true);
+        assert_eq!(look(&mut engine, 0.5, false), 0.0);
     }
 
     #[test]
@@ -1262,22 +1453,25 @@ mod tests {
             button: Some(InputId::GR),
             sensitivity: 1.0,
             flip_tilt: false,
+            toggle: false,
         });
         let mut state = PadState::default().press(InputId::GR);
         state.left_x = 1.0;
         state.set_trigger(InputId::R2, 1.0);
+        let pads = Arc::new(Mutex::new(vec![pad(state.clone())]));
         let sink = RecordingSink::default();
         let mouse = sink.mouse.clone();
         let mut engine = Engine::new(
             Box::new(FakeSource {
-                pads: Arc::new(Mutex::new(vec![pad(state)])),
+                pads: pads.clone(),
                 note: String::new(),
                 ..FakeSource::default()
             }),
             Box::new(sink),
-            profile,
+            profile.clone(),
             false,
         );
+        let mut now = 0.02;
         engine.tick(0.0);
         let last = mouse.lock().unwrap().last().copied().unwrap();
         assert!(last.dx > 0.0);
@@ -1290,5 +1484,20 @@ mod tests {
         engine.set_launcher_front(true);
         engine.tick(0.02);
         assert!(mouse.lock().unwrap().last().unwrap().dx > 0.0);
+
+        // With a toggle it goes on after letting go, until the next press.
+        profile.mouse.as_mut().unwrap().toggle = true;
+        engine.set_profile(profile);
+        let mut moves = |down: bool, now: f32| {
+            state.set_down(InputId::GR, down);
+            *pads.lock().unwrap() = vec![pad(state.clone())];
+            engine.tick(now);
+            mouse.lock().unwrap().last().unwrap().dx > 0.0
+        };
+        let seen = [false, true, false, true, false].map(|down| {
+            now += 0.01;
+            moves(down, now)
+        });
+        assert_eq!(seen, [false, true, true, false, false]);
     }
 }

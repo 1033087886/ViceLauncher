@@ -17,6 +17,9 @@ const READY_PORTS: &str = "Ready. Ports will be installed in subfolders here.";
 /// Raise it when an update should walk everyone through setup once more.
 pub const SETUP_VERSION: i64 = 1;
 const SETUP_KEY: &str = "setupVersion";
+/// Raise it when an update has something new that everyone should see once.
+pub const NEWS_VERSION: i64 = 1;
+const NEWS_KEY: &str = "newsVersion";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetupKind {
@@ -24,6 +27,8 @@ pub enum SetupKind {
     New,
     /// Folders and settings came along from an older version.
     Updated,
+    /// Setup is done; only what is new in this version is shown.
+    News,
 }
 
 /// The setup to show at start, if any.
@@ -32,6 +37,8 @@ pub fn setup_due(settings: &Settings) -> Option<SetupKind> {
         Some(SetupKind::New)
     } else if settings.integer(SETUP_KEY, 0) < SETUP_VERSION {
         Some(SetupKind::Updated)
+    } else if settings.integer(NEWS_KEY, 0) < NEWS_VERSION {
+        Some(SetupKind::News)
     } else {
         None
     }
@@ -39,8 +46,13 @@ pub fn setup_due(settings: &Settings) -> Option<SetupKind> {
 
 /// Setup is done and the folders in use stay exactly as they are.
 pub fn keep_folders(local_root: &Path) -> Result<Settings, String> {
-    store::set_setting(local_root, SETUP_KEY, Value::from(SETUP_VERSION))
-        .map_err(|error| error.to_string())
+    store::update_settings(local_root, mark_seen).map_err(|error| error.to_string())
+}
+
+/// Whoever finishes setup has seen what is new as well.
+fn mark_seen(settings: &mut Settings) {
+    settings.set(SETUP_KEY, Value::from(SETUP_VERSION));
+    settings.set(NEWS_KEY, Value::from(NEWS_VERSION));
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -495,7 +507,7 @@ pub fn save_folders(
             Value::String(game_abs.to_string_lossy().into_owned()),
         );
         settings.set("workspaceRoot", workspace);
-        settings.set(SETUP_KEY, Value::from(SETUP_VERSION));
+        mark_seen(settings);
     })
     .map_err(|error| error.to_string())
 }

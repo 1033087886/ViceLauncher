@@ -96,7 +96,7 @@ fn walk(
 }
 
 /// The port inside a folder the player picked: its folder and its program.
-fn find_in(folder: &Path, recipe: &Recipe) -> Option<(PathBuf, PathBuf)> {
+pub(crate) fn find_in(folder: &Path, recipe: &Recipe) -> Option<(PathBuf, PathBuf)> {
     let (_, program) = program_of(recipe)?;
     let mut found = None;
     walk(

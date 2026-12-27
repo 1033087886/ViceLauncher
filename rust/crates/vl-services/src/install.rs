@@ -48,6 +48,13 @@ fn state_phase(value: &Value) -> String {
         .unwrap_or_else(|| "NotInstalled".to_owned())
 }
 
+/// The port can be played.
+pub(crate) fn is_installed(local_root: &Path, settings: &Settings, id: &str) -> bool {
+    is_ready_phase(&state_phase(&crate::store::load_state(
+        local_root, settings, id,
+    )))
+}
+
 fn is_ready_phase(phase: &str) -> bool {
     matches!(phase, "Ready" | "Running" | "Stopped")
 }
@@ -5260,6 +5267,10 @@ fn resolve_flags(flags: &[FlagSpec], options: &Map<String, Value>) -> Vec<Launch
         .collect()
 }
 
+/// Options that were taken over from another launcher: what is not among them is not passed on at
+/// all, so the port keeps its own setting.
+pub(crate) const EXACT_KEY: &str = "@exact";
+
 fn resolve_flag(flag: &FlagSpec, options: &Map<String, Value>) -> LaunchFlag {
     let key = flag.key.trim().to_owned();
     let kind = if flag.kind.trim().is_empty() {
@@ -5270,6 +5281,7 @@ fn resolve_flag(flag: &FlagSpec, options: &Map<String, Value>) -> LaunchFlag {
     let default_text = json_flag_text(&flag.default);
     let checked = match options.get(&key).and_then(json_flag_text) {
         Some(stored) => stored == "1",
+        None if options.contains_key(EXACT_KEY) => false,
         None => default_text.as_deref().is_some_and(|text| {
             text == "1"
                 || text.eq_ignore_ascii_case("true")
@@ -5303,7 +5315,9 @@ fn resolve_flag(flag: &FlagSpec, options: &Map<String, Value>) -> LaunchFlag {
     } else {
         value
     };
-    let off_value = json_flag_text(&flag.off_value).filter(|value| !value.trim().is_empty());
+    let off_value = json_flag_text(&flag.off_value)
+        .filter(|value| !value.trim().is_empty())
+        .filter(|_| options.contains_key(&key) || !options.contains_key(EXACT_KEY));
     LaunchFlag {
         key,
         kind,
@@ -5313,8 +5327,7 @@ fn resolve_flag(flag: &FlagSpec, options: &Map<String, Value>) -> LaunchFlag {
     }
 }
 
-#[cfg(any(not(target_os = "linux"), test))]
-fn quote_arg(value: &str) -> String {
+pub(crate) fn quote_arg(value: &str) -> String {
     if !value.contains(' ') && !value.contains('"') && !value.ends_with('\\') {
         return value.to_owned();
     }
@@ -5647,10 +5660,11 @@ fn launch_env(
     {
         env_set(&mut env, "RUST_LOG", log_level);
     }
+    // A cache folder chosen for this port alone wins over the one for all of them.
     if let Some(cache) = settings
         .string("cacheFolder")
         .map(str::trim)
-        .filter(|cache| !cache.is_empty())
+        .filter(|cache| !cache.is_empty() && !env_has(&env, "LARP_CACHE_DIR"))
     {
         let cache = crate::store::expand_env(cache);
         let _ = fs::create_dir_all(&cache);
@@ -5684,6 +5698,31 @@ fn launch_env(
     env
 }
 
+/// The arguments and variables a port would start with.
+#[cfg(test)]
+pub(crate) fn what_starts(
+    local_root: &Path,
+    settings: &Settings,
+    catalog: &Catalog,
+    id: &str,
+    game_exe: &str,
+) -> Result<(String, BTreeMap<String, String>), String> {
+    let recipe = crate::store::recipe_for_id(catalog, id).ok_or("no recipe")?;
+    let prefs = crate::store::load_prefs(local_root, settings, id);
+    let options = crate::store::load_options(local_root, settings, id);
+    let flags = crate::store::effective_flags(local_root, settings, id, &recipe);
+    let flags = resolve_flags(&flags, &options);
+    let args = build_args(&recipe, &flags, Path::new("game"), Some(game_exe))?;
+    let extra = launch_extra_args(&prefs, &recipe);
+    let mut env = launch_env(settings, &recipe, &flags, &prefs);
+    if let Some(Ok((key, data))) =
+        crate::saves_ops::chosen_data_folder(local_root, settings, id, &recipe)
+    {
+        env_set(&mut env, &key, &data.to_string_lossy());
+    }
+    Ok((format!("{args} {extra}").trim().to_owned(), env))
+}
+
 fn script_host(exe: &str, args: &str) -> (String, String) {
     let lower = exe.to_ascii_lowercase();
     if lower.ends_with(".cmd") || lower.ends_with(".bat") {
@@ -5711,8 +5750,7 @@ fn script_host(exe: &str, args: &str) -> (String, String) {
     (exe.to_owned(), args.to_owned())
 }
 
-#[cfg(not(windows))]
-fn split_command_line(args: &str) -> Vec<String> {
+pub(crate) fn split_command_line(args: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = String::new();
     let mut in_quotes = false;
@@ -6178,6 +6216,7 @@ pub fn launch(
         proton_plan = Some(plan_proton()?);
     }
 
+    crate::carry_saves::before_play(local_root, settings, catalog, id, progress)?;
     sync_shared_saves(local_root, settings, catalog, id, false, |line| {
         progress.log(line);
     });
@@ -8304,6 +8343,18 @@ mod tests {
             recipes: vec![recipe],
             runners: Vec::new(),
         };
+        // Saves carried over before the port was installed go in when it starts.
+        let old_saves = root.join("other/saves");
+        fs::create_dir_all(&old_saves).unwrap();
+        fs::write(old_saves.join("SGTA50000"), "progress").unwrap();
+        let source = crate::carry_saves::Source {
+            name: "Another launcher".to_owned(),
+            place: old_saves,
+            ..Default::default()
+        };
+        let ports = [port_id.to_owned()];
+        let carried = crate::carry_saves::carry(&root, &settings, &catalog, &source, &ports);
+        assert_eq!((carried.later, carried.failed), (1, vec![]));
         update_state(
             &root,
             &settings,
@@ -8323,6 +8374,8 @@ mod tests {
         let message = launch(&root, &settings, &catalog, port_id, false, &reporter)
             .expect("launch should start the script");
         assert_eq!(message, "console-test started.");
+        let placed = workspace.join(port_id).join("game/Saves/SGTA50000");
+        assert_eq!(fs::read_to_string(placed).unwrap(), "progress");
 
         let snap = crate::console::snapshot().expect("console session exists");
         assert_eq!(snap.port_id, port_id);

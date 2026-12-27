@@ -118,9 +118,10 @@ pub fn supported_here(row: &PortRow, rig: &Rig, windows: bool) -> bool {
     !wrong_vendor(row, rig)
 }
 
-/// The fit floor for a native Linux build on Linux (`Score.NativeLinuxFit`).
+/// The fit floor for a native Linux build on Linux (`Score.NativeLinuxFit`). Not while PortWatch
+/// finds that the version of today does not get far.
 pub fn native_linux_fit(row: &PortRow, rig: &Rig) -> Option<i32> {
-    if !row.is_native_linux() || row.fps <= 0.0 || wrong_vendor(row, rig) {
+    if !row.is_native_linux() || row.fps <= 0.0 || row.percent < 50.0 || wrong_vendor(row, rig) {
         return None;
     }
     Some(if row.linux_fit > 0 { row.linux_fit } else { 92 })
@@ -578,6 +579,8 @@ fn platform_adapters() -> Vec<(String, u64)> {
         u64::from_le_bytes(raw)
     }
 
+    // The registry also remembers cards that were taken out.
+    let present = present_cards();
     let mut adapters: Vec<(String, u64)> = Vec::new();
     let mut subkey = wide(DISPLAY_CLASS);
     let mut root: HKEY = std::ptr::null_mut();
@@ -605,7 +608,9 @@ fn platform_adapters() -> Vec<(String, u64)> {
             }
             index += 1;
             let sub = String::from_utf16_lossy(&name[..len as usize]);
-            if !sub.chars().all(|c| c.is_ascii_digit()) {
+            if !sub.chars().all(|c| c.is_ascii_digit())
+                || (!present.is_empty() && !present.contains(&sub))
+            {
                 continue;
             }
             let mut path = wide(&format!("{DISPLAY_CLASS}\\{sub}"));
@@ -644,34 +649,74 @@ fn platform_adapters() -> Vec<(String, u64)> {
         }
         unsafe { RegCloseKey(root) };
     }
-    // The registry also remembers cards that were taken out.
-    let present = present_cards();
-    if adapters.iter().any(|(name, _)| present.contains(name)) {
-        adapters.retain(|(name, _)| present.contains(name));
-    }
     adapters
 }
 
-/// Names of the graphics cards that are in this PC now.
+/// The driver numbers ("0000") of the graphics cards that are in this PC and switched on.
+///
+/// Asks for devices, not for displays: the NVIDIA card of a laptop often drives no screen itself.
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
 fn present_cards() -> Vec<String> {
-    use windows_sys::Win32::Graphics::Gdi::{DISPLAY_DEVICEW, EnumDisplayDevicesW};
-    let mut names = Vec::new();
-    for index in 0.. {
-        let mut device: DISPLAY_DEVICEW = unsafe { std::mem::zeroed() };
-        device.cb = std::mem::size_of::<DISPLAY_DEVICEW>() as u32;
-        if unsafe { EnumDisplayDevicesW(std::ptr::null(), index, &mut device, 0) } == 0 {
-            break;
-        }
-        let text = &device.DeviceString;
-        let end = text
-            .iter()
-            .position(|unit| *unit == 0)
-            .unwrap_or(text.len());
-        names.push(String::from_utf16_lossy(&text[..end]).trim().to_owned());
+    use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
+        CM_GETIDLIST_FILTER_CLASS, CM_GETIDLIST_FILTER_PRESENT, CM_Get_Device_ID_List_SizeW,
+        CM_Get_Device_ID_ListW, CONFIGFLAG_DISABLED,
+    };
+    use windows_sys::Win32::System::Registry::{
+        HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
+    };
+    let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
+    let class = wide("{4d36e968-e325-11ce-bfc1-08002be10318}");
+    let flags = CM_GETIDLIST_FILTER_CLASS | CM_GETIDLIST_FILTER_PRESENT;
+    let mut size = 0u32;
+    if unsafe { CM_Get_Device_ID_List_SizeW(&mut size, class.as_ptr(), flags) } != 0 {
+        return Vec::new();
     }
-    names
+    let mut list = vec![0u16; size as usize + 1];
+    if unsafe { CM_Get_Device_ID_ListW(class.as_ptr(), list.as_mut_ptr(), size, flags) } != 0 {
+        return Vec::new();
+    }
+    list.split(|unit| *unit == 0)
+        .filter(|id| !id.is_empty())
+        .filter_map(|id| {
+            let key = wide(&format!(
+                "SYSTEM\\CurrentControlSet\\Enum\\{}",
+                String::from_utf16_lossy(id)
+            ));
+            let mut config = 0u32;
+            let mut size = 4u32;
+            unsafe {
+                RegGetValueW(
+                    HKEY_LOCAL_MACHINE,
+                    key.as_ptr(),
+                    wide("ConfigFlags").as_ptr(),
+                    RRF_RT_REG_DWORD,
+                    std::ptr::null_mut(),
+                    (&raw mut config).cast(),
+                    &mut size,
+                )
+            };
+            let mut driver = [0u16; 128];
+            let mut size = std::mem::size_of_val(&driver) as u32;
+            let status = unsafe {
+                RegGetValueW(
+                    HKEY_LOCAL_MACHINE,
+                    key.as_ptr(),
+                    wide("Driver").as_ptr(),
+                    RRF_RT_REG_SZ,
+                    std::ptr::null_mut(),
+                    driver.as_mut_ptr().cast(),
+                    &mut size,
+                )
+            };
+            if status != 0 || config & CONFIGFLAG_DISABLED != 0 {
+                return None;
+            }
+            let end = driver.iter().position(|unit| *unit == 0)?;
+            let driver = String::from_utf16_lossy(&driver[..end]);
+            Some(driver.rsplit_once('\\')?.1.to_owned())
+        })
+        .collect()
 }
 
 #[cfg(target_os = "windows")]
@@ -1038,5 +1083,17 @@ mod tests {
             item.platform = "linux".to_owned();
             assert!(fit_reason(&item, &rig, 50).contains("native Linux build"));
         }
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod card_tests {
+    /// A card that is switched on is found by its device, also when no screen hangs on it.
+    #[test]
+    fn cards_are_found_by_device() {
+        for driver in super::present_cards() {
+            assert!(driver.len() == 4 && driver.chars().all(|c| c.is_ascii_digit()));
+        }
+        println!("{:?} {:?}", super::present_cards(), super::gpu_adapters());
     }
 }

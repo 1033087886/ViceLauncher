@@ -54,12 +54,12 @@ pub fn chosen_save_folder(
 }
 
 /// The variable that makes a port use another data folder (recipe `dataEnv`).
-fn data_env(recipe: &Recipe) -> Option<&str> {
+pub(crate) fn data_env(recipe: &Recipe) -> Option<&str> {
     recipe.extra.get("dataEnv").and_then(Value::as_str)
 }
 
 /// The data folder above `<title id>/saves`.
-fn data_folder(saves: &Path) -> Option<&Path> {
+pub(crate) fn data_folder(saves: &Path) -> Option<&Path> {
     let title = saves.parent()?;
     let named = |path: &Path, name: &str| {
         path.file_name()
@@ -340,7 +340,7 @@ pub fn import(
 ) -> Result<String, String> {
     let id = port_id.trim();
     let root = library_root(local_root, id);
-    let slot_name = import_into(&root, source, name, note)?;
+    let (slot_name, _) = import_into(&root, source, name, note)?;
     let message = format!("Added “{slot_name}” to your saves.");
     progress.progress(Some(100.0), message.clone());
     Ok(message)
@@ -505,7 +505,7 @@ pub fn add_premade(
     }
     let root = library_root(local_root, id);
     let slot_name = match source {
-        Some(source) => import_into(&root, &source, trimmed, "Pre-made save.")?,
+        Some(source) => import_into(&root, &source, trimmed, "Pre-made save.")?.0,
         None => {
             let online = crate::save_manager::online_premades()
                 .into_iter()
@@ -515,7 +515,9 @@ pub fn add_premade(
             let added =
                 crate::net::download_to(&online.url(), &file, Some(settings), &mut |_, _| {})
                     .and_then(|()| crate::updater::verify_sha256_file(&file, &online.sha256))
-                    .and_then(|()| import_into(&root, &file, trimmed, "Pre-made save."));
+                    .and_then(|()| {
+                        import_into(&root, &file, trimmed, "Pre-made save.").map(|(name, _)| name)
+                    });
             let _ = fs::remove_file(&file);
             added?
         }
@@ -549,7 +551,7 @@ pub fn add_other(
     let name = text(entry, "name");
     let note = text(entry, "note");
     let root = library_root(local_root, id);
-    let slot_name = import_into(&root, &source, &name, &note)?;
+    let (slot_name, _) = import_into(&root, &source, &name, &note)?;
     let other_name = port_name(catalog, other_id);
     let _ = settings;
     Ok(format!(
@@ -644,6 +646,7 @@ pub fn set_save_folder(
             return Err(reason);
         }
     }
+    crate::carry_saves::forget(local_root, id)?;
     store::update_settings(local_root, |settings| {
         let mut overrides: Map<String, Value> = settings
             .raw("saveOverrides")
@@ -788,6 +791,7 @@ pub fn import_saves(
             format!("{error}\n\nA copy of the saves you had is at {backup}.")
         }
     })?;
+    crate::carry_saves::forget(local_root, id)?;
 
     let message = format!(
         "Saves imported into {}{}",
@@ -908,6 +912,52 @@ pub fn sync_port_save(
             }
         })
         .unwrap_or_else(|| "Save".to_owned());
+    let backup = place_saves(
+        local_root,
+        settings,
+        catalog,
+        id,
+        &source,
+        "before save sync",
+    )?;
+    let message = match backup {
+        Some(archive) if !archive.is_empty() => {
+            format!("Synced {name} with “{slot_name}”. Previous saves backed up as {archive}.")
+        }
+        _ => format!("Synced {name} with “{slot_name}”."),
+    };
+    progress.progress(Some(100.0), message.clone());
+    Ok(message)
+}
+
+/// Puts a save of a port's own library in its save folder. Returns the backup of what was there.
+pub(crate) fn place_kept(
+    local_root: &Path,
+    settings: &Settings,
+    catalog: &Catalog,
+    port_id: &str,
+    archive: &str,
+    reason: &str,
+) -> Result<Option<String>, String> {
+    if !safe_archive_name(archive) {
+        return Err("That save is not valid.".to_owned());
+    }
+    let source = library_root(local_root, port_id).join(archive);
+    if !source.is_file() {
+        return Err("That save is no longer in the library.".to_owned());
+    }
+    place_saves(local_root, settings, catalog, port_id, &source, reason)
+}
+
+/// Replaces the saves of a port, with a backup of what was there.
+fn place_saves(
+    local_root: &Path,
+    settings: &Settings,
+    catalog: &Catalog,
+    id: &str,
+    source: &Path,
+    reason: &str,
+) -> Result<Option<String>, String> {
     let dir = save_dir(local_root, settings, catalog, id);
     if let Some(reason) = unsafe_save_folder(local_root, settings, id, &dir) {
         return Err(reason);
@@ -918,20 +968,10 @@ pub fn sync_port_save(
         ));
     }
     let keep = settings.integer("autoSaveKeep", 5).max(0) as usize;
-    let backup = if dir.is_dir() && has_files(&dir) {
-        auto_backup(local_root, settings, catalog, id, "before save sync", keep)?
-    } else {
-        None
-    };
-    replace_save_dir_from_source(&dir, &source)?;
-    let message = match backup {
-        Some(archive) if !archive.is_empty() => {
-            format!("Synced {name} with “{slot_name}”. Previous saves backed up as {archive}.")
-        }
-        _ => format!("Synced {name} with “{slot_name}”."),
-    };
-    progress.progress(Some(100.0), message.clone());
-    Ok(message)
+    let backup = auto_backup(local_root, settings, catalog, id, reason, keep)?;
+    replace_save_dir_from_source(&dir, source)?;
+    crate::carry_saves::forget(local_root, id)?;
+    Ok(backup)
 }
 
 fn save_sync_assignments(settings: &Settings) -> Map<String, Value> {
@@ -982,7 +1022,7 @@ fn safe_archive_name(name: &str) -> bool {
 
 /// Rejects save folders whose replacement would wipe the game, a port install, the launcher's
 /// own data or a user profile folder the player meant to keep.
-fn unsafe_save_folder(
+pub(crate) fn unsafe_save_folder(
     local_root: &Path,
     settings: &Settings,
     port_id: &str,
@@ -1149,7 +1189,7 @@ fn library_lock() -> std::sync::MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(|error| error.into_inner())
 }
 
-fn library_root(local_root: &Path, port_id: &str) -> PathBuf {
+pub(crate) fn library_root(local_root: &Path, port_id: &str) -> PathBuf {
     local_root.join("saves").join(port_id.trim())
 }
 
@@ -1173,7 +1213,7 @@ fn recipe_for<'a>(catalog: &'a Catalog, port_id: &str) -> Option<&'a Recipe> {
         })
 }
 
-fn port_name(catalog: &Catalog, id: &str) -> String {
+pub(crate) fn port_name(catalog: &Catalog, id: &str) -> String {
     catalog
         .runners
         .iter()
@@ -1235,7 +1275,7 @@ fn is_inside(full: &Path, root: &Path) -> bool {
     }
 }
 
-fn same_path(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
     let a = normalize_absolute(&absolute_or_current(a));
     let b = normalize_absolute(&absolute_or_current(b));
     if cfg!(target_os = "windows") {
@@ -1356,7 +1396,23 @@ fn new_slot(root: &Path, name: &str, note: &str) -> Result<Value, String> {
     }))
 }
 
-fn import_into(root: &Path, source: &Path, name: &str, note: &str) -> Result<String, String> {
+/// Copies saves into a port's library. Returns the name of the new save and its archive.
+pub(crate) fn keep_copy(
+    local_root: &Path,
+    port_id: &str,
+    source: &Path,
+    name: &str,
+    note: &str,
+) -> Result<(String, String), String> {
+    import_into(&library_root(local_root, port_id), source, name, note)
+}
+
+fn import_into(
+    root: &Path,
+    source: &Path,
+    name: &str,
+    note: &str,
+) -> Result<(String, String), String> {
     if !source.is_dir() && !source.is_file() {
         return Err("That file or folder is not there.".to_owned());
     }
@@ -1378,7 +1434,7 @@ fn import_into(root: &Path, source: &Path, name: &str, note: &str) -> Result<Str
         object.insert("bytes".to_owned(), json!(bytes));
     }
     add_slot(root, &slot)?;
-    Ok(text(&slot, "name"))
+    Ok((text(&slot, "name"), text(&slot, "archive")))
 }
 
 pub(crate) fn load_entries(path: &Path, key: &str) -> Vec<Value> {
@@ -1525,7 +1581,7 @@ fn save_base(folder: &Path) -> PathBuf {
     folder.to_path_buf()
 }
 
-fn collect_files(root: &Path) -> io::Result<Vec<(PathBuf, PathBuf)>> {
+pub(crate) fn collect_files(root: &Path) -> io::Result<Vec<(PathBuf, PathBuf)>> {
     let mut out = Vec::new();
     collect_files_into(root, Path::new(""), &mut out)?;
     Ok(out)
