@@ -1602,6 +1602,92 @@ fn reader_card(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) ->
         ))
 }
 
+/// TrueKeys, for players without a controller.
+fn truekeys_card(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
+    use vl_services::truekeys;
+    let settings = &app.snapshot.settings;
+    let installed = truekeys::installed(settings);
+    let busy = app.tasks.contains_key("truekeys");
+    let version = settings
+        .string(truekeys::VERSION_KEY)
+        .filter(|_| installed)
+        .unwrap_or_default();
+    let button = |id: &'static str, label: &'static str| {
+        widgets::secondary_button_sized(id, label, p, 13.0, 12.0, 8.0).pad_focus()
+    };
+    let mut buttons = div().flex().flex_wrap().gap(px(8.0));
+    if busy {
+        buttons = buttons.child(widgets::meta_text("Working\u{2026}", p));
+    } else if installed {
+        buttons = buttons
+            .child(
+                button("truekeys-update", "Update")
+                    .on_click(cx.listener(|this, _, _, cx| this.change_truekeys(true, cx))),
+            )
+            .when(
+                truekeys::program(&app.snapshot.local_root).is_some(),
+                |row| {
+                    row.child(button("truekeys-keys", "Change keys").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            if let Err(error) = truekeys::open(&this.snapshot.local_root) {
+                                this.show_info("TrueKeys did not open", error);
+                            }
+                            cx.notify();
+                        },
+                    )))
+                },
+            )
+            .child(
+                button("truekeys-remove", "Remove")
+                    .on_click(cx.listener(|this, _, _, cx| this.ask_truekeys(false, cx))),
+            );
+    } else {
+        buttons = buttons.child(
+            button("truekeys-install", "Install")
+                .on_click(cx.listener(|this, _, _, cx| this.ask_truekeys(true, cx))),
+        );
+    }
+    buttons = buttons.child(
+        button("truekeys-page", "About TrueKeys").on_click(cx.listener(|this, _, _, cx| {
+            if let Err(error) = vl_platform::open_url(truekeys::PAGE) {
+                this.set_status(error.to_string(), false, cx);
+            }
+        })),
+    );
+    panel(p)
+        .gap(px(8.0))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(p.text))
+                        .child("Keyboard and mouse with TrueKeys"),
+                )
+                .when(installed, |row| {
+                    row.child(widgets::status_chip(
+                        SharedString::from(format!("Installed {version}").trim().to_owned()),
+                        Tone::Success,
+                        p,
+                    ))
+                }),
+        )
+        .child(widgets::meta_text(
+            "Most ports turn your keyboard into a pretend controller. With this mod every key does its own thing in the game, and the game shows your keys in its hints.",
+            p,
+        ))
+        .child(widgets::meta_text(
+            "It works for all ports that load the game's own libraries, such as VODKA, Darner, Coroq and PengVIn. larp-more-better 0.9 does not work with it yet and keeps its own keyboard controls. A controller still works too.",
+            p,
+        ))
+        .child(buttons)
+}
+
 fn setup_page(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
     let gone = app.controllers_view.disconnected.len();
     let mut page = div()
@@ -1659,7 +1745,9 @@ fn setup_page(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     )
                 }),
         );
-    page = page.child(reader_card(app, p, cx));
+    page = page
+        .child(truekeys_card(app, p, cx))
+        .child(reader_card(app, p, cx));
     for driver in &app.controllers_drivers {
         page = page.child(driver_row(driver, p, cx));
     }

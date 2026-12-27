@@ -1836,7 +1836,7 @@ fn state_installed(value: &Value) -> bool {
     )
 }
 
-fn port_installed(workspace: &Path, id: &str) -> bool {
+pub(crate) fn port_installed(workspace: &Path, id: &str) -> bool {
     let state_path = workspace.join(id).join("state.json");
     let Ok(raw) = fs::read_to_string(state_path) else {
         return false;

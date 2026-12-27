@@ -605,8 +605,8 @@ const NEWS: [(&str, &str, &str); 4] = [
     ),
     (
         "icons/star.svg",
-        "Editions you own",
-        "Now on the first page of a port's options.",
+        "TrueKeys for keyboard and mouse",
+        "Real keys instead of a pretend controller. Under Input, Setup.",
     ),
 ];
 

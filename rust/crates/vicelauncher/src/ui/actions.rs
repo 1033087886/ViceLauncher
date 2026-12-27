@@ -274,6 +274,8 @@ pub enum DialogAction {
     RemoveLauncherCopy {
         port_id: String,
     },
+    InstallTrueKeys,
+    RemoveTrueKeys,
     ProxyAddress,
     ShotMinutes,
     SaveKeep,
@@ -2700,6 +2702,50 @@ impl LauncherApp {
             RefreshKind::Settings,
             cx,
             move |reporter| vl_services::deps::install(&id, reporter),
+        );
+    }
+
+    pub fn ask_truekeys(&mut self, install: bool, cx: &mut Context<Self>) {
+        let dialog = if install {
+            DialogState::confirm(
+                "Install TrueKeys?",
+                "TrueKeys has to be in your game folder. It puts its own file in place of amd_fidelityfx_loader_xbox.dll, keeps the game's file beside it, and adds a file with your keys. No other game file is changed, and Remove puts everything back.\n\nIt is made by FiveNine and downloaded from GitHub. Its makers say that some antivirus programs flag it by mistake. If you use Americas Launcher or another launcher with the same game folder, TrueKeys works there too.",
+                "Install",
+                false,
+                DialogAction::InstallTrueKeys,
+            )
+        } else {
+            DialogState::confirm(
+                "Remove TrueKeys?",
+                "The game's own files are put back, and ports use their own keyboard and mouse controls again. A copy of your keys is kept for the next time.",
+                "Remove",
+                false,
+                DialogAction::RemoveTrueKeys,
+            )
+        };
+        self.open_dialog_later(dialog, cx);
+    }
+
+    pub fn change_truekeys(&mut self, install: bool, cx: &mut Context<Self>) {
+        let root = self.snapshot.local_root.clone();
+        let settings = self.snapshot.settings.clone();
+        self.start_task(
+            "truekeys",
+            if install {
+                "Installing TrueKeys"
+            } else {
+                "Removing TrueKeys"
+            },
+            None,
+            RefreshKind::Settings,
+            cx,
+            move |reporter| {
+                if install {
+                    vl_services::truekeys::install(&root, &settings, reporter)
+                } else {
+                    vl_services::truekeys::remove(&root, &settings, reporter)
+                }
+            },
         );
     }
 
@@ -5144,6 +5190,8 @@ impl LauncherApp {
                     },
                 );
             }
+            DialogAction::InstallTrueKeys => self.change_truekeys(true, cx),
+            DialogAction::RemoveTrueKeys => self.change_truekeys(false, cx),
             DialogAction::ProxyAddress => {
                 let raw = value(0).trim().to_owned();
                 // Like AppProxy: an http:// proxy may be typed without its scheme.

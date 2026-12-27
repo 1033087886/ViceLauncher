@@ -1,0 +1,348 @@
+//! TrueKeys, a keyboard and mouse mod by FiveNine. It lives in the game folder and works in every
+//! port that loads the game's own libraries. Its own program does the changes there and undoes
+//! them; this module fetches that program and keeps ports out of its way.
+
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use vl_core::settings::Settings;
+
+use crate::progress::Reporter;
+
+pub const PAGE: &str = "https://github.com/FiveNine/truekeys";
+/// The version ViceLauncher put in last.
+pub const VERSION_KEY: &str = "trueKeysVersion";
+const LATEST: &str = "https://api.github.com/repos/FiveNine/truekeys/releases/latest";
+const PROGRAM: &str = if cfg!(windows) {
+    "truekeys.exe"
+} else {
+    "truekeys"
+};
+const BINDINGS: &str = "truekeys.ini";
+
+/// The game's own library, which TrueKeys keeps under this name while it stands in for it.
+const KEPT_LIBRARY: &str = "amd_fidelityfx_loader_xbox_original.dll";
+/// The same for PengVIn, which does not load that one.
+const KEPT_FOR_PENGVIN: &str = "vcruntime140_1_original.dll";
+
+fn folder(local_root: &Path) -> PathBuf {
+    local_root.join("tools").join("truekeys")
+}
+
+/// The program, when it was fetched.
+pub fn program(local_root: &Path) -> Option<PathBuf> {
+    Some(folder(local_root).join(PROGRAM)).filter(|file| file.is_file())
+}
+
+/// Whether TrueKeys is in the game folder, no matter who put it there.
+pub fn installed(settings: &Settings) -> bool {
+    settings.game_folder().is_some_and(|game| {
+        let game = Path::new(game);
+        game.join(BINDINGS).is_file() && game.join(KEPT_LIBRARY).is_file()
+    })
+}
+
+/// Game files that TrueKeys replaces, so they are no sign of damage.
+pub(crate) fn replaces(game: &Path, file: &str) -> bool {
+    let kept = match file.to_ascii_lowercase().as_str() {
+        "amd_fidelityfx_loader_xbox.dll" => KEPT_LIBRARY,
+        "vcruntime140_1.dll" => KEPT_FOR_PENGVIN,
+        _ => return false,
+    };
+    game.join(kept).is_file()
+}
+
+/// What a port has to be told while TrueKeys is there, and a line for its log.
+pub fn for_port(
+    settings: &Settings,
+    port_id: &str,
+    exe: &Path,
+) -> (
+    &'static [(&'static str, &'static str)],
+    Option<&'static str>,
+) {
+    if !installed(settings) {
+        return (&[], None);
+    }
+    const ON: Option<&str> = Some("TrueKeys handles the keyboard and mouse.");
+    match port_id.trim().to_ascii_lowercase().as_str() {
+        // Their own keyboard mode changes the same places in the game.
+        "vodka" | "vodka-continued" | "recompdev-tequila" => (&[("LARP_MNK", "0")], ON),
+        // shortcut: 0.9 does not load TrueKeys but turns its own keyboard mode off when it sees the
+        // files, drop this once TrueKeys supports it (FiveNine/truekeys#293).
+        "larp-more-better" if !has_bridge(exe) => (
+            &[("LARP_NATIVE_KBM_PASSTHROUGH", "0"), ("LARP_TRUEKEYS", "0")],
+            Some(
+                "TrueKeys does not work in larp-more-better yet, so the port's own keyboard and mouse controls are used.",
+            ),
+        ),
+        "pengvin"
+            if !settings
+                .game_folder()
+                .is_some_and(|game| Path::new(game).join(KEPT_FOR_PENGVIN).is_file()) =>
+        {
+            (
+                &[],
+                Some("TrueKeys is not set up for PengVIn yet. Press Update under Input, Setup."),
+            )
+        }
+        _ => (&[], ON),
+    }
+}
+
+/// An add-on some players use to start TrueKeys in larp-more-better.
+fn has_bridge(exe: &Path) -> bool {
+    exe.with_file_name("mods").join("tk_bridge.dll").is_file()
+}
+
+/// Name, address and checksum of the download for this system. Without a checksum it is not used.
+fn asset(release: &Value, windows: bool) -> Option<(String, String, String)> {
+    release["assets"].as_array()?.iter().find_map(|item| {
+        let name = item["name"].as_str()?;
+        let wanted = if windows {
+            name.starts_with("truekeys-") && name.ends_with("-windows.zip")
+        } else {
+            name == "truekeys"
+        };
+        let digest = item["digest"].as_str()?.strip_prefix("sha256:")?;
+        (wanted && digest.len() == 64).then(|| {
+            Some((
+                name.to_owned(),
+                item["browser_download_url"].as_str()?.to_owned(),
+                digest.to_owned(),
+            ))
+        })?
+    })
+}
+
+/// Fetches the newest version of the program and gives back its version.
+fn fetch(local_root: &Path, settings: &Settings, progress: &Reporter) -> Result<String, String> {
+    progress.progress(None, "Looking for the newest TrueKeys");
+    let release = crate::net::get_json(LATEST, Some(settings))?;
+    let version = release["tag_name"]
+        .as_str()
+        .unwrap_or_default()
+        .trim_start_matches('v')
+        .to_owned();
+    let (name, url, digest) = asset(&release, cfg!(windows))
+        .ok_or("The newest TrueKeys release has no download for this system.")?;
+    let folder = folder(local_root);
+    let file = folder.join(format!("{name}.download"));
+    crate::net::download_to(&url, &file, Some(settings), &mut |done, total| {
+        progress.progress(
+            total
+                .filter(|total| *total > 0)
+                .map(|total| done as f64 * 100.0 / total as f64),
+            "Downloading TrueKeys",
+        );
+    })?;
+    let ready = crate::updater::verify_sha256_file(&file, &digest).and_then(|()| {
+        if crate::virus::wanted(settings)
+            && let Some(why) = crate::virus::check_download(&file, "TrueKeys")?
+        {
+            progress.log(format!("Not checked for viruses: {why}."));
+        }
+        unpack(&file, &folder)
+    });
+    let _ = std::fs::remove_file(&file);
+    ready.map(|()| version)
+}
+
+#[cfg(windows)]
+fn unpack(file: &Path, folder: &Path) -> Result<(), String> {
+    let error = |error: &dyn std::fmt::Display| format!("TrueKeys could not be unpacked: {error}");
+    let mut archive = std::fs::File::open(file)
+        .map_err(|e| error(&e))
+        .and_then(|file| zip::ZipArchive::new(file).map_err(|e| error(&e)))?;
+    let mut found = 0;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(|e| error(&e))?;
+        let name = entry.name().replace('\\', "/").to_ascii_lowercase();
+        // Only these names, so nothing in the archive decides where a file goes.
+        let Some(wanted) = [PROGRAM, "truekeys.dll", "license.txt", "third-party.txt"]
+            .into_iter()
+            .find(|wanted| name.rsplit('/').next() == Some(wanted))
+        else {
+            continue;
+        };
+        let target = folder.join(wanted);
+        std::fs::File::create(&target)
+            .and_then(|mut out| std::io::copy(&mut entry, &mut out))
+            .map_err(|e| error(&e))?;
+        found += usize::from(wanted == PROGRAM || wanted == "truekeys.dll");
+    }
+    if found == 2 {
+        Ok(())
+    } else {
+        Err("The TrueKeys download is not complete.".to_owned())
+    }
+}
+
+#[cfg(not(windows))]
+fn unpack(file: &Path, folder: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let target = folder.join(PROGRAM);
+    std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755))
+        .and_then(|()| std::fs::rename(file, target))
+        .map_err(|error| format!("TrueKeys could not be unpacked: {error}"))
+}
+
+/// Runs its program without a window.
+fn run(program: &Path, args: &[&str], game: &Path, progress: &Reporter) -> Result<(), String> {
+    let output = vl_platform::command(program)
+        .arg(args[0])
+        .arg(game)
+        .args(&args[1..])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| {
+            format!("TrueKeys did not start ({error}). An antivirus program may have blocked it.")
+        })?;
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        progress.log(format!("TrueKeys: {line}"));
+    }
+    if output.status.success() {
+        return Ok(());
+    }
+    let error = String::from_utf8_lossy(&output.stderr);
+    let error = error.trim().trim_start_matches("error: ");
+    Err(if error.is_empty() {
+        "TrueKeys could not change the game folder. Close the game and check that you may write to its folder.".to_owned()
+    } else {
+        format!("TrueKeys said: {error}")
+    })
+}
+
+fn game(settings: &Settings) -> Result<PathBuf, String> {
+    if crate::install::any_running() {
+        return Err("Close the port that is running first.".to_owned());
+    }
+    settings
+        .game_folder()
+        .map(PathBuf::from)
+        .filter(|game| game.is_dir())
+        .ok_or_else(|| "Choose your game folder in Settings first.".to_owned())
+}
+
+/// Puts the newest TrueKeys into the game folder, or updates it.
+pub fn install(
+    local_root: &Path,
+    settings: &Settings,
+    progress: &Reporter,
+) -> Result<String, String> {
+    let game = game(settings)?;
+    let version = fetch(local_root, settings, progress)?;
+    let program = program(local_root).ok_or(
+        "TrueKeys was taken away after the download. An antivirus program may have done that.",
+    )?;
+    restore_bindings(local_root, &game);
+    progress.progress(None, "Putting TrueKeys into the game folder");
+    let mut args = vec!["--install"];
+    if cfg!(target_os = "linux")
+        && crate::ports::port_installed(
+            &crate::ports::workspace_path(local_root, settings),
+            "pengvin",
+        )
+    {
+        args.push("--pengvin");
+    }
+    run(&program, &args, &game, progress)?;
+    crate::store::set_setting(local_root, VERSION_KEY, json!(version))
+        .map_err(|error| error.to_string())?;
+    Ok(format!("TrueKeys {version} is installed."))
+}
+
+/// Takes TrueKeys out again. Its program deletes the bindings, so a copy is kept.
+pub fn remove(
+    local_root: &Path,
+    settings: &Settings,
+    progress: &Reporter,
+) -> Result<String, String> {
+    let game = game(settings)?;
+    if program(local_root).is_none() {
+        fetch(local_root, settings, progress)?;
+    }
+    let program = program(local_root).ok_or(
+        "TrueKeys was taken away after the download. An antivirus program may have done that.",
+    )?;
+    if game.join(BINDINGS).is_file() {
+        std::fs::copy(game.join(BINDINGS), folder(local_root).join(BINDINGS))
+            .map_err(|error| format!("Your TrueKeys keys could not be kept: {error}"))?;
+    }
+    progress.progress(None, "Taking TrueKeys out of the game folder");
+    run(&program, &["--uninstall"], &game, progress)?;
+    Ok("TrueKeys is removed, and the game's own files are back. Your keys are kept for the next time.".to_owned())
+}
+
+fn restore_bindings(local_root: &Path, game: &Path) {
+    let kept = folder(local_root).join(BINDINGS);
+    if kept.is_file() && !game.join(BINDINGS).exists() {
+        let _ = std::fs::copy(kept, game.join(BINDINGS));
+    }
+}
+
+/// Opens its window, where every key can be changed.
+pub fn open(local_root: &Path) -> Result<(), String> {
+    let program = program(local_root).ok_or("Press Update first, to get the TrueKeys program.")?;
+    std::process::Command::new(&program)
+        .current_dir(folder(local_root))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(drop)
+        .map_err(|error| format!("TrueKeys did not start: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_download_with_a_checksum_is_used() {
+        let sum = "a".repeat(64);
+        let item = |name: &str, digest: Value| json!({"name": name, "browser_download_url": format!("https://x/{name}"), "digest": digest});
+        let release = json!({"assets": [
+            item("LICENSE.txt", json!(format!("sha256:{sum}"))),
+            item("truekeys", json!(format!("sha256:{sum}"))),
+            item("truekeys-0.6.3-windows.zip", json!(format!("sha256:{sum}"))),
+        ]});
+        assert_eq!(
+            asset(&release, true).unwrap().0,
+            "truekeys-0.6.3-windows.zip"
+        );
+        assert_eq!(asset(&release, false).unwrap().0, "truekeys");
+        let none = json!({"assets": [item("truekeys", Value::Null)]});
+        assert!(asset(&none, false).is_none());
+    }
+
+    #[test]
+    fn ports_make_room_for_it_only_while_it_is_there() {
+        let root = std::env::temp_dir().join(format!("vl-truekeys-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("lmb/mods")).unwrap();
+        let mut settings = Settings::default();
+        settings.set("gameFolder", json!(root.to_string_lossy()));
+        let exe = root.join("lmb/larp-launcher.exe");
+        let keys = |settings: &Settings, id: &str| for_port(settings, id, &exe).0;
+        let library = "amd_fidelityfx_loader_xbox.dll";
+        assert!(keys(&settings, "vodka").is_empty() && !replaces(&root, library));
+
+        std::fs::write(root.join(BINDINGS), "[foot]\nW = go\n").unwrap();
+        std::fs::write(root.join(KEPT_LIBRARY), "x").unwrap();
+        assert_eq!(keys(&settings, "vodka"), [("LARP_MNK", "0")]);
+        assert!(keys(&settings, "darner").is_empty());
+        assert_eq!(keys(&settings, "larp-more-better").len(), 2);
+        std::fs::write(root.join("lmb/mods/tk_bridge.dll"), "x").unwrap();
+        assert!(keys(&settings, "larp-more-better").is_empty());
+        assert!(replaces(&root, library) && !replaces(&root, "game.exe"));
+
+        // Removing it deletes the keys in the game folder; the kept ones come back.
+        let local = root.join("local");
+        std::fs::create_dir_all(folder(&local)).unwrap();
+        std::fs::rename(root.join(BINDINGS), folder(&local).join(BINDINGS)).unwrap();
+        restore_bindings(&local, &root);
+        assert!(root.join(BINDINGS).is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

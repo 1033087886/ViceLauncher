@@ -4792,6 +4792,9 @@ fn is_game_asset(relative: &str) -> bool {
 fn verify_game_folder(game_root: &Path, snapshot: &[FileStamp]) -> Vec<String> {
     let mut changed = Vec::new();
     for stamp in snapshot {
+        if crate::truekeys::replaces(game_root, &stamp.rel) {
+            continue;
+        }
         let path = game_root.join(stamp.rel.replace('\\', "/"));
         let Ok(meta) = fs::metadata(&path) else {
             changed.push(stamp.rel.clone());
@@ -6114,6 +6117,14 @@ pub fn launch(
             // Empty: nothing is loaded.
             env_set(&mut env, key, "");
         }
+    }
+    let (keys, note) = crate::truekeys::for_port(settings, id, &exe);
+    for (key, value) in keys {
+        env.entry((*key).to_owned())
+            .or_insert_with(|| (*value).to_owned());
+    }
+    if let Some(note) = note {
+        progress.log(note);
     }
     let logs = crate::store::logs_dir(local_root, settings, id);
     // Figures left by a run that was cut short.

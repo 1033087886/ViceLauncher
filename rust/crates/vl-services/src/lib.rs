@@ -45,6 +45,7 @@ pub mod sessions;
 pub mod startup;
 pub mod steam;
 pub mod store;
+pub mod truekeys;
 pub mod updater;
 pub mod virus;
 
