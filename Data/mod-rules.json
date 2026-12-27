@@ -62,6 +62,17 @@
       "asset": "quicksave_ring.dll",
       "note": "Native mod DLL for the port's mods folder."
     },
+    "jf-pc-native-controls": {
+      "kind": "mods",
+      "asset": "jf-pc-native-controls-*.zip",
+      "copy": [
+        {
+          "src": "mods/native_input.dll",
+          "dest": "mods"
+        }
+      ],
+      "note": "Press F2 in game to change keys. In victory-bogdy and Darner, F2 also opens something of the port: start once, then set MenuKey to another key in mods/native-input/native-input.ini. While this mod is on, ViceLauncher keeps TrueKeys out of the port."
+    },
     "vicex": {
       "kind": "mods",
       "assets": {

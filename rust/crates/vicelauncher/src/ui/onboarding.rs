@@ -902,7 +902,7 @@ const HIGHLIGHTS: [(&str, &str, &str); 3] = [
     (
         "icons/controller.svg",
         "Your controller",
-        "PS5, Xbox, Switch 2 and Steam Controllers connect by themselves, with every button yours to change.",
+        "PS5, PS4, Xbox, Switch, Steam, 8BitDo and other controllers connect by themselves, with every button yours to change.",
     ),
 ];
 
@@ -910,7 +910,7 @@ const UPDATE_HIGHLIGHTS: [(&str, &str, &str); 3] = [
     (
         "icons/controller.svg",
         "Controllers",
-        "PS5, Xbox, Switch 2 and Steam Controllers connect by themselves, with every button yours to change.",
+        "PS5, PS4, Xbox, Switch, Steam, 8BitDo and other controllers connect by themselves, with every button yours to change.",
     ),
     (
         "icons/save.svg",

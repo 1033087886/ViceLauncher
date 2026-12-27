@@ -20,6 +20,9 @@ const PROGRAM: &str = if cfg!(windows) {
 };
 const BINDINGS: &str = "truekeys.ini";
 
+/// Stands for the path of [`keys_off_file`].
+pub(crate) const KEYS_OFF: &str = "{keysOff}";
+
 /// The game's own library, which TrueKeys keeps under this name while it stands in for it.
 const KEPT_LIBRARY: &str = "amd_fidelityfx_loader_xbox_original.dll";
 /// The same for PengVIn, which does not load that one.
@@ -36,27 +39,79 @@ pub fn program(local_root: &Path) -> Option<PathBuf> {
 
 /// Whether TrueKeys is in the game folder, no matter who put it there.
 pub fn installed(settings: &Settings) -> bool {
-    settings.game_folder().is_some_and(|game| {
-        let game = Path::new(game);
-        game.join(BINDINGS).is_file() && game.join(KEPT_LIBRARY).is_file()
-    })
+    settings
+        .game_folder()
+        .is_some_and(|game| is_in(Path::new(game)))
+}
+
+fn is_in(game: &Path) -> bool {
+    game.join(BINDINGS).is_file() && game.join(KEPT_LIBRARY).is_file()
+}
+
+/// A key file that turns only the own keyboard mode of a port off.
+pub(crate) fn keys_off_file(local_root: &Path) -> std::io::Result<PathBuf> {
+    let file = folder(local_root).join("port-keys-off.ini");
+    std::fs::create_dir_all(folder(local_root))?;
+    std::fs::write(&file, "Enabled = 0\n")?;
+    Ok(file)
 }
 
 /// Game files that TrueKeys replaces, so they are no sign of damage.
 pub(crate) fn replaces(game: &Path, file: &str) -> bool {
+    original(game, file).is_some()
+}
+
+/// The copy TrueKeys keeps of a file it stands in for, which it loads itself.
+pub(crate) fn is_kept(file: &str) -> bool {
+    [KEPT_LIBRARY, KEPT_FOR_PENGVIN]
+        .iter()
+        .any(|kept| file.eq_ignore_ascii_case(kept))
+}
+
+/// The game's own file, kept by TrueKeys while it stands in for it.
+pub(crate) fn original(game: &Path, file: &str) -> Option<PathBuf> {
     let kept = match file.to_ascii_lowercase().as_str() {
         "amd_fidelityfx_loader_xbox.dll" => KEPT_LIBRARY,
         "vcruntime140_1.dll" => KEPT_FOR_PENGVIN,
-        _ => return false,
+        _ => return None,
     };
-    game.join(kept).is_file()
+    Some(game.join(kept)).filter(|path| path.is_file())
 }
 
-/// What a port has to be told while TrueKeys is there, and a line for its log.
+/// What a port has to be told while the JF PC Native Controls mod is on. It turns the keyboard
+/// mode of the other ports off by itself; larp-more-better reads these before it loads mods.
+pub(crate) fn for_native_controls(
+    port_id: &str,
+) -> (
+    &'static [(&'static str, &'static str)],
+    Option<&'static str>,
+) {
+    let keys: &[_] = if port_id.trim().eq_ignore_ascii_case("larp-more-better") {
+        &[
+            ("LARP_CONTROLS", "pad"),
+            ("LARP_NATIVE_KBM_PASSTHROUGH", "1"),
+            ("LARP_PROMPTS", "xbox"),
+            ("LARP_MAP_MOUSE", "0"),
+            ("LARP_MOUSE_CAMERA", "off"),
+            ("LARP_VEHICLE_AUTO_CENTER", "on"),
+        ]
+    } else {
+        &[]
+    };
+    (
+        keys,
+        Some("JF PC Native Controls handles the keyboard and mouse."),
+    )
+}
+
+/// What a port has to be told while TrueKeys is there, and a line for its log. `played` is the
+/// folder with the game files this port runs with.
 pub fn for_port(
     settings: &Settings,
     port_id: &str,
     exe: &Path,
+    played: &Path,
+    native_engine: bool,
 ) -> (
     &'static [(&'static str, &'static str)],
     Option<&'static str>,
@@ -64,10 +119,45 @@ pub fn for_port(
     if !installed(settings) {
         return (&[], None);
     }
+    // Never turn a port's own controls off for a TrueKeys that this port does not load.
+    if !is_in(played) {
+        return (
+            &[],
+            Some(
+                "TrueKeys is not in the game files of this port, so its own keyboard and mouse controls are used. Use Tools > Repair game files to add it.",
+            ),
+        );
+    }
     const ON: Option<&str> = Some("TrueKeys handles the keyboard and mouse.");
     match port_id.trim().to_ascii_lowercase().as_str() {
-        // Their own keyboard mode changes the same places in the game.
-        "vodka" | "vodka-continued" | "recompdev-tequila" => (&[("LARP_MNK", "0")], ON),
+        // Their own keyboard mode changes the same places in the game. TrueKeys gets the mouse from
+        // the game's window, so the port must not take it on a thread of its own; the ports' own
+        // launchers set that too.
+        "vodka" | "vodka-continued" => (&[("LARP_MNK", "0"), ("LARP_MOUSE_RAW_THREAD", "0")], ON),
+        "victory-bogdy" => (
+            &[
+                ("BOGDY_MNK_BINDINGS", KEYS_OFF),
+                ("BOGDY_MOUSE_RAW_THREAD", "0"),
+            ],
+            ON,
+        ),
+        // shortcut: only the option is known here, read menu_style.ini too if players pick the
+        // engine in the game's own menu.
+        "recompdev-tequila" if native_engine => (
+            &[],
+            Some(
+                "Tequila's Native engine does not load TrueKeys, so the port's own keyboard and mouse controls are used.",
+            ),
+        ),
+        // Since 0.7.1 LARP_MNK=0 keeps every key from the game there, and most TrueKeys keys go
+        // through the game's own keyboard. Enabled = 0 turns only the port's own mode off.
+        "recompdev-tequila" => (
+            &[
+                ("LARP_MNK_BINDINGS", KEYS_OFF),
+                ("LARP_MOUSE_RAW_THREAD", "0"),
+            ],
+            ON,
+        ),
         // shortcut: 0.9 does not load TrueKeys but turns its own keyboard mode off when it sees the
         // files, drop this once TrueKeys supports it (FiveNine/truekeys#293).
         "larp-more-better" if !has_bridge(exe) => (
@@ -324,13 +414,36 @@ mod tests {
         let mut settings = Settings::default();
         settings.set("gameFolder", json!(root.to_string_lossy()));
         let exe = root.join("lmb/larp-launcher.exe");
-        let keys = |settings: &Settings, id: &str| for_port(settings, id, &exe).0;
+        let keys = |settings: &Settings, id: &str| for_port(settings, id, &exe, &root, false).0;
         let library = "amd_fidelityfx_loader_xbox.dll";
         assert!(keys(&settings, "vodka").is_empty() && !replaces(&root, library));
 
         std::fs::write(root.join(BINDINGS), "[foot]\nW = go\n").unwrap();
         std::fs::write(root.join(KEPT_LIBRARY), "x").unwrap();
-        assert_eq!(keys(&settings, "vodka"), [("LARP_MNK", "0")]);
+        assert_eq!(
+            keys(&settings, "vodka"),
+            [("LARP_MNK", "0"), ("LARP_MOUSE_RAW_THREAD", "0")]
+        );
+        assert_eq!(
+            keys(&settings, "victory-bogdy")[0],
+            ("BOGDY_MNK_BINDINGS", KEYS_OFF)
+        );
+        assert_eq!(
+            keys(&settings, "recompdev-tequila")[0],
+            ("LARP_MNK_BINDINGS", KEYS_OFF)
+        );
+        // Not loaded by this port: its own controls stay on.
+        let empty = root.join("lmb");
+        assert!(
+            for_port(&settings, "vodka", &exe, &empty, false)
+                .0
+                .is_empty()
+        );
+        assert!(
+            for_port(&settings, "recompdev-tequila", &exe, &root, true)
+                .0
+                .is_empty()
+        );
         assert!(keys(&settings, "darner").is_empty());
         assert_eq!(keys(&settings, "larp-more-better").len(), 2);
         std::fs::write(root.join("lmb/mods/tk_bridge.dll"), "x").unwrap();

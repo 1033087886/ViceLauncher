@@ -1,16 +1,17 @@
-//! Windows controller backends: XInput, DualSense HID, Switch 2 BLE, ViGEmBus virtual pad and
+//! Windows controller backends: XInput, DualSense and DualShock 4 HID, other HID controllers, Switch 2 BLE, ViGEmBus virtual pad and
 //! SendInput keyboard output.
 #![allow(unsafe_code)]
 
 use super::ble::Switch2Source;
 use super::engine::{PadSource, PairState, PolledPad, VirtualSink};
+use super::generic::{self, HidPad};
 use super::hidhide::HidHide;
 use super::pairing::AutoPair;
-use super::reports::{self, DUALSENSE_PIDS, SONY_VENDOR};
+use super::reports::{self, DUALSENSE_PIDS, DUALSHOCK4_ADAPTER, DUALSHOCK4_PIDS, SONY_VENDOR};
 use super::steam::SteamSource;
 use hidapi::{HidApi, HidDevice};
 use std::collections::HashSet;
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -41,19 +42,203 @@ pub fn backends(local_root: &Path) -> (Box<dyn PadSource>, Box<dyn VirtualSink>)
     (Box::new(source), Box::new(sink))
 }
 
-struct DualSense {
+/// A PlayStation controller.
+struct SonyPad {
+    kind: ControllerKind,
     path: CString,
     device: HidDevice,
     bluetooth: bool,
+    /// Sony's wireless adapter, which is there without a controller too.
+    adapter: bool,
+    /// Whether there is a controller at the other end.
+    present: bool,
     state: PadState,
     errors: u32,
+}
+
+impl SonyPad {
+    fn id(&self) -> String {
+        sony_id(self.kind, &self.path)
+    }
+}
+
+fn sony_id(kind: ControllerKind, path: &CStr) -> String {
+    let family = if kind == ControllerKind::Ps4 {
+        "dualshock4"
+    } else {
+        "dualsense"
+    };
+    format!("{family}:{}", path.to_string_lossy())
+}
+
+/// How the reports of a controller are read.
+enum Reader {
+    /// By what it says about them itself.
+    Described(HidPad),
+    /// The way of the first Switch, which has to be asked for.
+    Switch {
+        usb: bool,
+        centers: Option<[f32; 4]>,
+        commands: u8,
+        last: Option<Instant>,
+    },
+}
+
+/// A controller of another maker, or of the first Switch.
+struct OtherPad {
+    id: String,
+    kind: ControllerKind,
+    name: String,
+    device: HidDevice,
+    reader: Reader,
+    /// Nothing until it sent something: some keyboards and adapters call themselves a controller.
+    state: Option<PadState>,
+    errors: u32,
+}
+
+impl OtherPad {
+    fn open(api: &HidApi, info: &hidapi::DeviceInfo, id: String) -> Option<Self> {
+        let (vendor, product) = (info.vendor_id(), info.product_id());
+        let switch = switch_controller(vendor, product);
+        let layout = generic::layout_of('W', vendor, product, 0);
+        // Flight sticks and wheels are "joysticks" too, so only the known ones.
+        if switch.is_none() && info.usage() == 0x04 && layout.is_none() {
+            return None;
+        }
+        let device = info.open_device(api).ok()?;
+        let reader = if switch.is_some() {
+            Reader::Switch {
+                usb: matches!(info.bus_type(), hidapi::BusType::Usb),
+                centers: None,
+                commands: 0,
+                last: None,
+            }
+        } else {
+            let mut descriptor = [0u8; hidapi::MAX_REPORT_DESCRIPTOR_SIZE];
+            let length = device.get_report_descriptor(&mut descriptor).ok()?;
+            Reader::Described(HidPad::new(descriptor.get(..length)?, layout)?)
+        };
+        let _ = device.set_blocking_mode(false);
+        let (kind, name) = match switch {
+            Some((kind, name)) => (kind, name.to_owned()),
+            None => (
+                ControllerKind::Generic,
+                info.product_string()
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or(ControllerKind::Generic.display_name())
+                    .to_owned(),
+            ),
+        };
+        Some(Self {
+            id,
+            kind,
+            name,
+            device,
+            reader,
+            state: None,
+            errors: 0,
+        })
+    }
+
+    /// False once it stopped answering.
+    fn poll(&mut self, now: Instant) -> bool {
+        if let Reader::Switch {
+            usb,
+            commands,
+            last,
+            ..
+        } = &mut self.reader
+            && last.is_none_or(|last| now.duration_since(last) > Duration::from_secs(3))
+        {
+            *last = Some(now);
+            if *usb {
+                // Wakes it, makes the cable fast and keeps it from going back to Bluetooth.
+                for step in [0x02, 0x03, 0x02, 0x04] {
+                    let _ = self.device.write(&[0x80, step]);
+                    let _ = self.device.read_timeout(&mut [0; 64], 40);
+                }
+            }
+            // Its motion sensors, full reports, the light of player 1.
+            for (command, value) in [(0x40, 1), (0x03, 0x30), (0x30, 1)] {
+                let _ = self
+                    .device
+                    .write(&reports::switch_command(*commands, command, value));
+                *commands = commands.wrapping_add(1);
+            }
+        }
+        let mut buffer = [0u8; 256];
+        for _ in 0..16 {
+            match self.device.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(read) => {
+                    self.errors = 0;
+                    let report = &buffer[..read];
+                    match &mut self.reader {
+                        Reader::Described(pad) => {
+                            if pad.read(report) {
+                                self.state = Some(pad.state());
+                            }
+                        }
+                        Reader::Switch { centers, last, .. } => {
+                            if let Some(state) =
+                                reports::parse_switch_report(self.kind, report, centers)
+                            {
+                                *last = Some(now);
+                                self.state = Some(state);
+                            }
+                        }
+                    }
+                }
+                Err(_) => {
+                    // Never keep a button held on a pad that stopped answering.
+                    self.state = self.state.as_ref().map(|_| PadState::default());
+                    self.errors = self.errors.saturating_add(1);
+                    break;
+                }
+            }
+        }
+        self.errors < 250
+    }
+}
+
+/// The controllers of the first Switch. Many 8BitDo and other ones act as the Pro Controller.
+fn switch_controller(vendor: u16, product: u16) -> Option<(ControllerKind, &'static str)> {
+    match (vendor, product) {
+        (0x057E, 0x2009) => Some((ControllerKind::Switch2Pro, "Switch Pro Controller")),
+        (0x057E, 0x2006) => Some((ControllerKind::Switch2JoyConLeft, "Joy-Con (Left)")),
+        (0x057E, 0x2007) => Some((ControllerKind::Switch2JoyConRight, "Joy-Con (Right)")),
+        _ => None,
+    }
+}
+
+/// Whether a HID device is a controller that nothing else here reads.
+fn is_other_pad(vendor: u16, product: u16, page: u16, usage: u16, path: &str) -> bool {
+    page == 0x01
+        && matches!(usage, 0x04 | 0x05)
+        // Windows marks the ones that XInput reads.
+        && !path.to_ascii_uppercase().contains("IG_")
+        && match vendor {
+            // The second Switch's controllers and Steam's have their own ways.
+            0x057E => switch_controller(vendor, product).is_some(),
+            0x28DE => false,
+            SONY_VENDOR => {
+                !DUALSENSE_PIDS.contains(&product) && !DUALSHOCK4_PIDS.contains(&product)
+            }
+            // vJoy, which other programs feed.
+            0x1234 => product != 0xBEAD,
+            _ => true,
+        }
 }
 
 struct WinSource {
     excluded: Arc<Mutex<HashSet<u32>>>,
     hid: Option<HidApi>,
     hid_error: Option<String>,
-    dualsense: Vec<DualSense>,
+    sony: Vec<SonyPad>,
+    others: Vec<OtherPad>,
+    /// HID devices that turned out not to be a controller.
+    passed: HashSet<String>,
     ignored: HashSet<String>,
     last_scan: Option<Instant>,
     ble: Switch2Source,
@@ -76,7 +261,9 @@ impl WinSource {
             excluded,
             hid,
             hid_error,
-            dualsense: Vec::new(),
+            sony: Vec::new(),
+            others: Vec::new(),
+            passed: HashSet::new(),
             ignored: HashSet::new(),
             last_scan: None,
             ble: Switch2Source::start(radio.link.clone()),
@@ -102,15 +289,43 @@ impl WinSource {
             return;
         }
         let known: HashSet<Vec<u8>> = self
-            .dualsense
+            .sony
             .iter()
             .map(|device| device.path.as_bytes().to_vec())
             .collect();
         let mut found = Vec::new();
         for info in api.device_list() {
-            if info.vendor_id() != SONY_VENDOR || !DUALSENSE_PIDS.contains(&info.product_id()) {
+            let path = info.path().to_string_lossy();
+            if is_other_pad(
+                info.vendor_id(),
+                info.product_id(),
+                info.usage_page(),
+                info.usage(),
+                &path,
+            ) {
+                let id = format!("hid:{path}");
+                if self.ignored.contains(&id)
+                    || self.passed.contains(&id)
+                    || self.others.iter().any(|pad| pad.id == id)
+                {
+                    continue;
+                }
+                match OtherPad::open(api, info, id.clone()) {
+                    Some(pad) => self.others.push(pad),
+                    None => {
+                        self.passed.insert(id);
+                    }
+                }
                 continue;
             }
+            if info.vendor_id() != SONY_VENDOR {
+                continue;
+            }
+            let kind = match info.product_id() {
+                id if DUALSENSE_PIDS.contains(&id) => ControllerKind::Ps5,
+                id if DUALSHOCK4_PIDS.contains(&id) => ControllerKind::Ps4,
+                _ => continue,
+            };
             // The gamepad collection is usage page 1, usage 5; skip audio/touch collections.
             if info.usage_page() != 0 && (info.usage_page() != 0x01 || info.usage() != 0x05) {
                 continue;
@@ -118,7 +333,7 @@ impl WinSource {
             if known.contains(info.path().to_bytes()) {
                 continue;
             }
-            let device_id = format!("dualsense:{}", info.path().to_string_lossy());
+            let device_id = sony_id(kind, info.path());
             if self.ignored.contains(&device_id) {
                 continue;
             }
@@ -127,10 +342,15 @@ impl WinSource {
             };
             let _ = device.set_blocking_mode(false);
             // Reading the calibration report makes a Bluetooth pad send full reports.
-            let mut calibration = [0u8; 41];
+            let mut calibration = [0u8; 64];
             calibration[0] = 0x05;
-            let _ = device.get_feature_report(&mut calibration);
-            found.push(DualSense {
+            let length = if kind == ControllerKind::Ps5 { 41 } else { 64 };
+            let _ = device.get_feature_report(&mut calibration[..length]);
+            let adapter = info.product_id() == DUALSHOCK4_ADAPTER;
+            found.push(SonyPad {
+                kind,
+                adapter,
+                present: !adapter,
                 path: info.path().to_owned(),
                 bluetooth: matches!(info.bus_type(), hidapi::BusType::Bluetooth),
                 device,
@@ -138,12 +358,12 @@ impl WinSource {
                 errors: 0,
             });
         }
-        self.dualsense.extend(found);
+        self.sony.extend(found);
     }
 
-    fn poll_dualsense(&mut self) {
-        let mut kept = Vec::with_capacity(self.dualsense.len());
-        for mut pad in self.dualsense.drain(..) {
+    fn poll_sony(&mut self) {
+        let mut kept = Vec::with_capacity(self.sony.len());
+        for mut pad in self.sony.drain(..) {
             let mut buffer = [0u8; 128];
             let mut latest: Option<PadState> = None;
             for _ in 0..16 {
@@ -151,9 +371,18 @@ impl WinSource {
                     Ok(0) => break,
                     Ok(read) => {
                         pad.errors = 0;
-                        if let Some(state) = reports::parse_dualsense_report(&buffer[..read]) {
-                            latest = Some(state);
+                        let report = &buffer[..read];
+                        if pad.adapter {
+                            pad.present = !reports::dualshock4_adapter_is_empty(report);
                         }
+                        let state = if !pad.present {
+                            Some(PadState::default())
+                        } else if pad.kind == ControllerKind::Ps4 {
+                            reports::parse_dualshock4_report(report)
+                        } else {
+                            reports::parse_dualsense_report(report)
+                        };
+                        latest = state.or(latest);
                     }
                     Err(_) => {
                         // Never keep a button held on a pad that stopped answering.
@@ -171,7 +400,7 @@ impl WinSource {
                 kept.push(pad);
             }
         }
-        self.dualsense = kept;
+        self.sony = kept;
     }
 }
 
@@ -180,7 +409,8 @@ impl PadSource for WinSource {
         let now = Instant::now();
         if !self.steam_input {
             self.scan_hid(now);
-            self.poll_dualsense();
+            self.poll_sony();
+            self.others.retain_mut(|pad| pad.poll(now));
             self.steam.get_or_insert_with(SteamSource::start);
         }
         let excluded = self
@@ -189,16 +419,26 @@ impl PadSource for WinSource {
             .map(|slots| slots.clone())
             .unwrap_or_default();
         let mut pads = poll_xinput(&excluded, &mut self.empty_slots, now);
-        for pad in &self.dualsense {
+        for pad in self.sony.iter().filter(|pad| pad.present) {
             pads.push(PolledPad {
-                id: format!("dualsense:{}", pad.path.to_string_lossy()),
-                kind: ControllerKind::Ps5,
-                name: "DualSense (PS5)".to_owned(),
+                id: pad.id(),
+                kind: pad.kind,
+                name: pad.kind.display_name().to_owned(),
                 connection: "USB / Bluetooth".to_owned(),
                 state: pad.state.clone(),
                 requires_virtual: false,
             });
         }
+        pads.extend(self.others.iter().filter_map(|pad| {
+            Some(PolledPad {
+                id: pad.id.clone(),
+                kind: pad.kind,
+                name: pad.name.clone(),
+                connection: "USB / Bluetooth".to_owned(),
+                state: pad.state.clone()?,
+                requires_virtual: false,
+            })
+        }));
         pads.extend(self.ble.poll());
         pads.extend(self.steam.iter().flat_map(SteamSource::poll));
         pads.retain(|pad| !self.ignored.contains(&pad.id));
@@ -213,8 +453,8 @@ impl PadSource for WinSource {
         if let Some(steam) = &self.steam {
             steam.disconnect(id);
         }
-        self.dualsense
-            .retain(|pad| format!("dualsense:{}", pad.path.to_string_lossy()) != id);
+        self.sony.retain(|pad| pad.id() != id);
+        self.others.retain(|pad| pad.id != id);
     }
 
     fn light(&mut self, id: &str, player: usize) {
@@ -242,15 +482,14 @@ impl PadSource for WinSource {
                 wRightMotorSpeed: speed,
             };
             unsafe { XInputSetState(slot, &motors) };
-        } else if let Some(pad) = self
-            .dualsense
-            .iter()
-            .find(|pad| format!("dualsense:{}", pad.path.to_string_lossy()) == id)
-        {
+        } else if let Some(pad) = self.sony.iter().find(|pad| pad.id() == id) {
             let strength = if on { 0x80 } else { 0 };
-            let _ = pad
-                .device
-                .write(&reports::dualsense_buzz(pad.bluetooth, strength));
+            let report = if pad.kind == ControllerKind::Ps4 {
+                reports::dualshock4_buzz(pad.bluetooth, strength)
+            } else {
+                reports::dualsense_buzz(pad.bluetooth, strength)
+            };
+            let _ = pad.device.write(&report);
         }
     }
 
@@ -272,6 +511,7 @@ impl PadSource for WinSource {
 
     fn reconnect(&mut self) {
         self.ignored.clear();
+        self.passed.clear();
         self.last_scan = None;
         self.ble.reconnect();
         if let Some(steam) = &self.steam {
@@ -284,7 +524,8 @@ impl PadSource for WinSource {
         if on {
             // Letting go of them first puts Steam Controllers back the way Steam expects them.
             self.steam = None;
-            self.dualsense.clear();
+            self.sony.clear();
+            self.others.clear();
         }
         self.last_scan = None;
     }
@@ -952,6 +1193,19 @@ mod tests {
                 .iter()
                 .all(|v| normalize_trigger_stick(*v) == 0.0)
         );
+    }
+
+    #[test]
+    fn every_controller_is_read_in_one_way_only() {
+        let other = |vendor, product, usage, path| is_other_pad(vendor, product, 1, usage, path);
+        assert!(other(0x2DC8, 0x6003, 5, "hid#vid_2dc8&pid_6003"));
+        assert!(other(0x057E, 0x2009, 5, "hid#vid_057e&pid_2009"));
+        assert!(other(0x046D, 0xC216, 4, "hid#vid_046d&pid_c216"));
+        assert!(!other(0x045E, 0x028E, 5, "hid#vid_045e&pid_028e&ig_00"));
+        assert!(!other(0x057E, 0x2069, 5, "hid#vid_057e&pid_2069"));
+        assert!(!other(0x054C, 0x09CC, 5, "hid#vid_054c&pid_09cc"));
+        assert!(!other(0x28DE, 0x1142, 5, "hid#vid_28de&pid_1142"));
+        assert!(!other(0x046D, 0xC52B, 6, "a keyboard"));
     }
 
     #[test]

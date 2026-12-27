@@ -5,6 +5,7 @@ mod ble;
 pub mod demo;
 pub mod drivers;
 pub mod engine;
+mod generic;
 #[cfg(target_os = "windows")]
 mod hidhide;
 mod joycons;

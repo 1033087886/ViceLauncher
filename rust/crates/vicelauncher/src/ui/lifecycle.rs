@@ -253,6 +253,7 @@ impl LauncherApp {
         self.reload_play();
         self.reload_sessions();
         self.reload_tools();
+        self.reload_mod_reports();
         if std::mem::take(&mut self.auto_minimised) && !self.hidden_to_tray {
             self.with_main_window(cx, |window, _| window.activate_window());
         }

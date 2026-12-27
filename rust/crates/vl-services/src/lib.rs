@@ -21,6 +21,7 @@ pub mod install;
 pub mod markdown;
 pub mod mcp;
 pub mod mirrors;
+pub mod mod_info;
 pub mod mod_sets;
 pub mod mods;
 pub mod mods_actions;

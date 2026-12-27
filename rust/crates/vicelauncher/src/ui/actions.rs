@@ -264,6 +264,10 @@ pub enum DialogAction {
     PickSyncSave {
         port_id: String,
     },
+    ModSettingValue {
+        file: PathBuf,
+        setting: vl_services::mod_info::ModSetting,
+    },
     CustomModPick {
         source: PathBuf,
     },
@@ -1362,6 +1366,12 @@ impl LauncherApp {
             self.snapshot.assets.as_ref(),
         );
         self.mod_sets = vl_services::mod_sets::load(&self.snapshot.local_root).unwrap_or_default();
+        self.reload_mod_reports();
+    }
+
+    pub fn reload_mod_reports(&mut self) {
+        self.mod_reports =
+            vl_services::mod_info::reports(&self.snapshot.local_root, &self.snapshot.settings);
     }
 
     /// Fetches banners for installable mods that are not cached yet, batching UI refreshes.
@@ -5146,6 +5156,10 @@ impl LauncherApp {
                         cx.notify();
                     }
                 }
+            }
+            DialogAction::ModSettingValue { file, setting } => {
+                let value = dialog.fields.first().map(|field| field.value.clone());
+                self.change_mod_setting(&file, &setting, &value.unwrap_or_default(), cx);
             }
             DialogAction::CustomModPick { source } => {
                 let port = value(0);

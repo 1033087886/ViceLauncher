@@ -178,8 +178,10 @@ impl InputId {
     pub fn present_on(self, kind: ControllerKind) -> bool {
         match self {
             // Linux does not pass these two on.
-            Self::Mute | Self::Touchpad => {
-                kind == ControllerKind::Ps5 && !cfg!(target_os = "linux")
+            Self::Mute => kind == ControllerKind::Ps5 && !cfg!(target_os = "linux"),
+            Self::Touchpad => {
+                matches!(kind, ControllerKind::Ps5 | ControllerKind::Ps4)
+                    && !cfg!(target_os = "linux")
             }
             // Windows and Linux never report the Xbox Share button.
             Self::Capture => kind.is_switch() && kind != ControllerKind::Switch2JoyConRight,
@@ -1562,7 +1564,7 @@ mod tests {
         assert_eq!(InputId::RightPad.bit().count_ones(), 1);
         assert!(!InputId::Mute.present_on(ControllerKind::Xbox));
         assert_eq!(
-            InputId::Touchpad.present_on(ControllerKind::Ps5),
+            InputId::Touchpad.present_on(ControllerKind::Ps4),
             !cfg!(target_os = "linux")
         );
         assert!(!InputId::Capture.present_on(ControllerKind::Xbox));

@@ -49,7 +49,7 @@ stability.
 | **Made in Rust** | One fast, native program for Windows, Linux and the Steam Deck. |
 | **Ports rated for your PC** | See how well each one fits your graphics card, processor and memory. |
 | **Graphics presets** | One slider from Ultra FPS to Ultra Quality, for every port with picture options. |
-| **Controllers** | PlayStation 5, Xbox, Switch 2 Pro, Joy-Cons and Steam Controllers, with remapping, tilt and mouse control. |
+| **Controllers** | PlayStation 4 and 5, Xbox, Switch, Steam, 8BitDo and most others, with remapping, tilt and mouse control. |
 | **Mods** | Every mod on PortWatch, without the other launchers, with what its testers found for your port. |
 | **Saves** | Backups before each start, one save for all ports, and story progress. |
 | **Session reports** | Frame rate, lows, memory and a chart for each time you play. |
@@ -97,8 +97,8 @@ stability.
   </tr>
 </table>
 
-- **PlayStation 5, Xbox, Switch 2 Pro, Joy-Cons and both Steam Controllers.** Two Joy-Cons work as
-  one controller.
+- **PlayStation 4 and 5, Xbox, Switch 1 and 2, both Steam Controllers, 8BitDo and most others.**
+  Two Joy-Cons work as one controller.
 - **Your layout.** Change any button, tune sticks and triggers, and keep it all in profiles.
 - **Mouse and tilt.** Move the mouse with a stick or by tilting, and steer or look by tilting. Xbox
   controllers have no motion sensor, so tilting does not work on them.

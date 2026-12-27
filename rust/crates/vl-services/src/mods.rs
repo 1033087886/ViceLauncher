@@ -229,6 +229,19 @@ impl ModsSnapshot {
             }
         }
 
+        // Mods PortWatch does not list. Its own entry wins once it does.
+        if let Some(assets) = assets {
+            for extra in read_mods(&assets.data_dir().join("extra-mods.json")) {
+                let known = mods.iter().any(|entry| {
+                    entry.id.eq_ignore_ascii_case(&extra.id)
+                        || entry.repo.eq_ignore_ascii_case(&extra.repo)
+                });
+                if !known {
+                    mods.push(extra);
+                }
+            }
+        }
+
         let image_dir = local_root.join("cache").join("mod-images");
         for entry in &mut mods {
             let url = entry.image.trim();
@@ -1029,8 +1042,10 @@ mod tests {
         let snapshot = ModsSnapshot::load(&local, Some(&layout));
 
         assert!(snapshot.offline);
-        // The 45 launchers and four multiplayer launchers are left out.
-        assert_eq!(snapshot.mods.len(), raw_mods.len() - 49);
+        // The 45 launchers and four multiplayer launchers are left out, the mods of ours added.
+        let extra = read_mods(&repo_root.join("Data/extra-mods.json"));
+        assert!(extra.iter().all(|entry| snapshot.mods.contains(entry)));
+        assert_eq!(snapshot.mods.len(), raw_mods.len() - 49 + extra.len());
         for launcher in ["americaslauncher", "6mp-smp-launcher", "grass"] {
             assert!(snapshot.mods.iter().all(|entry| entry.id != launcher));
         }

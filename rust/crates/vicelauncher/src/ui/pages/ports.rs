@@ -1756,6 +1756,7 @@ fn render_detail(
                             this.launch_menu = None;
                             this.mods_chosen_port = Some(id.clone());
                             this.mods_detail = None;
+                            this.mod_settings = None;
                             this.select_app_tab(Tab::Mods, cx);
                         })
                     })

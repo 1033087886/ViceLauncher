@@ -1239,6 +1239,29 @@ fn download_parts(
     result
 }
 
+/// The file behind a `file://` address, which a runner of the player's own can use.
+fn local_file(address: &str) -> Option<PathBuf> {
+    let path = address
+        .get(..7)
+        .filter(|scheme| scheme.eq_ignore_ascii_case("file://"))
+        .map(|_| &address[7..])?;
+    let path = path.strip_prefix("localhost").unwrap_or(path);
+    let mut bytes = Vec::with_capacity(path.len());
+    let mut rest = path.as_bytes();
+    while let Some((&first, tail)) = rest.split_first() {
+        let code = (first == b'%')
+            .then(|| std::str::from_utf8(tail.get(..2)?).ok())
+            .flatten()
+            .and_then(|code| u8::from_str_radix(code, 16).ok());
+        bytes.push(code.unwrap_or(first));
+        rest = if code.is_some() { &tail[2..] } else { tail };
+    }
+    let path = String::from_utf8(bytes).ok()?;
+    // file:///C:/packages/port.zip
+    let drive = path.as_bytes().get(2) == Some(&b':');
+    Some(PathBuf::from(if drive { &path[1..] } else { &path }))
+}
+
 fn fetch_url_archive(
     local_root: &Path,
     settings: &Settings,
@@ -1267,6 +1290,9 @@ fn fetch_url_archive(
             .is_some_and(|digest| digest_matches(&file, digest));
     if reuse {
         log.line("Using the archived copy.");
+    } else if let Some(local) = local_file(address) {
+        log.progress(None, format!("Copying {name}"));
+        fs::copy(&local, &file).map_err(|error| format!("{}: {error}", local.display()))?;
     } else {
         log.progress(None, format!("Downloading {name}"));
         let parts = recipe.source.extra.get("parts").and_then(Value::as_array);
@@ -1462,11 +1488,10 @@ fn unpack_port(
     log: &mut InstallLog<'_>,
 ) -> Result<(), String> {
     let kept = crate::mods_actions::stash_port_files(local_root, settings, port_id);
-    let port = crate::store::port_dir(local_root, settings, port_id);
     let program = resolve_port_path(local_root, settings, port_id, &recipe.run.exe);
     // Folders of the player's own copy can hold files of theirs, so they are filled, not replaced.
     let own = crate::store::own_copy(settings, port_id).is_some();
-    let result = replacing_program(&port, program.as_deref(), || {
+    let result = replacing_program(dest, program.as_deref(), || {
         extract_flat(file, dest, own, log)
     });
     crate::mods_actions::restore_port_files(local_root, settings, port_id, kept.as_deref());
@@ -1474,15 +1499,17 @@ fn unpack_port(
 }
 
 /// Runs `unpack` with the port's program set aside. A new version that renamed its program would
-/// otherwise keep starting the old one, which nothing in the package replaces.
+/// otherwise keep starting the old one, which nothing in the package replaces. A program outside
+/// `dest`, the folder being filled, is not part of the package and stays as it is.
 fn replacing_program(
-    port: &Path,
+    dest: &Path,
     program: Option<&Path>,
     unpack: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
     let Some(program) = program.filter(|path| {
         path.extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+            && path.starts_with(dest)
             && path.is_file()
     }) else {
         return unpack();
@@ -1498,7 +1525,7 @@ fn replacing_program(
     let result = unpack();
     if program.is_file() {
         let _ = fs::remove_file(&aside);
-    } else if result.is_err() || find_port_executable(port, program).is_none() {
+    } else if result.is_err() || find_port_executable(dest, program).is_none() {
         fs::rename(&aside, program).map_err(|error| format!("{}: {error}", program.display()))?;
     }
     result
@@ -3586,6 +3613,13 @@ fn ensure_pengvin_runtime(
     if icd.is_file() || !exe.is_file() {
         return Ok(());
     }
+    // PengVIn goes by the largest card, and NVIDIA's own driver needs no patched one.
+    if crate::score::gpu_adapters()
+        .first()
+        .is_some_and(|(name, _)| name.to_ascii_uppercase().contains("NVIDIA"))
+    {
+        return Ok(());
+    }
     progress.log(
         "PengVIn's patched RADV is missing; running pengvin setup (builds Mesa once, can take a while)…"
             .to_owned(),
@@ -3606,14 +3640,21 @@ fn ensure_pengvin_runtime(
     }
     let argv = vec!["setup".to_owned()];
     let cancel = log.cancel.clone();
+    let mut not_needed = false;
     let code = run_argv_streaming_cancellable(
         &exe.to_string_lossy(),
         &argv,
         work,
         &env,
         Some(cancel.as_ref()),
-        |line| log.line(line),
+        |line| {
+            not_needed |= line.contains("nothing to set up");
+            log.line(line);
+        },
     )?;
+    if code == 0 && not_needed {
+        return Ok(());
+    }
     if code != 0 {
         return Err(format!(
             "pengvin setup exited with {code}. It names the missing tool or package in the log; install that, then launch again."
@@ -4916,6 +4957,92 @@ struct FileStamp {
     mtime: i64,
 }
 
+/// Brings the linked game files of a port up to date. Files in the game folder may have been
+/// repaired, updated or changed by TrueKeys after the port was installed, and a link keeps the old
+/// one. Returns the names it could not link.
+fn refresh_game_links(game: &Path, linked: &Path, truekeys: bool) -> (u64, Vec<String>) {
+    let (mut done, mut failed) = (0, Vec::new());
+    for file in all_files(game) {
+        let Ok(rel) = file.strip_prefix(game) else {
+            continue;
+        };
+        let name = rel.to_string_lossy().to_ascii_lowercase();
+        // Set by TrueKeys, or still there after it was removed.
+        let swapped =
+            crate::truekeys::replaces(game, &name) || crate::truekeys::replaces(linked, &name);
+        // Saves, caches and settings stay the port's own.
+        let wanted = swapped
+            || name.contains("truekeys")
+            || crate::truekeys::is_kept(&name)
+            || name.ends_with(".rpf")
+            || name.ends_with(".ttpf")
+            || KNOWN_GAME_EXES
+                .iter()
+                .any(|exe| name.eq_ignore_ascii_case(exe));
+        if !wanted {
+            continue;
+        }
+        let source = if truekeys {
+            None
+        } else {
+            crate::truekeys::original(game, &name)
+        };
+        let source = source.as_deref().unwrap_or(&file);
+        let target = linked.join(rel);
+        let stale = match (fs::metadata(source), fs::metadata(&target)) {
+            (Ok(new), Ok(old)) => {
+                (swapped && new.len() != old.len()) || file_ticks(&new) > file_ticks(&old)
+            }
+            (Ok(_), Err(_)) => true,
+            (Err(_), _) => false,
+        };
+        if !stale {
+            continue;
+        }
+        match relink(source, &target) {
+            Ok(()) => done += 1,
+            Err(_) => failed.push(rel.to_string_lossy().into_owned()),
+        }
+    }
+    (done, failed)
+}
+
+/// Puts a new link in the place of `target`, which stays when that fails.
+fn relink(source: &Path, target: &Path) -> std::io::Result<()> {
+    /// shortcut: larger files are not copied before a start, copy them with progress when players
+    /// on drives without links report it.
+    const COPY_LIMIT: u64 = 200 * 1024 * 1024;
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut aside = target.as_os_str().to_owned();
+    aside.push(".vl-old");
+    let aside = PathBuf::from(aside);
+    let had = fs::symlink_metadata(target).is_ok();
+    if had {
+        let _ = fs::remove_file(&aside);
+        fs::rename(target, &aside)?;
+    }
+    let link = fs::hard_link(source, target);
+    #[cfg(unix)]
+    let link = link.or_else(|_| std::os::unix::fs::symlink(source, target));
+    let link = link.or_else(|error| {
+        if fs::metadata(source)?.len() > COPY_LIMIT {
+            return Err(error);
+        }
+        fs::copy(source, target).map(|_| ())
+    });
+    if had {
+        if link.is_ok() {
+            let _ = fs::remove_file(&aside);
+        } else {
+            let _ = fs::remove_file(target);
+            fs::rename(&aside, target)?;
+        }
+    }
+    link
+}
+
 fn is_game_asset(relative: &str) -> bool {
     let name = relative.replace('/', "\\").to_ascii_lowercase();
     name.ends_with(".rpf") || name.ends_with(".exe")
@@ -6130,6 +6257,32 @@ pub fn launch(
     }
 
     let game_dir = play_game_dir(local_root, settings, id);
+    // A mod that brings its own keyboard and mouse; TrueKeys would get in its way.
+    let native_controls =
+        !without_mods && crate::mods_actions::native_controls_on(local_root, settings, id);
+    if let Some(game) = settings
+        .game_folder()
+        .map(str::trim)
+        .filter(|game| !game.is_empty() && crate::store::own_copy(settings, id).is_none())
+        .filter(|game| {
+            get_text(&state, "gameRoot").is_some_and(|root| root.eq_ignore_ascii_case(game))
+        })
+        .map(|game| PathBuf::from(crate::store::expand_env(game)))
+    {
+        let (done, failed) = refresh_game_links(&game, &game_dir, !native_controls);
+        if done > 0 {
+            progress.log(format!(
+                "Game files changed since the last start: {} linked again.",
+                count_text(done, "file")
+            ));
+        }
+        if !failed.is_empty() {
+            progress.log(format!(
+                "These game files are out of date for this port: {}. Update the port to link them again.",
+                failed.join(", ")
+            ));
+        }
+    }
     let mut game_exe = find_game_exe(&game_dir);
     if game_exe.is_none() && recipe.run.args.contains("{gameExe}") {
         // The port's game folder can still be empty before an install has linked it; fall back to
@@ -6250,17 +6403,6 @@ pub fn launch(
             env_set(&mut env, key, "");
         }
     }
-    let (keys, note) = crate::truekeys::for_port(settings, id, &exe);
-    for (key, value) in keys {
-        env.entry((*key).to_owned())
-            .or_insert_with(|| (*value).to_owned());
-    }
-    if let Some(note) = note {
-        progress.log(note);
-    }
-    let logs = crate::store::logs_dir(local_root, settings, id);
-    // Figures left by a run that was cut short.
-    let _ = fs::remove_file(logs.join(crate::console::LIVE_FILE));
     let map_path = |path: &Path| {
         #[cfg(target_os = "linux")]
         if use_proton {
@@ -6268,6 +6410,46 @@ pub fn launch(
         }
         path.to_string_lossy().into_owned()
     };
+    let (keys, note) = if native_controls {
+        crate::truekeys::for_native_controls(id)
+    } else {
+        let native_engine = env
+            .get("LARP_ENGINE")
+            .is_some_and(|engine| engine.trim().eq_ignore_ascii_case("native"));
+        crate::truekeys::for_port(settings, id, &exe, &game_dir, native_engine)
+    };
+    for (key, value) in keys {
+        let file;
+        let value = if *value == crate::truekeys::KEYS_OFF {
+            match crate::truekeys::keys_off_file(local_root) {
+                Ok(path) => {
+                    file = map_path(&path);
+                    &file
+                }
+                Err(error) => {
+                    progress.log(format!(
+                        "The port's own keyboard mode could not be turned off for TrueKeys: {error}"
+                    ));
+                    continue;
+                }
+            }
+        } else {
+            *value
+        };
+        if native_controls {
+            // The game does not start with the port's own keyboard mode beside the mod's.
+            env_set(&mut env, key, value);
+        } else {
+            env.entry((*key).to_owned())
+                .or_insert_with(|| value.to_owned());
+        }
+    }
+    if let Some(note) = note {
+        progress.log(note);
+    }
+    let logs = crate::store::logs_dir(local_root, settings, id);
+    // Figures left by a run that was cut short.
+    let _ = fs::remove_file(logs.join(crate::console::LIVE_FILE));
     let left_behind = crate::saves_ops::saves_left_behind(local_root, settings, id, &recipe);
     match crate::saves_ops::chosen_data_folder(local_root, settings, id, &recipe) {
         // Not before the player was asked: the newest saves would seem to be gone.
@@ -6844,7 +7026,12 @@ fn find_port_executable(port: &Path, expected: &Path) -> Option<PathBuf> {
         "dotnet",
     ];
     let mut best: Option<(i32, u64, PathBuf)> = None;
+    // Windows' own programs in the port's Proton folder.
+    let prefix = port.join("compatdata");
     for path in all_files(port) {
+        if path.starts_with(&prefix) {
+            continue;
+        }
         if !path
             .extension()
             .and_then(|extension| extension.to_str())
@@ -7460,6 +7647,8 @@ pub fn repair_links(
     }
     let game_dir = crate::store::game_dir(local_root, settings, id);
     fs::create_dir_all(&game_dir).map_err(|error| format!("{}: {error}", game_dir.display()))?;
+    let truekeys = !crate::mods_actions::native_controls_on(local_root, settings, id);
+    let (refreshed, _) = refresh_game_links(&game_root, &game_dir, truekeys);
     let result = link_game_files(
         &game_root,
         &game_dir,
@@ -7485,11 +7674,11 @@ pub fn repair_links(
     )?;
     progress.log(format!(
         "Repair: linked {}, copied {}, skipped {}.",
-        count_text(result.linked + result.symlinked, "missing file"),
+        count_text(refreshed + result.linked + result.symlinked, "missing file"),
         result.copied,
         result.skipped
     ));
-    let relinked = result.linked + result.symlinked;
+    let relinked = refreshed + result.linked + result.symlinked;
     let mut message = if relinked == 0 && result.copied == 0 && result.skipped == 0 {
         "every game file for this port is already in place.".to_owned()
     } else {
@@ -9017,22 +9206,104 @@ mod tests {
         fs::write(game.join("GTA6.exe"), "a much larger file than any other").unwrap();
 
         // An unpack that fails, or brings no program, leaves the old one in place.
-        assert!(replacing_program(&port, Some(&program), || Err("no".to_owned())).is_err());
-        assert!(replacing_program(&port, Some(&program), || Ok(())).is_ok());
+        assert!(replacing_program(&app, Some(&program), || Err("no".to_owned())).is_err());
+        assert!(replacing_program(&app, Some(&program), || Ok(())).is_ok());
         assert_eq!(fs::read_to_string(&program).unwrap(), "old");
+
+        // One that is kept elsewhere is not the package's to replace.
+        let elsewhere = port.join("other").join("launcher.exe");
+        fs::create_dir_all(elsewhere.parent().unwrap()).unwrap();
+        fs::write(&elsewhere, "mine").unwrap();
+        let seen = || {
+            assert!(elsewhere.is_file());
+            Ok(())
+        };
+        replacing_program(&app, Some(&elsewhere), seen).unwrap();
+        fs::remove_dir_all(port.join("other")).unwrap();
+        // Proton's programs do not count as the port's.
+        let prefix = port.join("compatdata").join("pfx");
+        fs::create_dir_all(&prefix).unwrap();
+        fs::write(prefix.join("larp.exe"), "wine").unwrap();
 
         let unpack = || {
             fs::write(app.join("larp-engine.exe"), "new").unwrap();
             fs::write(app.join("crashreporter.exe"), "helper file").unwrap();
             Ok(())
         };
-        replacing_program(&port, Some(&program), unpack).unwrap();
+        replacing_program(&app, Some(&program), unpack).unwrap();
         assert!(!program.exists());
         assert_eq!(
             find_port_executable(&port, Path::new("app\\larp.exe")),
             Some(app.join("larp-engine.exe"))
         );
         fs::remove_dir_all(&port).unwrap();
+    }
+
+    #[test]
+    fn a_local_package_is_read_from_disk() {
+        let path = |address: &str| local_file(address);
+        assert_eq!(
+            path("file:///home/me/my%20ports/port.zip"),
+            Some(PathBuf::from("/home/me/my ports/port.zip"))
+        );
+        assert_eq!(
+            path("FILE:///C:/ports/100%.zip"),
+            Some(PathBuf::from("C:/ports/100%.zip"))
+        );
+        assert_eq!(path("https://example.test/port.zip"), None);
+    }
+
+    #[test]
+    fn linked_game_files_follow_the_game_folder() {
+        let root = std::env::temp_dir().join(format!("vl-relink-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (game, linked) = (root.join("game"), root.join("port"));
+        fs::create_dir_all(game.join("data")).unwrap();
+        fs::create_dir_all(&linked).unwrap();
+        let read = |name: &str| fs::read_to_string(linked.join(name)).unwrap_or_default();
+        let age = |path: PathBuf, days: u64| {
+            let time = std::time::SystemTime::now() - Duration::from_secs(days * 86_400);
+            let file = fs::OpenOptions::new().write(true).open(path).unwrap();
+            file.set_modified(time).unwrap();
+        };
+        let loader = "amd_fidelityfx_loader_xbox.dll";
+        fs::write(game.join("appdata0.rpf"), "whole").unwrap();
+        fs::write(game.join("data.rpf"), "repaired").unwrap();
+        fs::write(game.join("common.rpf"), "plain").unwrap();
+        fs::write(game.join("data").join("save.dat"), "not yours").unwrap();
+        fs::write(game.join(loader), "library").unwrap();
+        fs::write(linked.join("data.rpf"), "broken").unwrap();
+        fs::write(linked.join("common.rpf"), "changed by the player").unwrap();
+        fs::write(linked.join(loader), "library").unwrap();
+        age(linked.join("data.rpf"), 5);
+        age(game.join("common.rpf"), 5);
+        age(game.join(loader), 9);
+        age(linked.join(loader), 9);
+
+        assert_eq!(refresh_game_links(&game, &linked, true), (2, Vec::new()));
+        assert_eq!(read("appdata0.rpf"), "whole");
+        assert_eq!(read("data.rpf"), "repaired");
+        assert_eq!(read("common.rpf"), "changed by the player");
+        assert!(!linked.join("data").exists());
+        assert_eq!(refresh_game_links(&game, &linked, true).0, 0);
+
+        // TrueKeys stands in for one of the game's libraries, and gives it back.
+        let kept = "amd_fidelityfx_loader_xbox_original.dll";
+        fs::rename(game.join(loader), game.join(kept)).unwrap();
+        fs::write(game.join(loader), "TrueKeys").unwrap();
+        fs::write(game.join("truekeys.ini"), "W = go").unwrap();
+        refresh_game_links(&game, &linked, true);
+        assert_eq!(read(loader), "TrueKeys");
+        assert_eq!(read("truekeys.ini"), "W = go");
+        assert_eq!(read(kept), "library");
+        refresh_game_links(&game, &linked, false);
+        assert_eq!(read(loader), "library");
+        refresh_game_links(&game, &linked, true);
+        assert_eq!(read(loader), "TrueKeys");
+        fs::rename(game.join(kept), game.join(loader)).unwrap();
+        refresh_game_links(&game, &linked, true);
+        assert_eq!(read(loader), "library");
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

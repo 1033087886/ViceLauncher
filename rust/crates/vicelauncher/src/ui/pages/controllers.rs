@@ -1760,7 +1760,7 @@ fn setup_page(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         page.child(widgets::meta_text(summary, p))
     })
     .child(widgets::meta_text(
-        "Switch 2 support uses the protocol from CareyScott/switch2controllerpc (MIT), Steam Controller support that from SDL (zlib). Changed buttons work in games while ViceLauncher is open.",
+        "Switch 2 support uses the protocol from CareyScott/switch2controllerpc (MIT), Steam Controller support that from SDL (zlib), and other controllers the button layouts of SDL_GameControllerDB (zlib). Changed buttons work in games while ViceLauncher is open.",
         p,
     ))
 }
@@ -1914,10 +1914,14 @@ fn search_line(app: &LauncherApp, p: &Palette) -> Div {
 }
 
 /// How to put each kind of controller in pairing mode.
-const PAIR_STEPS: [(&str, &str); 5] = [
+const PAIR_STEPS: [(&str, &str); 7] = [
     (
         "PS5",
         "Hold Create and the PS button until the light bar flashes.",
+    ),
+    (
+        "PS4",
+        "Hold Share and the PS button until the light bar flashes.",
     ),
     (
         "Xbox",
@@ -1932,8 +1936,12 @@ const PAIR_STEPS: [(&str, &str); 5] = [
         "Plug it in, or use its puck or receiver. For Bluetooth, switch it on with Steam, B and R1 held, or Steam and Y on the one from 2015.",
     ),
     (
+        "8BitDo",
+        "Use its X (Xbox), D or S (Switch) mode, then hold the pair button until its lights blink. X is the best one on Windows.",
+    ),
+    (
         "Others",
-        "Hold the pairing button named in its manual until its light flashes.",
+        "Hold the pairing button named in its manual until its light flashes, then press any button once.",
     ),
 ];
 

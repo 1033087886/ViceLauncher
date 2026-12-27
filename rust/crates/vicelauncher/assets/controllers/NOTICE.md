@@ -1,7 +1,16 @@
 # Controller diagram artwork — attribution
 
+The button layouts in `rust/crates/vl-services/data/controller-layouts.txt` are not artwork, but come from
+[SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) (zlib licence, see
+`LICENSE-controller-layouts.txt` beside them). They were shortened. Retrieved 2026-12-27.
+
 The layers in `steam/` and `steam2015/` were drawn for ViceLauncher after the shape of the two
 Steam Controllers. Steam is a trademark of Valve Corporation, which has no part in this project.
+
+The layers in `dualshock4/` are derived from the DualShock 4 drawings (`templates/ds4`) in
+[e7d/gamepad-viewer](https://github.com/e7d/gamepad-viewer), copyright (c) 2017-2020 Michaël "e7d"
+Ferrand, used under the MIT License in `LICENSE-MIT-gamepad-viewer.txt`. They were redrawn as line
+art and split into the same kind of layers as the others. Retrieved 2026-12-27.
 
 All other SVG layers in this folder are derived from the gamepad silhouette SVGs in
 [makecindy/cindy](https://github.com/makecindy/cindy) (Apache License 2.0):

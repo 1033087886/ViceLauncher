@@ -14,6 +14,7 @@ use super::super::dropdown;
 use super::super::palette::Palette;
 use super::super::widgets;
 
+use vl_services::mod_info::{self, LastRun};
 use vl_services::mods::{InstalledMod, ModAnswer, ModEntry, ModSort};
 
 fn sort_label(sort: ModSort) -> &'static str {
@@ -136,6 +137,9 @@ fn rank_ports<'a>(entry: &ModEntry, ports: &'a [(String, String)]) -> Vec<&'a (S
 
 /// The Mods tab: PortWatch's catalogue or one mod's detail page.
 pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> AnyElement {
+    if let Some(view) = &app.mod_settings {
+        return detail_root(super::super::mod_settings::render(app, view, p, cx), p);
+    }
     if let Some(id) = app.mods_detail.as_deref()
         && let Some(entry) = app
             .mods
@@ -1162,6 +1166,7 @@ fn my_mod_row(
         None => item.version.clone(),
     };
 
+    let title = name.clone();
     let mut toggle = div()
         .id(SharedString::from(format!("mod-switch-{key}")))
         .role(Role::Button)
@@ -1184,6 +1189,9 @@ fn my_mod_row(
             }))
             .pad_focus_ring(10.0);
     }
+    let report = app
+        .mod_reports
+        .get(&mod_info::key(&item.port_id, &item.mod_id));
     let mut row = div()
         .py(px(12.0))
         .border_t_1()
@@ -1214,8 +1222,57 @@ fn my_mod_row(
                         p,
                     )
                     .truncate(),
+                )
+                .children(
+                    report
+                        .into_iter()
+                        .flat_map(report_lines)
+                        .map(|(text, tone)| {
+                            div()
+                                .mt(px(4.0))
+                                .text_size(px(11.0))
+                                .text_color(rgb(widgets::tone_color(tone, p)))
+                                .child(text)
+                        }),
                 ),
         );
+    if let Some(entry) = entry {
+        let id = entry.id.clone();
+        row = row.child(
+            widgets::ghost_button_sized(
+                SharedString::from(format!("mod-about-{key}")),
+                "About",
+                p,
+                13.0,
+                12.0,
+                4.0,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.mods_detail = Some(id.clone());
+                super::super::pad::reset_focus();
+                cx.notify();
+            }))
+            .pad_focus(),
+        );
+    }
+    if report.is_some_and(|report| report.has_settings) {
+        let ((module, port), title) = (ids(), title.clone());
+        row = row.child(
+            widgets::ghost_icon_button_sized(
+                SharedString::from(format!("mod-settings-{key}")),
+                "icons/sliders.svg",
+                "Settings",
+                p,
+                13.0,
+                12.0,
+                4.0,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.open_mod_settings(&module, &port, &title, cx);
+            }))
+            .pad_focus(),
+        );
+    }
     if update.is_some() && !locked {
         let (module, port) = ids();
         row = row.child(
@@ -1270,6 +1327,40 @@ fn my_mod_row(
             }))
             .pad_focus()
     })
+}
+
+/// What the last run of the port and the other mods say about this one.
+fn report_lines(report: &mod_info::ModReport) -> Vec<(String, widgets::Tone)> {
+    use widgets::Tone;
+    let mut lines = Vec::new();
+    match &report.last_run {
+        Some(LastRun::Loaded) => {
+            lines.push(("Loaded the last time you played".into(), Tone::Success))
+        }
+        Some(LastRun::PassedTo(host)) => lines.push((
+            format!("Found the last time you played, and passed on to {host}"),
+            Tone::Success,
+        )),
+        Some(LastRun::Failed(why)) => lines.push((
+            format!("Did not load the last time you played: {why}"),
+            Tone::Danger,
+        )),
+        Some(LastRun::Missing) => lines.push((
+            "The port did not load it the last time you played".into(),
+            Tone::Warning,
+        )),
+        None => {}
+    }
+    if !report.shares_with.is_empty() {
+        lines.push((
+            format!(
+                "Brings the same files as {}, so one of them may not work",
+                report.shares_with.join(", ")
+            ),
+            Tone::Warning,
+        ));
+    }
+    lines
 }
 
 /// Whether the listed version has higher numbers than the one here. Names without numbers, such
@@ -1775,6 +1866,12 @@ fn render_detail(
             ranked
                 .iter()
                 .find(|(port, _)| port.eq_ignore_ascii_case(id))
+                .copied()
+        })
+        .or_else(|| {
+            ranked
+                .iter()
+                .find(|(port, _)| app.mods.is_installed(port, &entry.id))
                 .copied()
         })
         .or_else(|| ranked.first().copied());

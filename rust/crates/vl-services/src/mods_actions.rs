@@ -394,6 +394,8 @@ pub fn install(
     let mut copied: Vec<PlannedFile> = Vec::new();
     let mut skipped: Vec<String> = Vec::new();
     let mut own_config: Vec<String> = Vec::new();
+    let mut kept_out_by: Vec<String> = Vec::new();
+    let before = previous_index.map(|index| keys_of(&installed[index]));
     let mut added = NewFiles::default();
     let planned = plan.len();
     for (index, item) in plan.iter().enumerate() {
@@ -434,16 +436,37 @@ pub fn install(
         if let Some(owner) = claimed.get(&key)
             && !rule.is_some_and(|rule| rule.overwrite)
         {
+            if !is_shared_loader(&target) && !kept_out_by.contains(owner) {
+                kept_out_by.push(owner.clone());
+            }
             skipped.push(format!("{rel} (owned by {owner})"));
             continue;
         }
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
         }
+        // The player's settings from the version before, in the port or set aside.
+        let had = (crate::mod_info::is_settings_file(&rel)
+            && before.as_ref().is_some_and(|keys| keys.contains(&key)))
+        .then(|| {
+            let aside = off_dir(local_root, port_id, &module.id)
+                .join(&item.dest)
+                .join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+            fs::read_to_string(&target)
+                .or_else(|_| fs::read_to_string(aside))
+                .ok()
+        })
+        .flatten();
         added.note(&target, &dir);
         fs::copy(&item.source, &target).map_err(|error| {
             format!("{} -> {}: {error}", item.source.display(), target.display())
         })?;
+        if let Some(had) = had
+            && let Ok(new) = fs::read_to_string(&target)
+        {
+            store::atomic_write(&target, crate::mod_info::keep_values(&had, &new).as_bytes())
+                .map_err(|error| error.to_string())?;
+        }
         let list = map.entry(item.dest.clone()).or_default();
         if !list.iter().any(|known| known.eq_ignore_ascii_case(&rel)) {
             list.push(rel.clone());
@@ -542,6 +565,7 @@ pub fn install(
         layout_version: 2,
         file_map: map,
         hashes: BTreeMap::new(),
+        kept_out_by,
     });
     save_installed(local_root, &kept)?;
     added.keep();
@@ -705,6 +729,7 @@ pub fn install_custom(
         layout_version: 2,
         file_map: map,
         hashes: BTreeMap::new(),
+        kept_out_by: Vec::new(),
     });
     save_installed(local_root, &kept)?;
     added.keep();
@@ -997,7 +1022,8 @@ pub fn verify(
                 gone.push(format!("{dest}:{rel}"));
                 continue;
             }
-            if let Some(expected) = entry.hashes.get(&path_key(dest, rel))
+            if !crate::mod_info::is_settings_file(rel)
+                && let Some(expected) = entry.hashes.get(&path_key(dest, rel))
                 && !file_sha256(&full)
                     .is_ok_and(|actual| actual.eq_ignore_ascii_case(expected.trim()))
             {
@@ -1607,6 +1633,70 @@ struct InstalledEntry {
     file_map: BTreeMap<String, Vec<String>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     hashes: BTreeMap<String, String>,
+    /// Mods whose files were there first, so this one could not bring its own.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    kept_out_by: Vec<String>,
+}
+
+/// A mod that is switched on, with the full paths of its files.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct LiveMod {
+    pub mod_id: String,
+    pub name: String,
+    pub files: Vec<PathBuf>,
+    pub kept_out_by: Vec<String>,
+    pub mods_dir: PathBuf,
+    /// Where the port's programs are; some mods write their settings there.
+    pub program_dirs: Vec<PathBuf>,
+    pub local_appdata: PathBuf,
+}
+
+/// The mods that are switched on, by port id.
+pub(crate) fn live_mods(local_root: &Path, settings: &Settings) -> BTreeMap<String, Vec<LiveMod>> {
+    let mut layouts: HashMap<String, ModLayout> = HashMap::new();
+    let mut out: BTreeMap<String, Vec<LiveMod>> = BTreeMap::new();
+    for entry in read_installed(local_root).unwrap_or_default() {
+        let port = entry.port_id.trim().to_lowercase();
+        if entry.layout_version < 2 || off_dir(local_root, &port, &entry.mod_id).is_dir() {
+            continue;
+        }
+        let layout = layouts
+            .entry(port.clone())
+            .or_insert_with(|| ModLayout::for_port(local_root, settings, &port));
+        let mut files = Vec::new();
+        for (dest, rels) in &entry.file_map {
+            if let Some(dir) = layout.dir_for(dest) {
+                files.extend(rels.iter().map(|rel| {
+                    dir.join(normalize_rel(rel).replace('/', std::path::MAIN_SEPARATOR_STR))
+                }));
+            }
+        }
+        let mut program_dirs = vec![layout.app_dir.clone()];
+        for dir in layout.loader_dir.iter().chain([&layout.vise_dir]) {
+            if !program_dirs.contains(dir) {
+                program_dirs.push(dir.clone());
+            }
+        }
+        out.entry(port).or_default().push(LiveMod {
+            mod_id: entry.mod_id,
+            name: entry.name,
+            files,
+            kept_out_by: entry.kept_out_by,
+            mods_dir: layout.mods_dir.clone(),
+            program_dirs,
+            local_appdata: layout.local_appdata.clone(),
+        });
+    }
+    out
+}
+
+/// Loaders that many mods bring along; one copy serves them all.
+pub(crate) fn is_shared_loader(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| {
+        ["ViceHook.dll", "xinput1_4.dll", "vise_core.dll"]
+            .iter()
+            .any(|loader| name.eq_ignore_ascii_case(loader))
+    })
 }
 
 fn manifest_path(local_root: &Path) -> PathBuf {
@@ -1940,6 +2030,10 @@ impl ModLayout {
             exe_dir = game_dir.clone();
             family = "darner".to_owned();
             mods_dir = local.join("darner").join("mods");
+        } else if app.join("victory-amd.exe").is_file() {
+            // victory-bogdy reads the folder beside its program, not the one the others share.
+            family = "victory".to_owned();
+            mods_dir = app.join("mods");
         } else if let Some(victory_exe) = find_victory_exe(&port_dir, &game_dir, &app) {
             exe_dir = victory_exe
                 .parent()
@@ -2023,6 +2117,14 @@ impl ModLayout {
             vise_scripts_dir,
         }
     }
+}
+
+/// Whether JF PC Native Controls is switched on in a port, no matter who put it there.
+pub(crate) fn native_controls_on(local_root: &Path, settings: &Settings, port_id: &str) -> bool {
+    ModLayout::for_port(local_root, settings, port_id)
+        .mods_dir
+        .join("native_input.dll")
+        .is_file()
 }
 
 fn dir_has_exe(dir: &Path) -> bool {
@@ -2849,7 +2951,7 @@ fn resolve_other_release(settings: &Settings, module: &ModEntry) -> Result<Relea
             .find_map(gitlab_release)
             .ok_or_else(none);
     }
-    if !matches!(module.forge.as_str(), "codeberg" | "codefloe") || host.is_empty() {
+    if !matches!(module.forge.as_str(), "codeberg" | "codefloe" | "gtahub") || host.is_empty() {
         return Err(format!(
             "{} is not on a site ViceLauncher can download from. Open its page instead.",
             module.name
@@ -3186,6 +3288,7 @@ fn ensure_vise(
         layout_version: 2,
         file_map: map,
         hashes: BTreeMap::new(),
+        kept_out_by: Vec::new(),
     });
     save_installed(local_root, &kept)?;
     added.keep();
@@ -4182,6 +4285,11 @@ mod tests {
                 .mods_dir
                 .ends_with(Path::new("victory").join("mods"))
         );
+
+        write(&local, "ports/victory-bogdy/app/victory-amd.exe", "exe");
+        let bogdy = make("victory-bogdy");
+        assert_eq!(bogdy.family, "victory");
+        assert_eq!(bogdy.mods_dir, local.join("ports/victory-bogdy/app/mods"));
 
         let coroq = make("coroq");
         assert_eq!(coroq.family, "coroq");

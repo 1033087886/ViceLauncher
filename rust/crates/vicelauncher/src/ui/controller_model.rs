@@ -4,7 +4,7 @@ use gpui::prelude::*;
 use gpui::{Canvas, PathBuilder, canvas, point, px, rgb};
 
 use super::controller_mesh::{
-    DUALSENSE, JOYCON_LEFT, JOYCON_RIGHT, Mesh, STEAM, STEAM_2015, SWITCHPRO,
+    DUALSENSE, DUALSHOCK4, JOYCON_LEFT, JOYCON_RIGHT, Mesh, STEAM, STEAM_2015, SWITCHPRO,
 };
 use super::palette::Palette;
 use vl_core::controller::{ControllerKind, PadState};
@@ -233,6 +233,7 @@ pub fn controller_model(
     p: &Palette,
 ) -> Canvas<()> {
     let mesh = match kind {
+        ControllerKind::Ps4 => &DUALSHOCK4,
         ControllerKind::Switch2Pro => &SWITCHPRO,
         ControllerKind::Switch2JoyConLeft => &JOYCON_LEFT,
         ControllerKind::Steam => &STEAM,
@@ -293,6 +294,7 @@ mod tests {
     fn every_way_of_holding_it_stays_in_the_picture() {
         for mesh in [
             &DUALSENSE,
+            &DUALSHOCK4,
             &SWITCHPRO,
             &JOYCON_LEFT,
             &JOYCON_RIGHT,

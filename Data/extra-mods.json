@@ -1,0 +1,61 @@
+{
+  "mods": [
+    {
+      "id": "jf-pc-native-controls",
+      "name": "JF PC Native Controls",
+      "repo": "jfmmm/jf-pc-native-controls",
+      "category": "other",
+      "forge": "gtahub",
+      "repoUrl": "https://git.gtahub.st/jfmmm/jf-pc-native-controls",
+      "listedAt": "2026-12-27T00:00:00Z",
+      "works": [
+        {
+          "build": "vodka",
+          "name": "VODKA",
+          "yes": 1,
+          "n": 1,
+          "dev": true
+        },
+        {
+          "build": "larp",
+          "name": "LARP",
+          "yes": 1,
+          "n": 1,
+          "dev": true
+        },
+        {
+          "build": "larp-more-better",
+          "name": "larp-more-better",
+          "yes": 1,
+          "n": 1,
+          "dev": true
+        },
+        {
+          "build": "victory-bogdy",
+          "name": "victory-bogdy",
+          "yes": 1,
+          "n": 1,
+          "dev": true
+        },
+        {
+          "build": "darner",
+          "name": "Darner",
+          "yes": 1,
+          "n": 1,
+          "dev": true
+        }
+      ],
+      "gh": {
+        "description": "Real keyboard and mouse controls. Keys can be changed while you play, and the phone and the minigames work with the mouse.",
+        "lead": "Real keyboard and mouse controls, with key pictures on screen, a mouse camera without lag from a pretend stick, and mouse support for the phone, the gym, pool, mini golf and fishing.",
+        "image": "https://git.gtahub.st/jfmmm/jf-pc-native-controls/raw/branch/main/docs/screenshots/00-thumbnail.jpg",
+        "licence": "GPL-3.0",
+        "stars": 24,
+        "release": {
+          "tag": "v1.5.2",
+          "at": "2026-12-27T02:11:21Z"
+        }
+      }
+    }
+  ]
+}

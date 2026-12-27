@@ -2,6 +2,7 @@
 
 use super::ble::Switch2Source;
 use super::engine::{PadSource, PairState, PolledPad, VirtualSink};
+use super::generic;
 use super::pairing::AutoPair;
 use super::steam::{self, SteamSource};
 use evdev::uinput::VirtualDevice;
@@ -275,6 +276,10 @@ struct PhysicalPad {
     ranges: HashMap<u16, (i32, i32)>,
     grabbed: bool,
     xbox_layout: bool,
+    /// What each button code is, where people found out for this controller.
+    layout: HashMap<u16, InputId>,
+    /// The right stick is on Z although there is an RX: those are triggers.
+    known_on_z: bool,
     connection: &'static str,
 }
 
@@ -285,9 +290,10 @@ impl PhysicalPad {
 
     /// Xbox pads over Bluetooth (and many DirectInput pads) put the right stick on Z/RZ.
     fn stick_on_z(&self) -> bool {
-        !self.has_axis(AbsoluteAxisCode::ABS_RX)
-            && self.has_axis(AbsoluteAxisCode::ABS_Z)
-            && self.has_axis(AbsoluteAxisCode::ABS_RZ)
+        self.known_on_z
+            || !self.has_axis(AbsoluteAxisCode::ABS_RX)
+                && self.has_axis(AbsoluteAxisCode::ABS_Z)
+                && self.has_axis(AbsoluteAxisCode::ABS_RZ)
     }
 
     fn analog_triggers(&self) -> bool {
@@ -527,6 +533,12 @@ impl LinuxSource {
                 kind.is_steam() || matches!(kind, ControllerKind::Xbox | ControllerKind::Generic);
             self.pads.push(PhysicalPad {
                 xbox_layout,
+                known_on_z: kind == ControllerKind::Generic && known_on_z(&id, &ranges),
+                layout: if kind == ControllerKind::Generic {
+                    button_layout(&device)
+                } else {
+                    HashMap::new()
+                },
                 connection,
                 path: path.clone(),
                 kind,
@@ -534,6 +546,7 @@ impl LinuxSource {
                     (0x057E, 0x2006) => "Joy-Con (Left)",
                     (0x057E, 0x2007) => "Joy-Con (Right)",
                     (0x057E, 0x2009) => "Switch Pro Controller",
+                    _ if kind == ControllerKind::Generic && !name.trim().is_empty() => name.trim(),
                     _ => kind.display_name(),
                 }
                 .to_owned(),
@@ -569,7 +582,11 @@ impl LinuxSource {
         for summary in summaries {
             match summary {
                 EventSummary::Key(_, code, value) => {
-                    let input = map_key(code).map(|input| pad.layout_input(input));
+                    let input = if pad.layout.is_empty() {
+                        map_key(code).map(|input| pad.layout_input(input))
+                    } else {
+                        pad.layout.get(&code.0).copied()
+                    };
                     match input {
                         // Pads with analog triggers report both; the axis has the travel.
                         Some(InputId::L2 | InputId::R2) if pad.analog_triggers() => {}
@@ -638,6 +655,49 @@ fn classify(device: &Device, name: &str) -> Option<ControllerKind> {
         _ => ControllerKind::Generic,
     };
     Some(known)
+}
+
+/// The buttons of a controller of another maker, by their codes. Empty when its driver already
+/// names them the usual way.
+fn button_layout(device: &Device) -> HashMap<u16, InputId> {
+    let id = device.input_id();
+    let known = generic::layout_of('L', id.vendor(), id.product(), id.version());
+    let Some(keys) = device.supported_keys() else {
+        return HashMap::new();
+    };
+    if known.is_none() && keys.contains(KeyCode::BTN_SOUTH) {
+        return HashMap::new();
+    }
+    let codes: Vec<u16> = keys.iter().map(|key| key.0).collect();
+    layout_by_code(&codes, known)
+}
+
+fn known_on_z(id: &evdev::InputId, ranges: &HashMap<u16, (i32, i32)>) -> bool {
+    let number = generic::layout_of('L', id.vendor(), id.product(), id.version())
+        .and_then(|layout| {
+            layout
+                .split(',')
+                .find_map(|part| part.strip_prefix("rightx:a"))
+        })
+        .and_then(|number| number.parse::<usize>().ok());
+    let mut axes: Vec<u16> = ranges.keys().copied().collect();
+    axes.sort_unstable();
+    number.and_then(|number| axes.get(number)) == Some(&AbsoluteAxisCode::ABS_Z.0)
+}
+
+/// SDL counts the codes from the first joystick button on, then the ones before it.
+fn layout_by_code(codes: &[u16], known: Option<&str>) -> HashMap<u16, InputId> {
+    let first = KeyCode::BTN_TRIGGER.0;
+    let mut codes = codes.to_vec();
+    codes.sort_by_key(|code| match *code {
+        code if code >= first => (0, code),
+        code if code >= KeyCode::BTN_0.0 => (1, code),
+        code => (2, code),
+    });
+    generic::buttons(known)
+        .into_iter()
+        .filter_map(|(number, input)| Some((*codes.get(number)?, input)))
+        .collect()
 }
 
 fn map_key(code: KeyCode) -> Option<InputId> {
@@ -709,11 +769,11 @@ fn handle_axis(pad: &mut PhysicalPad, code: AbsoluteAxisCode, value: i32) {
             let range = axis_range(pad, code, (-32768, 32767));
             pad.state.left_y = normalize_stick(value, range, true);
         }
-        AbsoluteAxisCode::ABS_RX => {
+        AbsoluteAxisCode::ABS_RX if !pad.known_on_z => {
             let range = axis_range(pad, code, (-32768, 32767));
             pad.state.right_x = normalize_stick(value, range, false);
         }
-        AbsoluteAxisCode::ABS_RY => {
+        AbsoluteAxisCode::ABS_RY if !pad.known_on_z => {
             let range = axis_range(pad, code, (-32768, 32767));
             pad.state.right_y = normalize_stick(value, range, true);
         }
@@ -1612,6 +1672,16 @@ mod tests {
         assert_eq!(map_key(KeyCode::BTN_WEST), Some(InputId::West));
         assert_eq!(map_key(KeyCode::BTN_MODE), Some(InputId::Guide));
         assert_eq!(map_key(KeyCode::KEY_A), None);
+    }
+
+    #[test]
+    fn buttons_of_other_makers_are_found_by_their_number() {
+        // The first button of a joystick is 0x120; a volume key does not shift the others.
+        let codes = [0x73, 0x120, 0x121, 0x122, 0x123];
+        let plain = layout_by_code(&codes, None);
+        assert_eq!(plain[&0x121], InputId::South);
+        let known = layout_by_code(&codes, Some("a:b0,b:b1,lefttrigger:a2"));
+        assert_eq!((known.len(), known[&0x120]), (2, InputId::South));
     }
 
     #[test]

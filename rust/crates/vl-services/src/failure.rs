@@ -385,7 +385,7 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
                     listed
                 }
             ),
-            "Check your game folder for those files (Windows Security > Protection history shows quarantined items), then use Tools > Check game files > Repair install so they are linked in. If they are missing from the game folder too, re-extract them from your download.",
+            "Check your game folder for those files (Windows Security > Protection history shows quarantined items), then use Tools > Repair game files so they are linked in. If they are missing from the game folder too, re-extract them from your download.",
         );
     }
     if code != 0
@@ -409,6 +409,19 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
             "the graphics card stopped responding",
             "The graphics driver reset the card while the port was using it. That happens when a frame takes too long, video memory runs out, or the port sends the card something its driver cannot handle.",
             advice,
+        );
+    }
+    // Where the game gives up on appdata0.rpf, the first of its files that it opens.
+    if ["dll+0x2237178", "dll+0x2237320"].iter().any(|place| {
+        contains_ci(
+            &text,
+            &format!("0x80000003 at larp-image-b99f876b74d4a77f.{place}"),
+        )
+    }) {
+        return port(
+            "the game could not open appdata0.rpf",
+            "The game stops at this place when appdata0.rpf is missing or damaged. It has to be in the same folder as game_scarlett_master.exe.",
+            "Check that appdata0.rpf is in your game folder, then use Tools > Repair game files. If it is there and this happens again, extract that file from your download once more.",
         );
     }
     if code != 0 {
@@ -1182,6 +1195,14 @@ mod tests {
 
         let info = classify(-1, "\x1b[31mRepository unavailable due to DMCA\x1b[0m");
         assert_eq!(info.kind, FailureKind::Environment);
+
+        let log =
+            "larp: unhandled exception 0x80000003 at larp-image-b99f876b74d4a77f.dll+0x2237178";
+        assert!(
+            classify(0x8000_0003u32 as i32, log)
+                .reason
+                .contains("appdata0.rpf")
+        );
 
         let info = classify(0, "");
         assert_eq!(info.kind, FailureKind::Unknown);

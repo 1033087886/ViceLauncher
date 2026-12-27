@@ -19,6 +19,7 @@ pub mod glow_assets;
 pub mod icons;
 pub mod lifecycle;
 mod mcp_tools;
+pub mod mod_settings;
 pub mod onboarding;
 mod onboarding_tour;
 pub mod options;

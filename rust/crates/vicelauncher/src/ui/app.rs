@@ -38,6 +38,9 @@ pub struct LauncherApp {
     pub(super) sessions: vl_services::sessions::SessionsSnapshot,
     pub(super) hovered_tab: Option<Tab>,
     pub(super) mods_detail: Option<String>,
+    /// The mod whose settings are open.
+    pub(super) mod_settings: Option<super::mod_settings::ModSettingsView>,
+    pub(super) mod_reports: vl_services::mod_info::ModReports,
     pub(super) sessions_detail: Option<String>,
     pub(super) save_manager: Option<SaveManagerView>,
     pub(super) play: vl_services::play::PlaySnapshot,
@@ -216,6 +219,7 @@ impl LauncherApp {
         let mods =
             vl_services::mods::ModsSnapshot::load(&snapshot.local_root, snapshot.assets.as_ref());
         let mod_sets = vl_services::mod_sets::load(&snapshot.local_root).unwrap_or_default();
+        let mod_reports = vl_services::mod_info::reports(&snapshot.local_root, &snapshot.settings);
         let sessions = vl_services::sessions::SessionsSnapshot::load(&snapshot.local_root);
         let play = vl_services::play::load(&snapshot.local_root);
         let controller_profiles =
@@ -288,6 +292,8 @@ impl LauncherApp {
             sessions,
             hovered_tab: None,
             mods_detail: None,
+            mod_settings: None,
+            mod_reports,
             sessions_detail: None,
             save_manager: None,
             play,
@@ -614,7 +620,9 @@ impl LauncherApp {
             self.request_close_controller_mapping(None, cx);
             return true;
         }
-        if self.shell.active_tab == Tab::Mods && self.mods_detail.take().is_some() {
+        if self.shell.active_tab == Tab::Mods
+            && (self.mod_settings.take().is_some() || self.mods_detail.take().is_some())
+        {
             super::pad::reset_focus();
             cx.notify();
             return true;
@@ -1530,6 +1538,7 @@ impl LauncherApp {
             let part = match self.shell.active_tab {
                 Tab::Controllers => self.controllers_page.label(),
                 Tab::Settings => self.shell.settings_page.id(),
+                Tab::Mods if self.mod_settings.is_some() => "settings",
                 Tab::Mods if self.mods_detail.is_some() => "detail",
                 Tab::Statistics if self.sessions_detail.is_some() => "detail",
                 _ => "",

@@ -213,6 +213,49 @@ const STEAM_2015_PRESSES: &[(InputId, &str)] = &[
     (InputId::West, "controllers/steam2015/press_west.svg"),
 ];
 
+const PS4_PRESSES: &[(InputId, &str)] = &[
+    (InputId::South, "controllers/dualshock4/press_south.svg"),
+    (InputId::East, "controllers/dualshock4/press_east.svg"),
+    (InputId::North, "controllers/dualshock4/press_north.svg"),
+    (InputId::West, "controllers/dualshock4/press_west.svg"),
+    (InputId::DpadUp, "controllers/dualshock4/press_dpad_up.svg"),
+    (
+        InputId::DpadDown,
+        "controllers/dualshock4/press_dpad_down.svg",
+    ),
+    (
+        InputId::DpadLeft,
+        "controllers/dualshock4/press_dpad_left.svg",
+    ),
+    (
+        InputId::DpadRight,
+        "controllers/dualshock4/press_dpad_right.svg",
+    ),
+    (InputId::L1, "controllers/dualshock4/press_l1.svg"),
+    (InputId::R1, "controllers/dualshock4/press_r1.svg"),
+    (InputId::L2, "controllers/dualshock4/press_l2.svg"),
+    (InputId::R2, "controllers/dualshock4/press_r2.svg"),
+    (InputId::L3, "controllers/dualshock4/press_l3.svg"),
+    (InputId::R3, "controllers/dualshock4/press_r3.svg"),
+    (InputId::Back, "controllers/dualshock4/press_back.svg"),
+    (InputId::Start, "controllers/dualshock4/press_start.svg"),
+    (InputId::Guide, "controllers/dualshock4/press_guide.svg"),
+    (
+        InputId::Touchpad,
+        "controllers/dualshock4/press_touchpad.svg",
+    ),
+];
+
+const PS4: DiagramArt = DiagramArt {
+    base: "controllers/dualshock4/base.svg",
+    knob_left: Some("controllers/dualshock4/knob_left.svg"),
+    knob_right: Some("controllers/dualshock4/knob_right.svg"),
+    view_width: 1050.0,
+    view_height: 660.0,
+    stick_travel: 10.0,
+    presses: PS4_PRESSES,
+};
+
 const PS5: DiagramArt = DiagramArt {
     base: "controllers/dualsense/base.svg",
     knob_left: Some("controllers/dualsense/knob_left.svg"),
@@ -286,8 +329,8 @@ const STEAM_2015: DiagramArt = DiagramArt {
 /// The pictures of a controller, from left to right.
 pub(crate) fn diagrams(kind: ControllerKind) -> &'static [DiagramArt] {
     match kind {
-        // shortcut: no drawing of a DualShock 4 yet, its buttons sit in the same places.
-        ControllerKind::Ps5 | ControllerKind::Ps4 => &[PS5],
+        ControllerKind::Ps5 => &[PS5],
+        ControllerKind::Ps4 => &[PS4],
         ControllerKind::Xbox | ControllerKind::Generic => &[XBOX],
         ControllerKind::Switch2Pro => &[SWITCH_PRO],
         ControllerKind::Switch2JoyConLeft => &[JOYCON_LEFT],
@@ -302,6 +345,27 @@ pub(crate) fn diagrams(kind: ControllerKind) -> &'static [DiagramArt] {
 #[cfg(test)]
 pub(crate) const ALL_ART: &[&str] = &[
     "controllers/dualsense/base.svg",
+    "controllers/dualshock4/base.svg",
+    "controllers/dualshock4/knob_left.svg",
+    "controllers/dualshock4/knob_right.svg",
+    "controllers/dualshock4/press_south.svg",
+    "controllers/dualshock4/press_east.svg",
+    "controllers/dualshock4/press_north.svg",
+    "controllers/dualshock4/press_west.svg",
+    "controllers/dualshock4/press_dpad_up.svg",
+    "controllers/dualshock4/press_dpad_down.svg",
+    "controllers/dualshock4/press_dpad_left.svg",
+    "controllers/dualshock4/press_dpad_right.svg",
+    "controllers/dualshock4/press_l1.svg",
+    "controllers/dualshock4/press_r1.svg",
+    "controllers/dualshock4/press_l2.svg",
+    "controllers/dualshock4/press_r2.svg",
+    "controllers/dualshock4/press_l3.svg",
+    "controllers/dualshock4/press_r3.svg",
+    "controllers/dualshock4/press_back.svg",
+    "controllers/dualshock4/press_start.svg",
+    "controllers/dualshock4/press_guide.svg",
+    "controllers/dualshock4/press_touchpad.svg",
     "controllers/dualsense/knob_left.svg",
     "controllers/dualsense/knob_right.svg",
     "controllers/dualsense/press_back.svg",
@@ -447,6 +511,69 @@ pub(crate) const ALL_ART: &[&str] = &[
 
 pub fn art_bytes(path: &str) -> Option<&'static [u8]> {
     match path {
+        "controllers/dualshock4/base.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/base.svg"
+        )),
+        "controllers/dualshock4/knob_left.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/knob_left.svg"
+        )),
+        "controllers/dualshock4/knob_right.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/knob_right.svg"
+        )),
+        "controllers/dualshock4/press_south.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/press_south.svg"
+        )),
+        "controllers/dualshock4/press_east.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/press_east.svg"
+        )),
+        "controllers/dualshock4/press_north.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/press_north.svg"
+        )),
+        "controllers/dualshock4/press_west.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/press_west.svg"
+        )),
+        "controllers/dualshock4/press_dpad_up.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/press_dpad_up.svg"
+        )),
+        "controllers/dualshock4/press_dpad_down.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/press_dpad_down.svg"
+        )),
+        "controllers/dualshock4/press_dpad_left.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/press_dpad_left.svg"
+        )),
+        "controllers/dualshock4/press_dpad_right.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/press_dpad_right.svg"
+        )),
+        "controllers/dualshock4/press_l1.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/press_l1.svg"
+        )),
+        "controllers/dualshock4/press_r1.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/press_r1.svg"
+        )),
+        "controllers/dualshock4/press_l2.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/press_l2.svg"
+        )),
+        "controllers/dualshock4/press_r2.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/press_r2.svg"
+        )),
+        "controllers/dualshock4/press_l3.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/press_l3.svg"
+        )),
+        "controllers/dualshock4/press_r3.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/press_r3.svg"
+        )),
+        "controllers/dualshock4/press_back.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/press_back.svg"
+        )),
+        "controllers/dualshock4/press_start.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/press_start.svg"
+        )),
+        "controllers/dualshock4/press_guide.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/press_guide.svg"
+        )),
+        "controllers/dualshock4/press_touchpad.svg" => Some(include_bytes!(
+            "../../assets/controllers/dualshock4/press_touchpad.svg"
+        )),
         "controllers/dualsense/base.svg" => Some(include_bytes!(
             "../../assets/controllers/dualsense/base.svg"
         )),
@@ -899,6 +1026,7 @@ mod tests {
     fn every_diagram_layer_and_press_exists() {
         for kind in [
             ControllerKind::Ps5,
+            ControllerKind::Ps4,
             ControllerKind::Xbox,
             ControllerKind::Switch2Pro,
             ControllerKind::Switch2JoyConLeft,
