@@ -13,7 +13,7 @@ use super::widgets;
 const MOST: usize = 9;
 
 /// Every setting by the words on its row, the page it is on, and other words people try.
-pub const SETTINGS: [(&str, SettingsPage, &str); 35] = [
+pub const SETTINGS: [(&str, SettingsPage, &str); 36] = [
     ("Game folder", SettingsPage::General, "gta vi path location"),
     (
         "Ports folder",
@@ -55,6 +55,11 @@ pub const SETTINGS: [(&str, SettingsPage, &str); 35] = [
         "Controller moves the launcher",
         SettingsPage::General,
         "gamepad navigation",
+    ),
+    (
+        "Editions you own",
+        SettingsPage::General,
+        "ultimate edition vintage vice city pack dlc bonus",
     ),
     (
         "Anonymous sharing",

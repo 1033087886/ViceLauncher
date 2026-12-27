@@ -17,6 +17,7 @@
     "args": "",
     "workingDir": "app"
   },
+  "ownedEnv": "LARP_OWNED",
   "saves": "%LOCALAPPDATA%/dilih-stable/data/7952987A/saves",
   "links": [
     {

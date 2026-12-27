@@ -101,6 +101,8 @@ fn toggle_row(
         .role(Role::Button)
         .aria_label(match key {
             "minimiseOnLaunch" => "Minimise the launcher when a port starts",
+            "ownsUltimateEdition" => "Ultimate Edition",
+            "ownsViceCityPack" => "Vintage Vice City Pack",
             "homeReturns" => "Hold HOME for 5 seconds to leave the game for the launcher",
             "showConsole" => "Enable the console window",
             "useMirrors" => "Use a copy when GitHub no longer has a port",
@@ -936,6 +938,30 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
             p,
         )));
 
+    let editions = card(p)
+        .child(card_title("Editions you own", p))
+        .child(div().h(px(4.0)))
+        .child(toggle_row(
+            "ownsUltimateEdition",
+            "Ultimate Edition",
+            "Its extra cars, clothes, weapons and shops.",
+            settings.boolean("ownsUltimateEdition", false),
+            p,
+            cx,
+        ))
+        .child(toggle_row(
+            "ownsViceCityPack",
+            "Vintage Vice City Pack",
+            "The bonus for buying the game before 20 November 2026.",
+            settings.boolean("ownsViceCityPack", false),
+            p,
+            cx,
+        ))
+        .child(div().mt(px(8.0)).child(help(
+            "A port runs without the store, so it cannot look up what you bought. Turn on only what you own. It works from the next start in GIMZZY, VODKA, Vodka Continued, Vodka RDNA, Tequila, Suspect, SHADDER, AMER, Darner, Clancy, victory-bogdy, VIctory-xmem, VIctory-MA and Drop It Like It\u{2019}s Hot. The other ports have no way to be told. A choice in a port\u{2019}s own options wins.",
+            p,
+        )));
+
     let privacy = card(p)
         .child(card_title("Privacy", p))
         .child(div().h(px(4.0)))
@@ -952,6 +978,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         .flex_col()
         .gap(px(12.0))
         .child(folders)
+        .child(editions)
         .child(opens_on)
         .child(port_starts)
         .child(steam)

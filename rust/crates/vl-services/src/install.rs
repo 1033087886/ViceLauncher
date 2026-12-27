@@ -5526,6 +5526,20 @@ fn add_port_env(
     }
 }
 
+/// The Microsoft Store numbers of the extras the player says they own, for ports that ask
+/// (recipe `ownedEnv`).
+fn owned_editions(settings: &Settings) -> Option<String> {
+    let owned: Vec<&str> = [
+        ("ownsUltimateEdition", "9PN4LLBR8RCH"),
+        ("ownsViceCityPack", "9PLVSSH8849X"),
+    ]
+    .into_iter()
+    .filter(|(key, _)| settings.boolean(key, false))
+    .map(|(_, id)| id)
+    .collect();
+    (!owned.is_empty()).then(|| owned.join(","))
+}
+
 fn launch_env(
     settings: &Settings,
     recipe: &Recipe,
@@ -5562,6 +5576,12 @@ fn launch_env(
     let gpu_adapter = settings.string("gpuAdapter").map(str::trim).unwrap_or("");
     if !gpu_env.is_empty() && !gpu_adapter.is_empty() && !env_has(&env, gpu_env) {
         env_set(&mut env, gpu_env, gpu_adapter);
+    }
+    if let Some(owned_env) = recipe.extra.get("ownedEnv").and_then(Value::as_str)
+        && let Some(owned) = owned_editions(settings)
+        && !env_has(&env, owned_env)
+    {
+        env_set(&mut env, owned_env, &owned);
     }
     let log_level = settings
         .string("logLevel")
@@ -8708,6 +8728,34 @@ mod tests {
         uninstall(&root, &settings, "uninstall-demo").unwrap();
         assert!(!dir.exists());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn owned_editions_reach_ports_that_ask() {
+        let mut recipe = Recipe::default();
+        let mut settings = Settings::empty();
+        let mut prefs = crate::store::PortPrefs::default();
+        recipe
+            .extra
+            .insert("ownedEnv".to_owned(), json!("LARP_OWNED"));
+        assert!(!launch_env(&settings, &recipe, &[], &prefs).contains_key("LARP_OWNED"));
+        settings.set("ownsUltimateEdition", json!(true));
+        settings.set("ownsViceCityPack", json!(true));
+        assert_eq!(
+            launch_env(&settings, &recipe, &[], &prefs)["LARP_OWNED"],
+            "9PN4LLBR8RCH,9PLVSSH8849X"
+        );
+        // A choice on the port's own page wins.
+        prefs
+            .env
+            .insert("LARP_OWNED".to_owned(), "9PLVSSH8849X".to_owned());
+        assert_eq!(
+            launch_env(&settings, &recipe, &[], &prefs)["LARP_OWNED"],
+            "9PLVSSH8849X"
+        );
+        recipe.extra.clear();
+        prefs.env.clear();
+        assert!(!launch_env(&settings, &recipe, &[], &prefs).contains_key("LARP_OWNED"));
     }
 
     #[test]

@@ -5,8 +5,8 @@
   "gpuEnv": "VICTORY_D3D12_ADAPTER",
   "source": {
     "type": "url",
-    "url": "https://vice.kirbybirdies.com/downloads/mirrors/victory-bogdy-v3.1.0-windows-x64-x86-64-v3.zip",
-    "sha256": "03402a3f5a4c821f9350c398a9f7201443dba07857cee04717fa6eb84ca3fc26",
+    "url": "https://vice.kirbybirdies.com/downloads/mirrors/victory-bogdy-v3.2.0-windows-x64-x86-64-v3.zip",
+    "sha256": "c38b7327c62d6cda48ef3708e266dbdbfb0e94b4fd4d28c4ff58f477dae12f68",
     "dest": "app"
   },
   "prep": {
@@ -80,18 +80,28 @@
       "section": "Picture",
       "group": "Picture",
       "choices": [
+        "5120x2880",
+        "5120x2160",
         "5120x1440",
         "3840x2400",
         "3840x2160",
         "3840x1600",
+        "3840x1080",
         "3440x1440",
+        "3200x1800",
+        "2880x1800",
+        "2880x1620",
         "2560x1600",
         "2560x1440",
         "2560x1080",
+        "2048x1152",
         "1920x1200",
         "1920x1080",
         "1680x1050",
         "1664x936",
+        "1600x900",
+        "1440x900",
+        "1366x768",
         "1280x800",
         "1280x720"
       ]
@@ -248,7 +258,7 @@
     {
       "key": "VICTORY_FORCE_UPSCALER_MODE",
       "label": "Upscaler quality",
-      "desc": "How large the picture is before it is upscaled. Lower is faster and softer.",
+      "desc": "How large the picture is before it is upscaled. Lower is faster and softer. A percentage is the share of the full width and height.",
       "kind": "Env",
       "default": "",
       "value": "quality",
@@ -261,7 +271,18 @@
         "quality|Quality",
         "balanced|Balanced",
         "performance|Performance",
-        "ultra performance|Ultra performance"
+        "ultra performance|Ultra performance",
+        "95%",
+        "90%",
+        "85%",
+        "80%",
+        "75%",
+        "70%",
+        "65%",
+        "60%",
+        "55%",
+        "45%",
+        "40%"
       ]
     },
     {
@@ -467,7 +488,7 @@
     {
       "key": "VICTORY_FORCE_LIST_FENCE_ALARM_MB",
       "label": "Free finished work at",
-      "desc": "Memory in MB that finished work may hold before it is given back. Normal is 512.",
+      "desc": "Memory in MB that finished work may hold before it is given back. Normally there is no limit.",
       "kind": "Env",
       "default": "",
       "value": "256",
@@ -524,7 +545,7 @@
     {
       "key": "VICTORY_FORCE_IMAGE_PRESET",
       "label": "Clear picture",
-      "desc": "Takes away blur, dark corners and heat shimmer, and sharpens a little. The second one also makes trees and roads finer.",
+      "desc": "Takes away blur, dark corners and heat shimmer, and sharpens a little. The second one also makes trees and roads finer. Best picture raises everything your card has memory for and costs speed.",
       "kind": "Env",
       "default": "",
       "value": "clarity",
@@ -533,7 +554,8 @@
       "choices": [
         "off|Off",
         "clarity|Clear",
-        "clarity-trees|Clear, finer trees"
+        "clarity-trees|Clear, finer trees",
+        "highest|Best picture"
       ]
     },
     {
@@ -734,6 +756,87 @@
       "kind": "Env",
       "default": "",
       "value": "on",
+      "section": "In the game",
+      "group": "In the game",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_BACKGROUND_FPS_CAP",
+      "label": "Frame-rate cap in the background",
+      "desc": "The most frames per second while you use another window.",
+      "kind": "Env",
+      "default": "",
+      "value": "30",
+      "section": "Speed and memory",
+      "group": "Speed and memory",
+      "choices": [
+        "off|No cap",
+        "15",
+        "30",
+        "60"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_GAME_VOLUME",
+      "label": "Game volume",
+      "desc": "Sets the game in the Windows volume mixer.",
+      "kind": "Env",
+      "default": "",
+      "value": "50%",
+      "section": "In the game",
+      "group": "In the game",
+      "choices": [
+        "0%",
+        "10%",
+        "20%",
+        "30%",
+        "40%",
+        "50%",
+        "60%",
+        "70%",
+        "80%",
+        "90%",
+        "100%"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_MUTE_UNFOCUSED",
+      "label": "Mute in the background",
+      "desc": "Silences the game while you use another window.",
+      "kind": "Env",
+      "default": "",
+      "value": "on",
+      "section": "In the game",
+      "group": "In the game",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PANEL_SHIFT",
+      "label": "Move the F9 panel a little",
+      "desc": "Shifts the panel a few pixels every 3 minutes, so it leaves no mark on an OLED screen.",
+      "kind": "Env",
+      "default": "",
+      "value": "on",
+      "section": "In the game",
+      "group": "In the game",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_START_PICTURE",
+      "label": "Loading picture",
+      "desc": "The picture with a loading bar while the game starts.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
       "section": "In the game",
       "group": "In the game",
       "choices": [
@@ -3054,8 +3157,9 @@
       ]
     }
   ],
-  "notes": "VIctory Bogdy V3.1.0, the full Windows x64 package (engine, Direct3D 12, FSR, XeSS, SDL3 and replacement shaders), mirrored from the project's release. Repository history and releases are archived at https://git.gtahub.st/ByBogdy/victory-bogdy. AMD Radeon only; the project recommends PowerShell 7 only for its own scripts, which this recipe bypasses. Logs and settings stay in %LOCALAPPDATA%\\VIctoryBogdy. An option you set here wins over the port's own F10 menu for that start. One you leave alone keeps what F10 says.",
+  "notes": "VIctory Bogdy 3.2.0, the full Windows x64 package (engine, Direct3D 12, FSR, XeSS, SDL3 and replacement shaders), mirrored from the project's release. Repository history and releases are archived at https://git.gtahub.st/ByBogdy/victory-bogdy. AMD Radeon only; the project recommends PowerShell 7 only for its own scripts, which this recipe bypasses. Logs and settings stay in %LOCALAPPDATA%\\VIctoryBogdy. An option you set here wins over the port's own F10 menu for that start. One you leave alone keeps what F10 says.",
   "homepage": "https://git.gtahub.st/ByBogdy/victory-bogdy/releases",
+  "ownedEnv": "BOGDY_OWNED",
   "saves": "%LOCALAPPDATA%/VIctoryBogdy/data/7952987A/saves",
   "dataEnv": "BOGDY_DATA_DIR"
 }

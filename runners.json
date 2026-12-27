@@ -615,6 +615,7 @@
         "wayland-server",
         "wayland-protocols"
       ],
+      "ownedEnv": "VICTORY_OWNED_DURABLES",
       "saves": "app/local/data/7952987A/saves"
     },
     "linuxFit": 96
@@ -763,6 +764,7 @@
         "exe": "game\\darner.exe",
         "args": "preload \"{game}\\game_scarlett_master.exe\" --used"
       },
+      "ownedEnv": "DARNER_DLC_OWNED",
       "saves": "%LOCALAPPDATA%/darner/data/7952987A/saves",
       "dataEnv": "DARNER_DATA_DIR"
     }
@@ -1838,6 +1840,7 @@
           "text": "@echo off\r\nsetlocal\r\nset \"VODKA_CONSOLE=series-x\"\r\nif /I \"%VODKA_PROFILE%\"==\"s\" set \"VODKA_CONSOLE=series-s\"\r\nif not defined LARP_DLSS_PATH set \"LARP_DLSS_PATH=%~dp0dlss\"\r\nif not defined LARP_FSR_PATH set \"LARP_FSR_PATH=%~dp0fsr\"\r\n\"%~dp0vodka.exe\" run --execute --console %VODKA_CONSOLE% %*\r\nexit /b %ERRORLEVEL%\r\n"
         }
       ],
+      "ownedEnv": "LARP_OWNED",
       "saves": "%LOCALAPPDATA%/larp/data/7952987A/saves",
       "savesFirst": ["app/data/7952987A/saves"],
       "dataEnv": "LARP_DATA_DIR",
@@ -5688,6 +5691,7 @@
           "section": "Game"
         }
       ],
+      "ownedEnv": "LARP_OWNED",
       "saves": "%LOCALAPPDATA%/larp/data/7952987A/saves",
       "savesFirst": ["app/data/7952987A/saves"],
       "dataEnv": "LARP_DATA_DIR",
@@ -7325,6 +7329,7 @@
           "section": "Game"
         }
       ],
+      "ownedEnv": "LARP_OWNED",
       "saves": "%LOCALAPPDATA%/larp/data/7952987A/saves",
       "savesFirst": ["app/data/7952987A/saves"],
       "dataEnv": "LARP_DATA_DIR",
@@ -8765,6 +8770,7 @@
           "section": "Game"
         }
       ],
+      "ownedEnv": "SUSPECT_OWNED",
       "saves": "%LOCALAPPDATA%/VIctorySuspect/data/7952987A/saves",
       "savesFirst": ["app/data/7952987A/saves"],
       "dataEnv": "SUSPECT_DATA_DIR",
@@ -9062,6 +9068,7 @@
         "args": "\"{gameExe}\"",
         "workingDir": "app"
       },
+      "ownedEnv": "LARP_OWNED",
       "saves": "app/data/7952987A/saves",
       "dataEnv": "LARP_DATA_DIR",
       "flags": [
@@ -10878,6 +10885,7 @@
           "text": "@echo off\r\nsetlocal EnableExtensions\r\nif \"%~1\"==\"\" (\r\n  echo AMER: game folder missing.\r\n  exit /b 2\r\n)\r\ncall \"%~dp0run-vicelauncher.cmd\" \"%~1\\game_scarlett_master.exe\" --preload\r\nexit /b %ERRORLEVEL%\r\n"
         }
       ],
+      "ownedEnv": "LARP_OWNED",
       "saves": "app/data/7952987A/saves",
       "dataEnv": "LARP_DATA_DIR",
       "vram": 6,
