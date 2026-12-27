@@ -5,18 +5,26 @@
   const state = { gpu: "", q: "" };
   let rows = [], list = null;
 
+  /* Everyone in a port adds a minute of play each minute, so 60 people make an hour. */
+  const perMinute = (board) => n(has(board.playing) ? board.playing / 60 : null, 1);
+
   function figures(board, stats) {
     const host = $("figures");
     const seen = board.retention || {};
     const cells = [
-      [big(Math.round(board.played / 3600)), "hours played", "about " + n(board.played / 31557600, 1) + " years in total"],
+      [big(Math.round(board.played / 3600)), "hours played", "that's over " + n(Math.floor(board.played / 3155760) / 10, 1) + " years!"],
+      [perMinute(board), "hours played per minute", "at the pace right now", "per-minute"],
       [n(board.installs), "launchers counted", n(board.new_today) + " new today"],
       [n(board.today), "opened it today", n(seen.active_yesterday) + " yesterday"],
       [n(board.reviews.total), "reviews", "from people who played"],
       stats?.releases ? [n(stats.releases.total), "downloads", "all versions, on GitHub"] : null,
       [n(board.deck?.total), "Steam Decks", n(board.deck?.online) + " open right now"],
     ].filter(Boolean);
-    host.replaceChildren(...cells.map(([v, label, small]) => el("div", "", el("b", "", v), el("span", "", label), el("small", "", small))));
+    host.replaceChildren(...cells.map(([v, label, small, id]) => {
+      const value = el("b", "", v);
+      if (id) value.id = id;
+      return el("div", "", value, el("span", "", label), el("small", "", small));
+    }));
   }
 
   async function skyline(board) {
@@ -138,6 +146,7 @@
       const board = await get("/api/board", true);
       for (const id of ["now-online", "live-online"]) VB.put(id, n(board.online));
       for (const id of ["now-playing", "live-playing"]) VB.put(id, n(board.playing));
+      VB.put("per-minute", perMinute(board));
       VB.put("live-at", "Read " + VB.clock(board.generated_at));
     } catch { /* the figures on the page stay as they are */ }
   }, 60000);
