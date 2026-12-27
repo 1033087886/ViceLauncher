@@ -262,6 +262,11 @@ def main() -> int:
           port["uptime"] == 0.25, str(port["uptime"]))
     check("every series is as long as the grid",
           all(len(p["playing"]) == len(got["at"]) for p in got["ports"]))
+    seen = {v["name"]: v["online"] for v in got["versions"]}
+    check("history counts open launchers by version",
+          list(seen) == ["1.2.0"] and seen["1.2.0"][-1] == got["online"][-1]
+          and seen["1.2.0"][0] is None, str(seen))
+
     # Full data starts at the earliest kept snapshot and includes every recorded slot.
     old_at = now - 4 * 3600
     check("a snapshot can be filed for an earlier slot", server.snapshot(conn, old_at))

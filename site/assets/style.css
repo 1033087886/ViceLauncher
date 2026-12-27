@@ -166,6 +166,8 @@ dl { margin: 0; }
 .stage .grid { stroke: #22272D; }
 .stage .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .stage .cross { stroke: #6A7480; }
+.stage .mark { stroke: #8A94A0; stroke-dasharray: 3 4; }
+.stage .mark-name { fill: #C9D0D8; }
 .stage .dot { stroke: var(--bg); stroke-width: 2; }
 .stage .pick { fill: #7b5cff33; stroke: var(--violet); }
 .stage .column.dimmed { opacity: 0.45; }

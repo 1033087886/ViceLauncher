@@ -14,7 +14,7 @@
 <meta name="theme-color" content="#0E1012">
 <link rel="icon" href="assets/logo.png" type="image/png">
 <link rel="apple-touch-icon" href="assets/logo.png">
-<link rel="stylesheet" href="assets/style.css?v=21">
+<link rel="stylesheet" href="assets/style.css?v=22">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
@@ -41,12 +41,17 @@
 <p class="offline" id="offline" hidden>The board cannot be reached right now, so some figures are missing. Try again in a minute.</p>
 <div class="figures" id="figures" style="min-height:104px"></div>
 <section>
-<div class="head"><div><h2>Launchers open and people playing</h2></div></div>
+<div class="head"><div><h2>Launchers open and people playing</h2><p class="note">The dashed lines mark each big launcher release.</p></div></div>
 <div id="main-line" style="min-height:300px"></div>
 </section>
 <section>
 <div class="head"><div><h2>Windows and Linux</h2><p class="note">Launchers open on each system.</p></div></div>
 <div id="os-line" style="min-height:200px"></div>
+</section>
+<section>
+<div class="head"><div><h2>Launcher versions</h2><p class="note" id="versions-note">Which version the open launchers run.</p></div></div>
+<div id="versions-line" style="min-height:220px"></div>
+<div id="versions" style="min-height:200px;margin-top:18px"></div>
 </section>
 <section>
 <div class="head"><div><h2>Ports against each other</h2><p class="note">Pick up to five.</p></div><div class="tools" id="pick"></div></div>
@@ -80,8 +85,8 @@
   </div>
 </footer>
 <noscript><p class="wrap offline">The live figures need JavaScript. The download links and the privacy page work without it.</p></noscript>
-<script src="assets/lib.js?v=21"></script>
-<script src="assets/history.js?v=21"></script>
+<script src="assets/lib.js?v=22"></script>
+<script src="assets/history.js?v=22"></script>
 <script src="assets/views.js?v=1" defer></script>
 </body>
 </html>

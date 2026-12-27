@@ -371,7 +371,8 @@ const VB = (() => {
       [when(t), ...all.map((s) => has(s.values[i]) ? n(s.values[i], o.digits) : "–")]).reverse());
 
     let geo = null, hover = -1, drag = null;
-    const pad = { l: o.bare ? 0 : 36, r: o.bare ? 0 : 10, t: 10, b: o.axis === false ? 4 : 22 };
+    /* `marks` are moments to point out, as { at, label }; the list may be filled in later. */
+    const pad = { l: o.bare ? 0 : 36, r: o.bare ? 0 : 10, t: o.marks ? 26 : 10, b: o.axis === false ? 4 : 22 };
 
     function draw() {
       const w = stage.clientWidth || host.clientWidth, h = o.height;
@@ -421,6 +422,16 @@ const VB = (() => {
           }
         }
       }
+      let free = 0;
+      for (const mark of o.marks || []) {
+        if (mark.at < from || mark.at > to) continue;
+        const x = X(mark.at), half = mark.label.length * 3.5 + 3;
+        art.append(svg("line", { x1: x, x2: x, y1: pad.t - 6, y2: h - pad.b, class: "mark" }));
+        const middle = Math.min(x, w - half);
+        if (middle - half < free) continue;
+        free = middle + half;
+        art.append(svg("text", { x: middle, y: 14, "text-anchor": "middle", class: "mark-name" }, mark.label));
+      }
       const plot = svg("g", { "clip-path": `url(#${id}k)` });
       all.forEach((s, k) => {
         let d = "", x0 = null, x1 = null;
@@ -465,6 +476,8 @@ const VB = (() => {
         rows.push(tipLine(s.colour, s.name, n(s.values[i], o.digits) + o.unit));
       }
       if (!any) rows.push(el("span", "tip-line", "Not recorded"));
+      for (const mark of o.marks || [])
+        if (mark.at >= geo.from && mark.at <= geo.to && Math.abs(geo.X(mark.at) - x) < 7) rows.push(el("span", "tip-line", `ViceLauncher ${mark.label} came out`));
       tipAt(tip, x, geo.w, rows);
     }
     const local = (event) => event.clientX - stage.getBoundingClientRect().left;

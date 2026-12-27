@@ -5,6 +5,11 @@
   const group = { charts: [], from: 0, to: 0 };
   let data = null, gone = [], stats = null, chosen = [], measure = "people", preset = "168";
 
+  /* Filled once the releases are known: 2.4 and 3.0, not 2.4.1. */
+  const marks = [];
+  const bigReleases = (list) => list.map((r) => ({ at: Date.parse(r.at) / 1000, label: (/^(\d+\.\d+)(\.0)?$/.exec(r.version) || [])[1] }))
+    .filter((r) => r.label && r.at).sort((a, b) => a.at - b.at);
+
   const clean = (values) => values.map((v, i) => gone[i] ? null : v);
 
   function figures() {
@@ -48,7 +53,7 @@
     const host = $("ports-line");
     group.charts = group.charts.filter((c) => c !== portLines.draw);
     const before = group.charts.length;
-    VB.lines(host, { times: data.at, group, zoom: true, height: 300, label: "People playing in each chosen port",
+    VB.lines(host, { times: data.at, group, marks, zoom: true, height: 300, label: "People playing in each chosen port",
       series: chosen.map((id, i) => ({ id, i })).filter((c) => c.id).map(({ id, i }) => { const p = data.ports.find((x) => x.id === id); return { name: p.name, colour: VB.COLOURS[i], values: clean(p.playing) }; }) });
     portLines.draw = group.charts[before];
   }
@@ -77,6 +82,29 @@
     VB.columns($("daily"), Object.assign(base, { series }));
   }
 
+  /* Counted since 3.0.3 came out, so this chart begins there and not with the others. */
+  function versionLines() {
+    const list = data.versions || [], first = Math.min(...list.map((v) => v.online.findIndex(has)));
+    if (!list.length || data.at.length - first < 2) return VB.empty($("versions-line"), "The line starts here once the first half hour is counted.");
+    $("versions-note").textContent = `Which version the open launchers run, since ${VB.stamp(data.at[first])}.`;
+    VB.lines($("versions-line"), { times: data.at.slice(first), marks, height: 220, label: "Open launchers by version",
+      series: list.slice(0, 5).map((v, i) => ({ name: v.name, colour: VB.COLOURS[i], values: v.online.slice(first) })) });
+  }
+  function versionTable() {
+    const total = stats.versions.reduce((sum, v) => sum + v.launchers, 0);
+    VB.table($("versions"), { sort: { key: "launchers" }, limit: 8, empty: "No launcher was seen this week.",
+      rows: stats.versions.map((v) => {
+        const line = (data.versions || []).find((x) => x.name === v.name);
+        return { name: v.name, launchers: v.launchers, share: v.launchers * 100 / total, now: line ? line.online[line.online.length - 1] : null };
+      }),
+      cols: [
+        { key: "name", label: "Version" },
+        { key: "now", label: "Open now", num: true, cell: (r) => has(r.now) ? n(r.now) : "\u2013" },
+        { key: "launchers", label: "Seen this week", num: true },
+        { key: "share", label: "Share", num: true, cell: (r) => n(r.share, 1) + "%" },
+      ] });
+  }
+
   function range(value) {
     preset = value;
     const last = data.at[data.at.length - 1];
@@ -98,21 +126,23 @@
     const begin = Math.max(0, data.online.findIndex((v, i) => v > 0 && data.online.slice(i, i + 8).every((x) => x > 0)));
     for (const key of ["at", "online", "playing", "windows", "linux"]) data[key] = data[key].slice(begin);
     for (const p of data.ports) p.playing = p.playing.slice(begin);
+    for (const v of data.versions || []) v.online = v.online.slice(begin);
     gone = gone.slice(begin);
     const last = data.at[data.at.length - 1];
     group.from = Math.max(data.at[0], last - 168 * 3600);
     group.to = last;
     chosen = data.ports.filter((p) => !p.custom).map((p) => ({ id: p.id, sum: p.playing.slice(-672).reduce((a, b) => a + (b || 0), 0) })).sort((a, b) => b.sum - a.sum).slice(0, 4).map((p) => p.id);
     setup();
-    VB.lines($("main-line"), { times: data.at, group, zoom: true, height: 300, label: "Launchers open and people playing",
+    VB.lines($("main-line"), { times: data.at, group, marks, zoom: true, height: 300, label: "Launchers open and people playing",
       series: [{ name: "Launchers open", colour: "#7B5CFF", values: clean(data.online) }, { name: "In a port", colour: "#F2508C", values: clean(data.playing) }] });
-    VB.lines($("os-line"), { times: data.at, group, zoom: true, height: 200, label: "Launchers open on Windows and Linux",
+    VB.lines($("os-line"), { times: data.at, group, marks, zoom: true, height: 200, label: "Launchers open on Windows and Linux",
       series: [{ name: "Windows", colour: "#5B8DEF", values: clean(data.windows) }, { name: "Linux", colour: "#C08A2E", values: clean(data.linux) }] });
+    versionLines();
     picker();
     portLines();
     group.changed = () => { $("reset").hidden = !!group.quiet; figures(); };
     figures();
-    try { stats = await get("/api/stats"); daily(); VB.week($("week"), stats.week); } catch { VB.empty($("daily"), "Not available right now."); VB.empty($("week"), "Not available right now."); }
+    try { stats = await get("/api/stats"); marks.push(...bigReleases(stats.releases?.list || [])); for (const draw of group.charts) draw(); versionLines(); versionTable(); daily(); VB.week($("week"), stats.week); } catch { VB.empty($("versions"), "Not available right now."); VB.empty($("daily"), "Not available right now."); VB.empty($("week"), "Not available right now."); }
   })();
   VB.choice("range", (v) => { if (data) range(v); });
   VB.choice("measure", (v) => { measure = v; if (stats) daily(); });

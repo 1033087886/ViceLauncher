@@ -436,6 +436,14 @@ CREATE TABLE IF NOT EXISTS port_snapshot (
 );
 CREATE INDEX IF NOT EXISTS port_snapshot_port ON port_snapshot(port, at);
 
+-- Open launchers by version, as counts only.
+CREATE TABLE IF NOT EXISTS version_snapshot (
+  at      INTEGER NOT NULL,
+  version TEXT NOT NULL,
+  online  INTEGER NOT NULL,
+  PRIMARY KEY (at, version)
+);
+
 CREATE TABLE IF NOT EXISTS session (
   sid              TEXT PRIMARY KEY,
   install_id       TEXT NOT NULL,
@@ -1516,7 +1524,14 @@ def snapshot(conn: sqlite3.Connection, now: int) -> bool:
         conn.execute("INSERT OR REPLACE INTO port_snapshot (at, port, playing) VALUES (?, ?, ?)",
                      (at, row["playing_port"], row["n"]))
 
+    conn.execute(
+        "INSERT OR REPLACE INTO version_snapshot (at, version, online)"
+        " SELECT ?, app_version, count(*) AS n FROM install"
+        " WHERE last_seen >= ? AND app_version GLOB '[0-9]*.[0-9]*'"
+        " GROUP BY app_version ORDER BY n DESC LIMIT 20", (at, online_since))
+
     conn.execute("DELETE FROM snapshot WHERE at < ?", (now - RETENTION,))
+    conn.execute("DELETE FROM version_snapshot WHERE at < ?", (now - RETENTION,))
     conn.execute("DELETE FROM port_snapshot WHERE at < ?", (now - RETENTION,))
     conn.commit()
     return True
@@ -1562,6 +1577,19 @@ def history(conn: sqlite3.Connection, now: int, hours: int, full: bool = False) 
         windows[i] = row["windows"]
         linux[i] = row["linux"]
         custom[i] = row["custom"]
+
+    versions: dict[str, list[int | None]] = {}
+    counted = set()  # versions are recorded since 3.0.3, so older slots stay null
+    for row in conn.execute(
+            "SELECT at, version, online FROM version_snapshot WHERE at >= ? AND at <= ?", (start, end)):
+        i = index.get(row["at"])
+        if i is None:
+            continue
+        counted.add(i)
+        versions.setdefault(row["version"], [None] * len(slots))[i] = row["online"]
+    for values in versions.values():
+        for i in counted:
+            values[i] = values[i] or 0
 
     known = {row["id"]: row for row in conn.execute("SELECT id, name, gpu, custom FROM port")}
     big_custom = {row["id"] for row in named_custom(conn)}
@@ -1614,6 +1642,8 @@ def history(conn: sqlite3.Connection, now: int, hours: int, full: bool = False) 
         "windows": windows,
         "linux": linux,
         "custom": custom,
+        "versions": [{"name": name, "online": values} for name, values in
+                     sorted(versions.items(), key=lambda v: -sum(n or 0 for n in v[1]))],
         "ports": ports,
     }
 
