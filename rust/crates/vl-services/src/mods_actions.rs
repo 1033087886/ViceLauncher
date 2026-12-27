@@ -1883,7 +1883,7 @@ impl ModLayout {
                     .join("share")
             });
         let id = port_id.to_lowercase();
-        let game_dir = port_dir.join("game");
+        let game_dir = store::game_dir(local_root, settings, port_id);
         let bin_dir = app.join("bin");
         let mut exe_dir = app.clone();
         let mods_dir: PathBuf;
@@ -1940,7 +1940,7 @@ impl ModLayout {
             exe_dir = game_dir.clone();
             family = "darner".to_owned();
             mods_dir = local.join("darner").join("mods");
-        } else if let Some(victory_exe) = find_victory_exe(&port_dir, &app) {
+        } else if let Some(victory_exe) = find_victory_exe(&port_dir, &game_dir, &app) {
             exe_dir = victory_exe
                 .parent()
                 .map(Path::to_path_buf)
@@ -2038,7 +2038,7 @@ fn dir_has_exe(dir: &Path) -> bool {
     })
 }
 
-fn find_victory_exe(port_dir: &Path, app: &Path) -> Option<PathBuf> {
+fn find_victory_exe(port_dir: &Path, game_dir: &Path, app: &Path) -> Option<PathBuf> {
     [
         app.join("target")
             .join("foxhound-windows-x64")
@@ -2048,11 +2048,11 @@ fn find_victory_exe(port_dir: &Path, app: &Path) -> Option<PathBuf> {
             .join("foxhound.exe"),
         port_dir.join("runtime").join("victory-play.exe"),
         port_dir.join("runtime").join("victory.exe"),
-        port_dir.join("game").join("victory.exe"),
-        port_dir.join("game").join("Foxhound.exe"),
-        port_dir.join("game").join("foxhound.exe"),
-        port_dir.join("game").join("OceanDrive.exe"),
-        port_dir.join("game").join("revictory.exe"),
+        game_dir.join("victory.exe"),
+        game_dir.join("Foxhound.exe"),
+        game_dir.join("foxhound.exe"),
+        game_dir.join("OceanDrive.exe"),
+        game_dir.join("revictory.exe"),
         app.join("victory.exe"),
         app.join("revictory.exe"),
         app.join("Foxhound.exe"),

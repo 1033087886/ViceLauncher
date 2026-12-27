@@ -1890,6 +1890,32 @@ fn render_detail(
                 .pad_focus(),
             )
         })
+        .when(
+            !row.installed
+                && !installing
+                && !(cfg!(windows) && row.platform.eq_ignore_ascii_case("linux"))
+                && row
+                    .recipe
+                    .as_ref()
+                    .is_some_and(vl_services::own_ports::supported),
+            |bar| {
+                let id = row.id.clone();
+                bar.child(
+                    widgets::ghost_icon_button(
+                        "port-have-it",
+                        "icons/folder.svg",
+                        "I have it already",
+                        p,
+                    )
+                    .tooltip(tip(
+                        "Pick the folder this port is in. It starts from there, and nothing is copied.",
+                        p,
+                    ))
+                    .on_click(cx.listener(move |this, _, _, cx| this.pick_port_folder(&id, cx)))
+                    .pad_focus(),
+                )
+            },
+        )
         .when(row.installed, |bar| {
             let id = row.id.clone();
             bar.child(
@@ -1962,6 +1988,7 @@ fn render_detail(
                 .pad_focus(),
         );
     }
+    let own = vl_services::store::own_copy(&app.snapshot.settings, &row.id);
     if row.installed && (running || installing) {
         secondary_row = secondary_row.child(
             widgets::disabled(widgets::danger_icon_button(
@@ -1972,9 +1999,9 @@ fn render_detail(
             ))
             .tooltip(tip("Stop the port, or wait for its install, first.", p)),
         );
-    } else if row.installed {
+    } else if row.installed || own.is_some() {
         secondary_row = secondary_row.child(
-            widgets::danger_icon_button("port-uninstall", "icons/trash.svg", "Uninstall", p)
+            widgets::danger_icon_button("port-uninstall", "icons/trash.svg", if own.is_some() { "Stop using this copy" } else { "Uninstall" }, p)
                 .on_click({
                     let id = row.id.clone();
                     let name = row.name.clone();
@@ -1991,11 +2018,18 @@ fn render_detail(
                         } else {
                             "This removes the port's installed files and links. Its saves are kept in the save library first, so they can be restored after a reinstall. Your GTA VI folder and keepsakes stay untouched."
                         };
+                        let own = own.as_ref().map(|own| {
+                            format!(
+                                "ViceLauncher forgets {}, with its options and logs. The folder itself, and the port in it, stay as they are.",
+                                own.folder.display()
+                            )
+                        });
+                        let verb = if own.is_some() { "Stop using" } else { "Uninstall" };
                         this.open_dialog(
                             DialogState::confirm(
-                                format!("Uninstall {name}?"),
-                                body,
-                                "Uninstall",
+                                format!("{verb} {}?", if own.is_some() { format!("your copy of {name}") } else { name.clone() }),
+                                own.unwrap_or_else(|| body.to_owned()),
+                                verb,
                                 true,
                                 DialogAction::Uninstall { port_id: id.clone() },
                             ),
@@ -3049,6 +3083,14 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             cx,
             |this, _, cx| this.refresh_ports_live(true, cx),
         ).ml(px(4.0)))
+        .child(icon_action(
+            "ports-find",
+            "icons/folder.svg",
+            "Find ports already on this PC",
+            p,
+            cx,
+            |this, _, cx| this.scan_for_ports(cx),
+        ))
         .child(icon_action(
             "ports-add-runner",
             "icons/plus.svg",

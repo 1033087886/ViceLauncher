@@ -16,6 +16,7 @@
     "type": "cargo",
     "args": ""
   },
+  "program": "app\\target\\release\\vodka.exe",
   "run": {
     "exe": "app\\run-vicelauncher.cmd",
     "args": "run \"{gameExe}\" --execute",

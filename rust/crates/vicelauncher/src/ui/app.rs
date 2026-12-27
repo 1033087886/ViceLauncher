@@ -128,6 +128,9 @@ pub struct LauncherApp {
     pub(super) sessions_filter_range: u8,
     pub(super) sessions_sort: u8,
     pub(super) app_update: Option<vl_services::updater::AppUpdateInfo>,
+    /// What the last search for ports on this PC found.
+    pub(super) found_ports:
+        std::sync::Arc<std::sync::Mutex<Option<Vec<vl_services::own_ports::Found>>>>,
     pub(super) update_screen: super::update_screen::UpdateScreen,
     pub(super) update_result:
         std::sync::Arc<std::sync::Mutex<Option<vl_services::updater::AppUpdateInfo>>>,
@@ -357,6 +360,7 @@ impl LauncherApp {
             sessions_filter_range: 0,
             sessions_sort: 0,
             app_update: None,
+            found_ports: Default::default(),
             update_screen: Default::default(),
             update_result: std::sync::Arc::new(std::sync::Mutex::new(None)),
             last_auto_check: vl_services::store::now_unix().max(0) as u128,
@@ -1631,15 +1635,7 @@ impl LauncherApp {
 
     /// What the buttons do here, named as they are printed on the controller in use.
     pub(super) fn pad_hint_bar(&self, p: &Palette) -> Div {
-        let kind = self
-            .controllers_view
-            .devices
-            .iter()
-            .find(|device| device.id != vl_services::controllers::demo::DEMO_ID)
-            .map_or(vl_core::controller::ControllerKind::Xbox, |device| {
-                device.kind
-            });
-        let keys = super::pad::glyphs(kind);
+        let keys = super::pad::glyphs(self.controller_kind());
         let item = |key: &'static str, label: SharedString| {
             div()
                 .flex_none()

@@ -208,8 +208,8 @@ const JOYCON_RIGHT: DiagramArt = DiagramArt {
 /// The pictures of a controller, from left to right.
 pub(crate) fn diagrams(kind: ControllerKind) -> &'static [DiagramArt] {
     match kind {
-        ControllerKind::Ps5 | ControllerKind::Generic => &[PS5],
-        ControllerKind::Xbox => &[XBOX],
+        ControllerKind::Ps5 => &[PS5],
+        ControllerKind::Xbox | ControllerKind::Generic => &[XBOX],
         ControllerKind::Switch2Pro => &[SWITCH_PRO],
         ControllerKind::Switch2JoyConLeft => &[JOYCON_LEFT],
         ControllerKind::Switch2JoyConRight => &[JOYCON_RIGHT],

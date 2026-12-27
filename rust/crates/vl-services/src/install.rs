@@ -863,6 +863,13 @@ struct ReleaseInstall {
     release: InstallRelease,
 }
 
+fn own_copy_missing(own: &crate::store::OwnCopy) -> String {
+    format!(
+        "Your copy of this port is not in {} any more. Connect that drive, or pick its folder again in Tools.",
+        own.folder.display()
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_install(
     local_root: &Path,
@@ -881,9 +888,22 @@ fn run_install(
     );
     log.builds.set(builds);
     log.stage(1.0, 10.0);
+    let own = crate::store::own_copy(settings, port_id);
+    if let Some(own) = &own {
+        if !crate::own_ports::can_update(recipe) {
+            return Err("This port is built from its source. Update your own copy yourself, or go back to ViceLauncher's folder in Tools.".to_owned());
+        }
+        if !own.folder.is_dir() {
+            return Err(own_copy_missing(own));
+        }
+        log.line(format!(
+            "Installing into your own folder, {}. No game files are linked.",
+            own.folder.display()
+        ));
+    }
     crate::store::ensure_port_dirs(local_root, settings, port_id);
     let app = crate::store::app_dir(local_root, settings, port_id);
-    let game_dir = crate::store::game_dir(local_root, settings, port_id);
+    let game_dir = play_game_dir(local_root, settings, port_id);
     let _archive = crate::store::archive_dir(local_root, settings, port_id);
 
     // 1. the game tree, hardlinked into the workspace
@@ -898,7 +918,9 @@ fn run_install(
     let old_game_root = get_text(state, "gameRoot").unwrap_or_default();
     let mut snapshot = state.get("snapshot").cloned().unwrap_or_else(|| json!([]));
 
-    if snapshot_empty || game_dir_empty || !old_game_root.eq_ignore_ascii_case(game_root_raw) {
+    if own.is_none()
+        && (snapshot_empty || game_dir_empty || !old_game_root.eq_ignore_ascii_case(game_root_raw))
+    {
         log.progress(None, "Linking game files");
         // If this is cut short, the next install links again instead of trusting half a folder.
         update_state(local_root, settings, port_id, &[("snapshot", json!([]))])?;
@@ -1090,8 +1112,47 @@ fn resolve_port_path(
     Some(if path.is_absolute() {
         path
     } else {
-        port.join(path)
+        crate::store::port_path(local_root, settings, port_id, &path)
     })
+}
+
+/// True when the game itself is in this folder.
+pub(crate) fn holds_game(folder: &Path) -> bool {
+    KNOWN_GAME_EXES
+        .iter()
+        .any(|name| folder.join(name).is_file())
+}
+
+/// The game files a port runs with. The player's own copy of a port uses the real ones.
+fn play_game_dir(local_root: &Path, settings: &Settings, id: &str) -> PathBuf {
+    match crate::store::own_copy(settings, id) {
+        Some(own) if holds_game(&own.folder) => own.folder,
+        Some(_) => settings
+            .game_folder()
+            .map(|folder| PathBuf::from(crate::store::expand_env(folder).trim()))
+            .unwrap_or_default(),
+        None => crate::store::game_dir(local_root, settings, id),
+    }
+}
+
+/// What `state.json` names as the program of the player's own copy. A port that is started by a
+/// helper file of its recipe gets that file.
+pub(crate) fn own_copy_program(
+    local_root: &Path,
+    settings: &Settings,
+    id: &str,
+    recipe: &Recipe,
+    own: &crate::store::OwnCopy,
+) -> Value {
+    if !recipe.files.is_empty() {
+        let app = crate::store::app_dir(local_root, settings, id);
+        let game = play_game_dir(local_root, settings, id);
+        write_recipe_files(&app, recipe, &game, None);
+    }
+    let exe = resolve_port_path(local_root, settings, id, &recipe.run.exe)
+        .filter(|path| path.is_file())
+        .unwrap_or_else(|| own.program.clone());
+    json!(exe.to_string_lossy())
 }
 
 fn dest_dir(local_root: &Path, settings: &Settings, port_id: &str, recipe: &Recipe) -> PathBuf {
@@ -1342,7 +1403,11 @@ fn unpack_port(
     let kept = crate::mods_actions::stash_port_files(local_root, settings, port_id);
     let port = crate::store::port_dir(local_root, settings, port_id);
     let program = resolve_port_path(local_root, settings, port_id, &recipe.run.exe);
-    let result = replacing_program(&port, program.as_deref(), || extract_flat(file, dest, log));
+    // Folders of the player's own copy can hold files of theirs, so they are filled, not replaced.
+    let own = crate::store::own_copy(settings, port_id).is_some();
+    let result = replacing_program(&port, program.as_deref(), || {
+        extract_flat(file, dest, own, log)
+    });
     crate::mods_actions::restore_port_files(local_root, settings, port_id, kept.as_deref());
     result
 }
@@ -3868,7 +3933,14 @@ pub(crate) fn unpack_with_tar(archive: &Path, dest: &Path) -> Result<(), String>
     }
 }
 
-fn extract_flat(zip_path: &Path, dest: &Path, log: &mut InstallLog<'_>) -> Result<(), String> {
+/// Unpacks `zip_path` into `dest`. What is there under the same name is replaced; with `merge`,
+/// only files are, and a folder keeps what the archive does not have.
+fn extract_flat(
+    zip_path: &Path,
+    dest: &Path,
+    merge: bool,
+    log: &mut InstallLog<'_>,
+) -> Result<(), String> {
     log.cancel.check()?;
     let temp = PathBuf::from(format!(
         "{}.extract",
@@ -3984,6 +4056,11 @@ fn extract_flat(zip_path: &Path, dest: &Path, log: &mut InstallLog<'_>) -> Resul
                 .file_name()
                 .ok_or_else(|| format!("invalid archive entry {}", entry.display()))?;
             let target = dest.join(name);
+            if merge && entry.is_dir() && target.is_dir() {
+                copy_path(&entry, &target)
+                    .map_err(|error| format!("{}: {error}", target.display()))?;
+                continue;
+            }
             if fs::symlink_metadata(&target).is_ok() {
                 remove_path(&target)?;
             }
@@ -4135,7 +4212,7 @@ fn clear_dir(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn remove_path(path: &Path) -> Result<(), String> {
+pub(crate) fn remove_path(path: &Path) -> Result<(), String> {
     remove_tree(path).map_err(|error| format!("{}: {error}", path.display()))
 }
 
@@ -4852,6 +4929,9 @@ pub fn uninstall(local_root: &Path, settings: &Settings, port_id: &str) -> Resul
             "This port is being installed. Cancel that first, then uninstall it.".to_owned(),
         );
     }
+    if crate::store::own_copy(settings, id).is_some() {
+        return crate::own_ports::forget(local_root, settings, id);
+    }
     let dir = crate::store::port_dir(local_root, settings, id);
     if dir.exists() || fs::symlink_metadata(&dir).is_ok() {
         remove_path(&dir)?;
@@ -5505,6 +5585,20 @@ pub fn launch(
     crate::mods_actions::unpark_mods(local_root, settings, id)?;
     let recipe = crate::store::recipe_for_id(catalog, id)
         .ok_or_else(|| format!("No recipe for port '{id}' in this build."))?;
+    if let Some(own) = crate::store::own_copy(settings, id) {
+        // The program's name can carry a version, which is not known here.
+        let named = !own.program.to_string_lossy().contains('*');
+        if !own.folder.is_dir() || (named && !own.program.is_file()) {
+            return Err(own_copy_missing(&own));
+        }
+        if settings
+            .game_folder()
+            .is_none_or(|game| game.trim().is_empty())
+            && !holds_game(&own.folder)
+        {
+            return Err("Choose your game folder in Settings first.".to_owned());
+        }
+    }
 
     #[cfg(target_os = "linux")]
     if let Some(old) = recipe.extra.get("oldSavesLinux").and_then(Value::as_str) {
@@ -5568,7 +5662,7 @@ pub fn launch(
         ensure_pengvin_runtime(local_root, settings, &recipe, &exe, &work, progress)?;
     }
 
-    let game_dir = crate::store::game_dir(local_root, settings, id);
+    let game_dir = play_game_dir(local_root, settings, id);
     let mut game_exe = find_game_exe(&game_dir);
     if game_exe.is_none() && recipe.run.args.contains("{gameExe}") {
         // The port's game folder can still be empty before an install has linked it; fall back to
@@ -6590,7 +6684,12 @@ pub fn stop(port_id: &str) -> Result<String, String> {
         // this was the user, not a crash. It also writes the port's final state.
         entry.stopping.store(true, Ordering::SeqCst);
         let mut pids = vec![entry.pid];
-        pids.extend(port_processes(&own_port_dir(id)));
+        let local_root = vl_platform::app_local_root();
+        pids.extend(processes_of(
+            &local_root,
+            &crate::store::load_settings(&local_root),
+            id,
+        ));
         if let Err(error) = vl_platform::stop_processes(&pids) {
             entry.stopping.store(false, Ordering::SeqCst);
             crate::console::clear_stopping(id);
@@ -6608,7 +6707,7 @@ pub fn stop(port_id: &str) -> Result<String, String> {
     let settings = crate::store::load_settings(&local_root);
     let state = crate::store::load_state(&local_root, &settings, id);
     let port = crate::store::port_dir(&local_root, &settings, id);
-    let mut pids = port_processes(&port);
+    let mut pids = processes_of(&local_root, &settings, id);
     pids.extend(live_saved_pid(&state, &port));
     let ran = !pids.is_empty();
     if ran {
@@ -6630,16 +6729,24 @@ pub fn stop(port_id: &str) -> Result<String, String> {
     })
 }
 
-fn own_port_dir(id: &str) -> PathBuf {
-    let local_root = vl_platform::app_local_root();
-    crate::store::port_dir(&local_root, &crate::store::load_settings(&local_root), id)
+fn processes_of(local_root: &Path, settings: &Settings, id: &str) -> Vec<u32> {
+    let mut pids = port_processes(&crate::store::port_dir(local_root, settings, id));
+    if let Some(own) = crate::store::own_copy(settings, id) {
+        // Between the game's files, only the port's own program is the port.
+        pids.extend(port_processes(if own.is_shared(settings) {
+            &own.program
+        } else {
+            &own.folder
+        }));
+    }
+    pids
 }
 
 /// Processes that run a program out of this port's folder, or inside its Proton prefix. A port
 /// often starts the real game from a small program that ends right away, so the id the launcher
 /// started is not always the game.
 fn port_processes(port_dir: &Path) -> Vec<u32> {
-    if port_dir.as_os_str().is_empty() || !port_dir.is_dir() {
+    if port_dir.as_os_str().is_empty() || !port_dir.exists() {
         return Vec::new();
     }
     #[cfg(target_os = "linux")]
@@ -6822,7 +6929,7 @@ pub fn any_installing() -> bool {
     install_cancels().lock().is_ok_and(|map| !map.is_empty())
 }
 
-fn is_installing(port_id: &str) -> bool {
+pub(crate) fn is_installing(port_id: &str) -> bool {
     install_cancels()
         .lock()
         .is_ok_and(|map| map.contains_key(&registry_key(port_id)))
@@ -6853,6 +6960,11 @@ pub fn repair_links(
     progress: &Reporter,
 ) -> Result<String, String> {
     let id = port_id.trim();
+    if crate::store::own_copy(settings, id).is_some() {
+        return Ok(
+            "this port uses the game folder itself, so there are no links to repair.".to_owned(),
+        );
+    }
     let game_raw = settings
         .game_folder()
         .map(str::trim)
@@ -7060,6 +7172,10 @@ pub fn open_port_folder(
     settings: &Settings,
     port_id: &str,
 ) -> Result<String, String> {
+    if let Some(own) = crate::store::own_copy(settings, port_id) {
+        vl_platform::open_path(&own.folder)?;
+        return Ok(own.folder.to_string_lossy().into_owned());
+    }
     let dir = crate::store::port_dir(local_root, settings, port_id.trim());
     fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     vl_platform::open_path(&dir)?;
@@ -8235,6 +8351,38 @@ mod tests {
             choose_github_asset(&only_dropin, "*.zip", "").unwrap().name,
             "port-v1-dropin.zip"
         );
+    }
+
+    #[test]
+    fn unpacking_into_the_players_folder_keeps_their_files() {
+        let root = std::env::temp_dir().join(format!("vl-merge-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let dest = root.join("mine");
+        fs::create_dir_all(dest.join("mods")).unwrap();
+        fs::write(dest.join("mods/own.asi"), "own").unwrap();
+        fs::write(dest.join("port.exe"), "old").unwrap();
+        let zip = root.join("port.zip");
+        let mut writer = zip::ZipWriter::new(File::create(&zip).unwrap());
+        for name in ["port.exe", "mods/new.asi"] {
+            writer
+                .start_file(name, zip::write::FileOptions::default())
+                .unwrap();
+            writer.write_all(b"new").unwrap();
+        }
+        writer.finish().unwrap();
+        let (tx, _rx) = mpsc::channel();
+        let reporter = Reporter::new(tx, "test", None);
+        let log_path = root.join("log");
+        extract_flat(
+            &zip,
+            &dest,
+            true,
+            &mut InstallLog::new(&reporter, &log_path),
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(dest.join("port.exe")).unwrap(), "new");
+        assert!(dest.join("mods/own.asi").is_file() && dest.join("mods/new.asi").is_file());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -505,14 +505,19 @@ impl LinuxSource {
                 evdev::BusType::BUS_BLUETOOTH => "Bluetooth",
                 _ => "USB / Bluetooth",
             };
-            let xbox_layout = kind == ControllerKind::Xbox
-                || (kind == ControllerKind::Generic && id.vendor() != 0x057E);
+            let xbox_layout = matches!(kind, ControllerKind::Xbox | ControllerKind::Generic);
             self.pads.push(PhysicalPad {
                 xbox_layout,
                 connection,
                 path: path.clone(),
                 kind,
-                name: kind.display_name().to_owned(),
+                name: match (id.vendor(), id.product()) {
+                    (0x057E, 0x2006) => "Joy-Con (Left)",
+                    (0x057E, 0x2007) => "Joy-Con (Right)",
+                    (0x057E, 0x2009) => "Switch Pro Controller",
+                    _ => kind.display_name(),
+                }
+                .to_owned(),
                 state: PadState::default(),
                 buzz: None,
                 motion: motion_of(id.vendor(), device.unique_name()),
@@ -595,9 +600,10 @@ fn classify(device: &Device, name: &str) -> Option<ControllerKind> {
     }
     let known = match (id.vendor(), id.product()) {
         (0x054C, 0x0CE6) | (0x054C, 0x0DF2) => ControllerKind::Ps5,
-        (0x057E, 0x2069) => ControllerKind::Switch2Pro,
-        (0x057E, 0x2067) => ControllerKind::Switch2JoyConLeft,
-        (0x057E, 0x2066) => ControllerKind::Switch2JoyConRight,
+        (0x057E, 0x2067 | 0x2006) => ControllerKind::Switch2JoyConLeft,
+        (0x057E, 0x2066 | 0x2007) => ControllerKind::Switch2JoyConRight,
+        // Older Nintendo controllers have the same buttons in the same places.
+        (0x057E, _) => ControllerKind::Switch2Pro,
         _ if lower.contains("dualsense") => ControllerKind::Ps5,
         _ if lower.contains("xbox") || lower.contains("x-box") => ControllerKind::Xbox,
         _ if lower.contains("pro controller 2") => ControllerKind::Switch2Pro,

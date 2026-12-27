@@ -41,6 +41,7 @@
           }
         ]
       },
+      "program": "app\\MiniXS.exe",
       "run": {
         "exe": "app\\run-vicelauncher.cmd",
         "args": "\"{gameExe}\"",
@@ -1077,6 +1078,7 @@
       "prep": {
         "type": "none"
       },
+      "program": "app\\bin\\larp.exe",
       "run": {
         "exe": "app\\run-vicelauncher.cmd",
         "args": "",
@@ -1765,6 +1767,7 @@
           }
         ]
       },
+      "program": "app\\vodka.exe",
       "run": {
         "exe": "app\\run-vicelauncher.cmd",
         "args": "\"{gameExe}\"",
@@ -8867,6 +8870,7 @@
           "text": "@echo off\r\nsetlocal\r\nif not defined LARP_DATA_DIR set \"LARP_DATA_DIR=%~dp0data\"\r\nset \"LARP_CACHE_DIR=%~dp0cache\"\r\nfor %%E in (\"%~dp0engine\\shadder*engine.exe\") do set \"ENGINE=%%~fE\"\r\n\"%ENGINE%\" run %* --execute\r\nexit /b %ERRORLEVEL%\r\n"
         }
       ],
+      "program": "app\\engine\\shadder*engine.exe",
       "run": {
         "exe": "app\\run-shadder.cmd",
         "args": "\"{gameExe}\"",
@@ -9607,6 +9611,7 @@
       "prep": {
         "type": "none"
       },
+      "program": "app\\larp-launcher.exe",
       "run": {
         "exe": "app\\run-vicelauncher.cmd",
         "args": "",
@@ -10666,6 +10671,7 @@
       "prep": {
         "type": "none"
       },
+      "program": "app\\bin\\legacy\\larp-legacy.exe",
       "run": {
         "exe": "app\\run-vicelauncher.cmd",
         "args": "\"{gameExe}\"",

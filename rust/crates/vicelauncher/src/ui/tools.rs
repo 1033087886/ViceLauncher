@@ -757,17 +757,41 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
 
     // ---- folders ----
     let port_folder = id.clone();
+    let change_folder = id.clone();
+    let own = vl_services::store::own_copy(settings, &id);
+    let place = match &own {
+        Some(own) => format!("Your own copy: {}", own.folder.display()),
+        None => need("Where this port is installed."),
+    };
+    let can_move = vl_services::store::recipe_for_id(&app.snapshot.catalog, &id)
+        .is_some_and(|recipe| vl_services::own_ports::supported(&recipe));
     let mut folders = vec![
-        line("Port files", need("Where this port is installed."), true, p).child(button(
-            "tools-open-port",
-            "Open",
-            when(
-                installed,
-                Box::new(move |this, _, cx| this.open_port_folder(&port_folder, cx)),
-            ),
-            p,
-            cx,
-        )),
+        line("Port files", place, true, p)
+            .children(can_move.then(|| {
+                button(
+                    "tools-own-folder",
+                    if own.is_some() {
+                        "Change"
+                    } else {
+                        "Use my copy"
+                    },
+                    Some(Box::new(move |this, _, cx| {
+                        this.pick_port_folder(&change_folder, cx);
+                    })),
+                    p,
+                    cx,
+                )
+            }))
+            .child(button(
+                "tools-open-port",
+                "Open",
+                when(
+                    installed || own.is_some(),
+                    Box::new(move |this, _, cx| this.open_port_folder(&port_folder, cx)),
+                ),
+                p,
+                cx,
+            )),
     ];
     for (button_id, title, dir) in [
         ("tools-open-saves", "Saves", save_dir),

@@ -209,10 +209,14 @@ impl InputId {
             (ControllerKind::Ps5, Start) => "Options",
             (ControllerKind::Ps5, Guide) => "PS",
             (ControllerKind::Ps5, Capture) => "Share",
-            (ControllerKind::Xbox, South) => "A",
-            (ControllerKind::Xbox, East) => "B",
-            (ControllerKind::Xbox, North) => "Y",
-            (ControllerKind::Xbox, West) => "X",
+            (ControllerKind::Xbox | ControllerKind::Generic, South) => "A",
+            (ControllerKind::Xbox | ControllerKind::Generic, East) => "B",
+            (ControllerKind::Xbox | ControllerKind::Generic, North) => "Y",
+            (ControllerKind::Xbox | ControllerKind::Generic, West) => "X",
+            (ControllerKind::Xbox | ControllerKind::Generic, L1) => "LB",
+            (ControllerKind::Xbox | ControllerKind::Generic, R1) => "RB",
+            (ControllerKind::Xbox | ControllerKind::Generic, L2) => "LT",
+            (ControllerKind::Xbox | ControllerKind::Generic, R2) => "RT",
             (ControllerKind::Xbox, Back) => "View",
             (ControllerKind::Xbox, Start) => "Menu",
             (ControllerKind::Xbox, Guide) => "Xbox",
@@ -1465,6 +1469,8 @@ mod tests {
         assert_eq!(InputId::South.label(ControllerKind::Switch2Pro), "A");
         assert_eq!(InputId::East.label(ControllerKind::Switch2Pro), "B");
         assert_eq!(InputId::L2.label(ControllerKind::Switch2Pro), "ZL");
+        assert_eq!(InputId::South.label(ControllerKind::Generic), "A");
+        assert_eq!(InputId::L1.label(ControllerKind::Xbox), "LB");
         assert_eq!(output_label(InputId::South), "A");
         assert_eq!(output_label(InputId::L1), "LB");
         assert!(InputId::GL.present_on(ControllerKind::Switch2Pro));

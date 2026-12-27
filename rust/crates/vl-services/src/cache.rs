@@ -121,6 +121,12 @@ pub fn collect_in(
             store::app_dir(local_root, settings, &port.id),
             store::game_dir(local_root, settings, &port.id),
         ] {
+            // Not between the game's own files.
+            if store::own_copy(settings, &port.id)
+                .is_some_and(|own| own.folder == root && own.is_shared(settings))
+            {
+                continue;
+            }
             for (label, path, bytes) in cache_children(&root, 1, "Local cache") {
                 push_dir(&mut dirs, &shared_paths, &label, path, bytes, false);
             }

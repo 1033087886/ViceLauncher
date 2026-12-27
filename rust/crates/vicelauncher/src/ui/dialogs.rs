@@ -196,28 +196,32 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
             }))
             .pad_focus(),
         );
+        // A list without a text field is answered by picking from it.
+        let only_list = !dialog.choices.is_empty() && dialog.fields.is_empty();
         let label = dialog.confirm_label.clone();
-        buttons = buttons.child(if dialog.danger {
-            widgets::danger_button("dialog-confirm", label, p)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.submit_dialog(window, cx);
-                }))
-                .pad_focus()
-                .into_any_element()
-        } else {
-            app.primary_button_ext(
-                "dialog-confirm",
-                label,
-                None,
-                p,
-                13.0,
-                16.0,
-                8.0,
-                None,
-                PrimaryAction::SubmitDialog,
-                cx,
-            )
-        });
+        buttons = buttons.children((!only_list).then(|| {
+            if dialog.danger {
+                widgets::danger_button("dialog-confirm", label, p)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.submit_dialog(window, cx);
+                    }))
+                    .pad_focus()
+                    .into_any_element()
+            } else {
+                app.primary_button_ext(
+                    "dialog-confirm",
+                    label,
+                    None,
+                    p,
+                    13.0,
+                    16.0,
+                    8.0,
+                    None,
+                    PrimaryAction::SubmitDialog,
+                    cx,
+                )
+            }
+        }));
     } else {
         buttons = buttons.child(
             widgets::secondary_button_sized("dialog-close", "Close", p, 12.5, 14.0, 7.0)

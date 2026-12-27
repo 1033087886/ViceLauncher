@@ -584,7 +584,7 @@ fn searching(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> D
         .items_center()
         .p(px(24.0))
         .child(controller_diagram::controller_diagram(
-            ControllerKind::Ps5,
+            app.controller_kind(),
             &PadState::default(),
             p,
         ))
@@ -1861,7 +1861,7 @@ fn save_bar(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Di
 
 pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> AnyElement {
     let device = selected(app);
-    let kind = device.map_or(ControllerKind::Ps5, |device| device.kind);
+    let kind = device.map_or_else(|| app.controller_kind(), |device| device.kind);
     let page = match app.controllers_page {
         ControllersPage::Live => match device {
             Some(device) => live_page(app, device, p, cx),
@@ -1873,7 +1873,11 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             .gap(px(12.0))
             .child(title(
                 "Buttons",
-                "Choose a button on the left, then what it should do in games on the right.",
+                if kind.is_switch() {
+                    "Choose a button on the left, then what it should do in games on the right. A, B, X and Y already do what is printed on them."
+                } else {
+                    "Choose a button on the left, then what it should do in games on the right."
+                },
                 p,
             ))
             .child(controllers_mapping::render(app, kind, device, p, cx)),

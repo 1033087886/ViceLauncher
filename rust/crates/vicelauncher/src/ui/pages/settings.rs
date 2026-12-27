@@ -481,7 +481,9 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                                     &old_settings,
                                     &id,
                                 );
-                                if !state_path.is_file() {
+                                if !state_path.is_file()
+                                    || vl_services::store::own_copy(&old_settings, &id).is_some()
+                                {
                                     continue;
                                 }
                                 let state =
@@ -511,6 +513,11 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                                 }
                             }
                             this.snapshot.settings = vl_services::store::load_settings(&root);
+                            vl_services::own_ports::restore(
+                                &root,
+                                &this.snapshot.settings,
+                                &this.snapshot.catalog,
+                            );
                             this.reload_ports();
                             this.set_status(format!("Game folder set to {}", folder.display()), true, cx);
                                 },

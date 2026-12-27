@@ -222,11 +222,20 @@ fn recipe_folder(local_root: &Path, settings: &Settings, id: &str, saves: &str) 
     let port = normalize_absolute(&absolute_or_current(&store::port_dir(
         local_root, settings, id,
     )));
-    let full = normalize_absolute(&port.join(relative));
-    if is_inside(&full, &port) {
+    let place = |relative: &str| {
+        normalize_absolute(&absolute_or_current(&store::port_path(
+            local_root,
+            settings,
+            id,
+            Path::new(relative),
+        )))
+    };
+    let full = place(relative);
+    let own = store::own_copy(settings, id).map(|own| normalize_absolute(&own.folder));
+    if is_inside(&full, &port) || own.is_some_and(|own| is_inside(&full, &own)) {
         full
     } else {
-        port.join("game").join("Saves")
+        place("game/Saves")
     }
 }
 

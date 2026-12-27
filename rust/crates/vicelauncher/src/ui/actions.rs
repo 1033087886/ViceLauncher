@@ -16,8 +16,11 @@ use super::palette::Palette;
 use super::port_screen::port_name;
 use super::state::{ControllersPage, SettingsPage, Tab};
 use super::widgets;
-use vl_core::controller::{ControllerProfile, InputId, MouseControl, MouseSource, Target};
+use vl_core::controller::{
+    ControllerKind, ControllerProfile, InputId, MouseControl, MouseSource, Target,
+};
 use vl_core::count_text;
+use vl_services::controllers::DeviceSnapshot;
 use vl_services::progress::{AppEvent, RefreshKind, Reporter};
 
 pub const BOARD_URL: &str = "https://vice.kirbybirdies.com";
@@ -264,6 +267,14 @@ pub enum DialogAction {
     },
     Uninstall {
         port_id: String,
+    },
+    /// Deletes the copy ViceLauncher installed, after the player switched to their own.
+    RemoveLauncherCopy {
+        port_id: String,
+    },
+    /// Makes ports run from folders that a search found.
+    UseFound {
+        found: Vec<vl_services::own_ports::Found>,
     },
     ProxyAddress,
     ShotMinutes,
@@ -633,6 +644,25 @@ impl LauncherApp {
         }
     }
 
+    /// The kind of controller to name buttons for: the one in use, or the last one that was.
+    pub(super) fn controller_kind(&self) -> ControllerKind {
+        let real = || {
+            self.controllers_view
+                .devices
+                .iter()
+                .filter(|device| device.id != vl_services::controllers::demo::DEMO_ID)
+        };
+        real()
+            .find(|device| self.controllers_selected.as_ref() == Some(&device.id))
+            .or_else(|| real().next())
+            .map(|device| device.kind)
+            .or_else(|| {
+                let last = self.snapshot.settings.raw(LAST_CONTROLLER)?;
+                serde_json::from_value(last.clone()).ok()
+            })
+            .unwrap_or(ControllerKind::Xbox)
+    }
+
     pub fn pump_events(&mut self, cx: &mut Context<Self>) {
         let mut changed = self.show_waiting_dialog();
         let mut mods_changed = false;
@@ -640,7 +670,23 @@ impl LauncherApp {
         self.pump_mcp(cx);
         let controller_snapshot = self.controllers.snapshot();
         if controller_snapshot != self.controllers_view {
+            // A test stays with the controller it began on.
+            let used = just_used(&self.controllers_view.devices, &controller_snapshot.devices)
+                .filter(|_| self.controllers_testing.is_none())
+                .map(|device| (device.id.clone(), device.kind));
             self.controllers_view = controller_snapshot;
+            if let Some((id, kind)) = used {
+                self.controllers_selected = Some(id);
+                if self.snapshot.settings.raw(LAST_CONTROLLER) != Some(&serde_json::json!(kind))
+                    && let Ok(settings) = vl_services::store::set_setting(
+                        &self.snapshot.local_root,
+                        LAST_CONTROLLER,
+                        serde_json::json!(kind),
+                    )
+                {
+                    self.snapshot.settings = settings;
+                }
+            }
             let shown = self.controllers_selected.as_deref();
             let devices = &self.controllers_view.devices;
             if let Some(device) = devices
@@ -836,6 +882,15 @@ impl LauncherApp {
                         && !message.trim().is_empty()
                     {
                         self.queue_dialog(DialogState::info("Driver setup", message.clone()));
+                        handled = true;
+                    }
+                    if task == "find-ports" && ok {
+                        let found = self
+                            .found_ports
+                            .lock()
+                            .ok()
+                            .and_then(|mut slot| slot.take());
+                        self.offer_found_ports(found.unwrap_or_default(), cx);
                         handled = true;
                     }
                     if task == "updates" && ok {
@@ -1097,13 +1152,7 @@ impl LauncherApp {
                             .mouse
                             .get_or_insert_with(|| MouseControl::new(MouseSource::LeftStick));
                         mouse.button = Some(input);
-                        let kind = self
-                            .controllers_view
-                            .devices
-                            .iter()
-                            .find(|device| device.id != vl_services::controllers::demo::DEMO_ID)
-                            .map(|device| device.kind)
-                            .unwrap_or(vl_core::controller::ControllerKind::Generic);
+                        let kind = self.controller_kind();
                         self.set_status(
                             format!(
                                 "Mouse control button set to {}. Hold it to steer the mouse.",
@@ -2292,6 +2341,147 @@ impl LauncherApp {
         );
     }
 
+    /// Lets the player show where a port is that they put on this PC themselves.
+    pub fn pick_port_folder(&mut self, port_id: &str, cx: &mut Context<Self>) {
+        let settings = &self.snapshot.settings;
+        let start = vl_services::store::own_copy(settings, port_id)
+            .map(|own| own.folder.to_string_lossy().into_owned())
+            .or_else(|| settings.game_folder().map(str::to_owned));
+        let id = port_id.to_owned();
+        self.pick_folder_then(
+            "Choose the folder this port is in",
+            start,
+            cx,
+            move |this, folder, cx| this.use_port_folder(&id, &folder, cx),
+        );
+    }
+
+    fn use_port_folder(&mut self, port_id: &str, folder: &std::path::Path, cx: &mut Context<Self>) {
+        let root = self.snapshot.local_root.clone();
+        let name = port_name(self, port_id);
+        let Some(recipe) = vl_services::store::recipe_for_id(&self.snapshot.catalog, port_id)
+        else {
+            return;
+        };
+        match vl_services::own_ports::use_folder(
+            &root,
+            &self.snapshot.settings,
+            port_id,
+            &recipe,
+            folder,
+        ) {
+            Ok((settings, ready)) => {
+                self.leave_install_queue(port_id);
+                self.snapshot.settings = settings;
+                self.reload_everything();
+                self.reload_tools();
+                self.set_status(
+                    if ready {
+                        format!("{name} now starts from {}", folder.display())
+                    } else {
+                        format!("Press Install to put {name} in {}", folder.display())
+                    },
+                    true,
+                    cx,
+                );
+                if ready {
+                    self.check_port_update_action(port_id, cx);
+                }
+                if ready
+                    && vl_services::own_ports::launcher_copy(
+                        &root,
+                        &self.snapshot.settings,
+                        port_id,
+                    )
+                {
+                    let mut dialog = DialogState::confirm(
+                        format!("Remove the other copy of {name}?"),
+                        format!(
+                            "{name} now starts from your folder. The copy ViceLauncher installed is still there and is not used. Removing it also removes the mods inside it. Its saves are kept in the save library first."
+                        ),
+                        "Remove it",
+                        true,
+                        DialogAction::RemoveLauncherCopy {
+                            port_id: port_id.to_owned(),
+                        },
+                    );
+                    dialog.cancel_label = "Keep both".to_owned();
+                    self.open_dialog_later(dialog, cx);
+                }
+            }
+            Err(error) => {
+                self.show_info(format!("{name} was not changed"), error);
+                cx.notify();
+            }
+        }
+    }
+
+    /// Searches this PC for ports that were installed without ViceLauncher.
+    pub fn scan_for_ports(&mut self, cx: &mut Context<Self>) {
+        const TASK: &str = "find-ports";
+        let root = self.snapshot.local_root.clone();
+        let settings = self.snapshot.settings.clone();
+        let catalog = self.snapshot.catalog.clone();
+        let ids: Vec<String> = self.ports.rows.iter().map(|row| row.id.clone()).collect();
+        let results = self.found_ports.clone();
+        self.start_task(
+            TASK,
+            "Looking for ports on this PC",
+            None,
+            RefreshKind::None,
+            cx,
+            move |reporter| {
+                let found =
+                    vl_services::own_ports::scan(&root, &settings, &catalog, &ids, |folder| {
+                        reporter.progress(None, folder.to_owned());
+                    });
+                let count = found.len();
+                if let Ok(mut slot) = results.lock() {
+                    *slot = Some(found);
+                }
+                Ok(match count {
+                    0 => "No other ports were found on this PC.".to_owned(),
+                    count => format!("Found {}.", count_text(count, "port")),
+                })
+            },
+        );
+    }
+
+    pub(super) fn offer_found_ports(
+        &mut self,
+        found: Vec<vl_services::own_ports::Found>,
+        cx: &mut Context<Self>,
+    ) {
+        if found.is_empty() {
+            self.show_info(
+                "No other ports found",
+                "The search knows a port by the name of its program, and some ports share one. If you have a port already, open it in the list and press \"I have it already\".",
+            );
+            cx.notify();
+            return;
+        }
+        let choices = found
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                (
+                    format!("{}  \u{00b7}  {}", item.name, item.folder.display()),
+                    index.to_string(),
+                )
+            })
+            .collect();
+        let mut dialog = DialogState::confirm(
+            "Ports found on this PC",
+            "Pick one to start it from where it is. Nothing is copied or moved.",
+            "Use it",
+            false,
+            DialogAction::UseFound { found },
+        )
+        .with_choices(choices);
+        dialog.cancel_label = "Close".to_owned();
+        self.open_dialog_later(dialog, cx);
+    }
+
     pub fn handle_dropped_files(
         &mut self,
         paths: &gpui::ExternalPaths,
@@ -3419,7 +3609,10 @@ impl LauncherApp {
         let id = port_id.to_owned();
         let task = format!("scan:{port_id}");
         self.start_task(&task, format!("Scanning {}", port_name(self, port_id)), None, RefreshKind::None, cx, move |reporter| {
-            let dir = vl_services::store::app_dir(&local_root, &settings, &id);
+            let dir = match vl_services::store::own_copy(&settings, &id) {
+                Some(own) if own.is_shared(&settings) && own.program.is_file() => own.program,
+                _ => vl_services::store::app_dir(&local_root, &settings, &id),
+            };
             if !dir.exists() {
                 return Err("Install the port first.".to_owned());
             }
@@ -4929,6 +5122,37 @@ impl LauncherApp {
             DialogAction::Uninstall { port_id } => {
                 self.uninstall_port(&port_id, cx);
             }
+            DialogAction::RemoveLauncherCopy { port_id } => {
+                let root = self.snapshot.local_root.clone();
+                let settings = self.snapshot.settings.clone();
+                let catalog = self.snapshot.catalog.clone();
+                let task = format!("uninstall:{port_id}");
+                self.start_task(
+                    &task,
+                    "Removing ViceLauncher's own copy",
+                    None,
+                    RefreshKind::All,
+                    cx,
+                    move |_| {
+                        vl_services::own_ports::remove_launcher_copy(
+                            &root, &settings, &catalog, &port_id,
+                        )
+                    },
+                );
+            }
+            DialogAction::UseFound { mut found } => {
+                if let Ok(picked) = value(0).parse::<usize>()
+                    && picked < found.len()
+                {
+                    let item = found.remove(picked);
+                    // Other copies of the same port are answered with this choice.
+                    found.retain(|other| other.port_id != item.port_id);
+                    self.use_port_folder(&item.port_id, &item.folder, cx);
+                    if !found.is_empty() {
+                        self.offer_found_ports(found, cx);
+                    }
+                }
+            }
             DialogAction::ProxyAddress => {
                 let raw = value(0).trim().to_owned();
                 // Like AppProxy: an http:// proxy may be typed without its scheme.
@@ -6051,11 +6275,15 @@ impl LauncherApp {
             .dialog
             .as_ref()
             .is_some_and(|dialog| dialog.choice_submits && dialog.action.is_some());
-        if let Some(dialog) = self.dialog.as_mut()
-            && let Some(field) = dialog.fields.get_mut(0)
-        {
-            field.value = value;
-            dialog.cursor = field.value.chars().count();
+        if let Some(dialog) = self.dialog.as_mut() {
+            dialog.cursor = value.chars().count();
+            match dialog.fields.get_mut(0) {
+                Some(field) => field.value = value,
+                None => dialog.fields.push(DialogField {
+                    label: String::new(),
+                    value,
+                }),
+            }
         }
         if submit {
             self.submit_dialog(window, cx);
@@ -6063,6 +6291,24 @@ impl LauncherApp {
             cx.notify();
         }
     }
+}
+
+/// The setting that remembers the kind of the last controller used.
+const LAST_CONTROLLER: &str = "lastController";
+
+/// The controller that was just connected, or had a button pressed that was up before.
+fn just_used<'a>(
+    before: &[DeviceSnapshot],
+    now: &'a [DeviceSnapshot],
+) -> Option<&'a DeviceSnapshot> {
+    now.iter()
+        .filter(|device| device.id != vl_services::controllers::demo::DEMO_ID)
+        .find(|device| {
+            before
+                .iter()
+                .find(|old| old.id == device.id)
+                .is_none_or(|old| device.state.buttons & !old.state.buttons != 0)
+        })
 }
 
 /// Saves a simple user runner under `<local_root>/runners/<id>.json`.
@@ -6208,6 +6454,30 @@ pub fn modal_backdrop_sized(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_controller_in_use_is_the_one_last_pressed_or_connected() {
+        let device = |id: &str, pressed: bool| DeviceSnapshot {
+            id: id.to_owned(),
+            state: if pressed {
+                vl_core::controller::PadState::default().press(InputId::South)
+            } else {
+                Default::default()
+            },
+            ..Default::default()
+        };
+        let used = |before: &[DeviceSnapshot], now: &[DeviceSnapshot]| {
+            just_used(before, now).map(|device| device.id.clone())
+        };
+        let up = [device("a", false), device("b", false)];
+        let down = [device("a", false), device("b", true)];
+        assert_eq!(used(&up, &down).as_deref(), Some("b"));
+        assert_eq!(used(&down, &down), None);
+        assert_eq!(used(&down, &up), None);
+        assert_eq!(used(&up[..1], &up).as_deref(), Some("b"));
+        let demo = vl_services::controllers::demo::DEMO_ID;
+        assert_eq!(used(&[], &[device(demo, true)]), None);
+    }
 
     #[test]
     fn user_runner_is_saved_with_slugged_id_and_recipe() {

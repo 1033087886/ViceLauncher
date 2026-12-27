@@ -185,12 +185,83 @@ pub fn port_dir(local_root: &Path, settings: &Settings, id: &str) -> PathBuf {
     crate::ports::workspace_path(local_root, settings).join(id.trim())
 }
 
-pub fn app_dir(local_root: &Path, settings: &Settings, id: &str) -> PathBuf {
-    port_dir(local_root, settings, id).join("app")
+/// A copy of a port that is the player's own: ViceLauncher starts it where it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnCopy {
+    pub folder: PathBuf,
+    pub program: PathBuf,
+    /// The port sits between the game's files instead of in a folder of its own.
+    in_game: bool,
 }
 
+impl OwnCopy {
+    /// True when the folder holds more than the port, so nothing may be done to it as a whole.
+    pub fn is_shared(&self, settings: &Settings) -> bool {
+        self.in_game
+            || crate::install::holds_game(&self.folder)
+            || settings
+                .game_folder()
+                .is_some_and(|game| Path::new(expand_env(game).trim()).starts_with(&self.folder))
+    }
+}
+
+pub fn own_copy(settings: &Settings, id: &str) -> Option<OwnCopy> {
+    let entry = settings
+        .raw("portFolders")
+        .and_then(Value::as_object)?
+        .iter()
+        .find_map(|(key, value)| key.eq_ignore_ascii_case(id.trim()).then_some(value))?;
+    let path = |key: &str| {
+        entry
+            .get(key)
+            .and_then(Value::as_str)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    Some(OwnCopy {
+        folder: path("folder")?,
+        program: path("program")?,
+        in_game: entry.get("in").and_then(Value::as_str) == Some("game"),
+    })
+}
+
+pub fn app_dir(local_root: &Path, settings: &Settings, id: &str) -> PathBuf {
+    match own_copy(settings, id) {
+        Some(own) if !own.in_game => own.folder,
+        _ => port_dir(local_root, settings, id).join("app"),
+    }
+}
+
+/// The game files a port was linked to, or the player's folder for a port that sits in the game.
 pub fn game_dir(local_root: &Path, settings: &Settings, id: &str) -> PathBuf {
-    port_dir(local_root, settings, id).join("game")
+    match own_copy(settings, id) {
+        Some(own) if own.in_game => own.folder,
+        _ => port_dir(local_root, settings, id).join("game"),
+    }
+}
+
+/// A path of a recipe, such as `app\\port.exe`, for this port.
+pub(crate) fn port_path(
+    local_root: &Path,
+    settings: &Settings,
+    id: &str,
+    relative: &Path,
+) -> PathBuf {
+    for (leaf, dir) in [
+        ("app", app_dir as fn(&Path, &Settings, &str) -> PathBuf),
+        ("game", game_dir),
+    ] {
+        if let Ok(rest) = relative.strip_prefix(leaf) {
+            let dir = dir(local_root, settings, id);
+            // Joining nothing would add a separator.
+            return if rest.as_os_str().is_empty() {
+                dir
+            } else {
+                dir.join(rest)
+            };
+        }
+    }
+    port_dir(local_root, settings, id).join(relative)
 }
 
 pub fn archive_dir(local_root: &Path, settings: &Settings, id: &str) -> PathBuf {
@@ -202,16 +273,18 @@ pub fn logs_dir(local_root: &Path, settings: &Settings, id: &str) -> PathBuf {
 }
 
 pub fn ensure_port_dirs(local_root: &Path, settings: &Settings, id: &str) -> Vec<PathBuf> {
-    let dirs = [
-        app_dir(local_root, settings, id),
-        game_dir(local_root, settings, id),
+    let mut dirs = vec![
         archive_dir(local_root, settings, id),
         logs_dir(local_root, settings, id),
     ];
+    if own_copy(settings, id).is_none() {
+        dirs.push(app_dir(local_root, settings, id));
+        dirs.push(game_dir(local_root, settings, id));
+    }
     for dir in &dirs {
         let _ = fs::create_dir_all(dir);
     }
-    dirs.to_vec()
+    dirs
 }
 
 pub fn output_root(local_root: &Path, settings: &Settings) -> PathBuf {

@@ -566,6 +566,36 @@ pub fn check_port_update(
     installed_ref: &str,
 ) -> Result<PortUpdateInfo, String> {
     let (mut recipe, repo) = resolve_port_repo(settings, catalog, port_id)?;
+    let own = crate::store::own_copy(settings, port_id);
+    if own.is_some() && !crate::own_ports::can_update(&recipe) {
+        return Ok(PortUpdateInfo {
+            url: web_url(&recipe, &repo),
+            version_detail: "your own copy, which you update yourself".to_owned(),
+            ..Default::default()
+        });
+    }
+    if let Some(own) = own.filter(|_| installed_ref.trim().is_empty()) {
+        let mut info = check_repo_update(local_root, settings, &recipe, &repo, port_id, "")?;
+        match crate::own_ports::version_of(&own, &info.releases) {
+            Some(tag) => {
+                let _ = crate::store::update_state(
+                    local_root,
+                    settings,
+                    port_id,
+                    &[("installedRef", Value::String(tag.clone()))],
+                );
+                return check_repo_update(local_root, settings, &recipe, &repo, port_id, &tag);
+            }
+            None => {
+                info.update_available = false;
+                info.version_detail = format!(
+                    "the version of your copy is not known · latest {}",
+                    info.latest
+                );
+                return Ok(info);
+            }
+        }
+    }
     let result = check_repo_update(local_root, settings, &recipe, &repo, port_id, installed_ref);
     if result.is_err()
         && let Some(copy) = crate::mirrors::find(&repo, settings)
