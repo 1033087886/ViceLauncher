@@ -1192,6 +1192,46 @@ fn install_url(
     Ok(format!("board:{name}"))
 }
 
+/// A file its makers publish cut into parts (recipe `source.parts`), joined and checked.
+fn download_parts(
+    parts: &[&str],
+    file: &Path,
+    expected: Option<&str>,
+    settings: &Settings,
+    log: &mut InstallLog<'_>,
+) -> Result<(), String> {
+    let expected = expected
+        .filter(|_| !parts.is_empty())
+        .ok_or("no parts to download")?;
+    let part_file = file.with_extension("part");
+    let range = log.range.get();
+    let step = (range.1 - range.0) / parts.len() as f64;
+    let result = (|| {
+        let failed = |error: std::io::Error| format!("{}: {error}", file.display());
+        let mut whole = fs::File::create(file).map_err(failed)?;
+        for (index, url) in parts.iter().enumerate() {
+            let from = range.0 + step * index as f64;
+            log.stage(from, from + step);
+            log.line(format!("Part {} of {}", index + 1, parts.len()));
+            log.download(url, &part_file, settings, 0)?;
+            let mut part = fs::File::open(&part_file).map_err(failed)?;
+            std::io::copy(&mut part, &mut whole).map_err(failed)?;
+        }
+        drop(whole);
+        if digest_matches(file, expected) {
+            Ok(())
+        } else {
+            Err("the joined file does not match its checksum".to_owned())
+        }
+    })();
+    log.stage(range.0, range.1);
+    let _ = fs::remove_file(&part_file);
+    if result.is_err() {
+        let _ = fs::remove_file(file);
+    }
+    result
+}
+
 fn fetch_url_archive(
     local_root: &Path,
     settings: &Settings,
@@ -1222,7 +1262,21 @@ fn fetch_url_archive(
         log.line("Using the archived copy.");
     } else {
         log.progress(None, format!("Downloading {name}"));
-        log.download(address, &file, settings, 0)?;
+        let parts = recipe.source.extra.get("parts").and_then(Value::as_array);
+        let parts: Vec<&str> = parts
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        if let Err(error) = download_parts(&parts, &file, expected.as_deref(), settings, log) {
+            log.cancel.check()?;
+            if !parts.is_empty() {
+                log.line(format!(
+                    "The makers' own download did not work ({error}). Using the backup copy."
+                ));
+            }
+            log.download(address, &file, settings, 0)?;
+        }
     }
 
     if let Some(expected) = expected.as_deref()
@@ -7636,6 +7690,61 @@ mod tests {
             default: Value::String(default.to_owned()),
             ..FlagSpec::default()
         }
+    }
+
+    #[test]
+    fn parts_are_joined_and_the_backup_is_used_when_they_are_wrong() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let host = format!("http://{}", server.local_addr().unwrap());
+        thread::spawn(move || {
+            for mut stream in server.incoming().flatten() {
+                let mut request = [0_u8; 2048];
+                let read = stream.read(&mut request).unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..read]).into_owned();
+                let body = match request.split(' ').nth(1).unwrap_or("") {
+                    "/a.001" => "makers",
+                    "/a.002" => " copy",
+                    "/backup.bin" => "makers copy",
+                    _ => "wrong",
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        let root = std::env::temp_dir().join(format!("vl-parts-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let whole = root.join("whole");
+        fs::write(&whole, "makers copy").unwrap();
+        let settings = Settings::parse(r#"{"virusCheck":false}"#).unwrap();
+        let (tx, _events) = mpsc::channel();
+        let reporter = Reporter::new(tx, "test", None);
+        let mut recipe = Recipe::default();
+        recipe.source.url = format!("{host}/backup.bin");
+        recipe.source.sha256 = sha256_file(&whole).unwrap();
+        for (id, second, backup_used) in [("good", "a.002", false), ("bad", "b.002", true)] {
+            recipe.source.extra.insert(
+                "parts".to_owned(),
+                json!([format!("{host}/a.001"), format!("{host}/{second}")]),
+            );
+            let log_path = root.join(id);
+            let mut log = InstallLog::new(&reporter, &log_path);
+            let (file, name) = fetch_url_archive(&root, &settings, id, &recipe, &mut log).unwrap();
+            assert_eq!(fs::read_to_string(&file).unwrap(), "makers copy");
+            assert_eq!(name, "backup.bin");
+            assert!(!file.with_extension("part").exists());
+            assert_eq!(
+                fs::read_to_string(&log_path)
+                    .unwrap()
+                    .contains("backup copy"),
+                backup_used
+            );
+        }
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
