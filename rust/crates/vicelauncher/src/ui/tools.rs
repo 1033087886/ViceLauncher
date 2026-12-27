@@ -383,6 +383,27 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
         ))
     };
     let (repair, shaders, log) = (id.clone(), id.clone(), id.clone());
+    let missing: Vec<&str> = tools
+        .runtimes
+        .iter()
+        .filter(|(_, there)| !there)
+        .map(|(path, _)| path.as_str())
+        .collect();
+    let runtimes = match (tools.runtimes.len(), missing.len()) {
+        (0, _) => "This port brings its own files, or gets them by itself.".to_owned(),
+        (all, 0) => format!("DLSS, FSR, Direct3D and the like. All {all} files are there."),
+        (_, few @ 1..=3) => format!(
+            "{} missing: {}",
+            vl_core::count_text(few, "file"),
+            missing.join(", ")
+        ),
+        (_, many) => format!(
+            "{many} files missing: {} and {} more",
+            missing[..2].join(", "),
+            many - 2
+        ),
+    };
+    let check_runtimes = id.clone();
     let fix = group(
         "icons/wrench.svg",
         ink,
@@ -406,6 +427,23 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                             &repair,
                             cx,
                             vl_services::install::repair_links,
+                        );
+                    }),
+                ),
+                p,
+                cx,
+            )),
+            line("Runtime files", need(&runtimes), false, p).child(button(
+                "tools-runtimes",
+                if missing.is_empty() { "Check" } else { "Get them" },
+                when(
+                    installed && !tools.runtimes.is_empty(),
+                    Box::new(move |this, _, cx| {
+                        this.recipe_task(
+                            "Checking runtime files",
+                            &check_runtimes,
+                            cx,
+                            vl_services::install::check_runtimes,
                         );
                     }),
                 ),

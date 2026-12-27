@@ -1780,6 +1780,15 @@ fn prep(
     log.cancel.check()?;
 
     fetch_prep_files(app, recipe, settings, log)?;
+    for pack in runtime_packs(recipe, settings) {
+        if let Err(error) = fetch_runtime_pack(app, &pack, true, settings, log) {
+            // A cancelled install stops at the check below.
+            log.line(format!(
+                "{} could not be installed: {error} The port works without it. Runtime files, in the port's Tools, tries again.",
+                pack.name
+            ));
+        }
+    }
     log.cancel.check()?;
 
     let kind = recipe.prep.kind.trim().to_ascii_lowercase();
@@ -3828,6 +3837,194 @@ fn fetch_prep_files(
     Ok(())
 }
 
+/// Files a port can use that come inside a large archive (recipe `runtimes`), such as NVIDIA's for
+/// DLSS frame generation. They are apart from `prep.files`, which older launchers read too and
+/// would save the whole archive for.
+#[derive(serde::Deserialize)]
+struct RuntimePack {
+    name: String,
+    url: String,
+    sha256: String,
+    files: Vec<PackedFile>,
+}
+
+#[derive(serde::Deserialize)]
+struct PackedFile {
+    path: String,
+    member: String,
+    sha256: String,
+}
+
+/// The packs this PC can use. All of them are for DLSS frame generation so far.
+fn runtime_packs(recipe: &Recipe, settings: &Settings) -> Vec<RuntimePack> {
+    let Some(packs) = recipe.extra.get("runtimes") else {
+        return Vec::new();
+    };
+    if vl_platform::current_os() != vl_platform::Os::Windows {
+        return Vec::new();
+    }
+    let rig = crate::score::detect_rig(settings.string("gpuAdapter"));
+    if crate::option_menu::vendor(&rig) != "NVIDIA" || !crate::option_menu::is_rtx_40_or_50(&rig) {
+        return Vec::new();
+    }
+    serde_json::from_value(packs.clone()).unwrap_or_default()
+}
+
+/// Puts the files of `pack` that are missing into `app`; with `verify`, damaged ones too.
+fn fetch_runtime_pack(
+    app: &Path,
+    pack: &RuntimePack,
+    verify: bool,
+    settings: &Settings,
+    log: &mut InstallLog<'_>,
+) -> Result<(), String> {
+    let wanted: Vec<(&PackedFile, PathBuf)> = pack
+        .files
+        .iter()
+        .filter_map(|file| Some((file, safe_join(app, &file.path)?)))
+        .filter(|(file, target)| {
+            !target.is_file() || (verify && !digest_matches(target, &file.sha256))
+        })
+        .collect();
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    log.line(format!("Fetching {}, which this port can use.", pack.name));
+    log.progress(None, format!("Downloading {}", pack.name));
+    let archive = app.join(".runtime-download.zip");
+    let result = (|| {
+        log.download(&pack.url, &archive, settings, 0)?;
+        if !digest_matches(&archive, &pack.sha256) {
+            return Err(format!(
+                "{} did not match its checksum and was deleted.",
+                pack.name
+            ));
+        }
+        log.virus_check(&archive, &pack.name, settings)?;
+        unpack_runtime_files(&archive, &wanted)
+    })();
+    let _ = fs::remove_file(&archive);
+    result?;
+    log.line(format!("{} is in place.", pack.name));
+    Ok(())
+}
+
+fn unpack_runtime_files(archive: &Path, wanted: &[(&PackedFile, PathBuf)]) -> Result<(), String> {
+    let file = File::open(archive).map_err(|error| format!("{}: {error}", archive.display()))?;
+    let mut zip =
+        ZipArchive::new(file).map_err(|error| format!("{}: {error}", archive.display()))?;
+    for (file, target) in wanted {
+        let failed = |error: String| format!("{}: {error}", target.display());
+        let mut part = target.clone().into_os_string();
+        part.push(".part");
+        let part = PathBuf::from(part);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|error| failed(error.to_string()))?;
+        }
+        let mut member = zip
+            .by_name(&file.member)
+            .map_err(|error| failed(error.to_string()))?;
+        let copied = File::create(&part).and_then(|mut out| io::copy(&mut member, &mut out));
+        let placed = match copied {
+            Err(error) => Err(error.to_string()),
+            Ok(_) if !digest_matches(&part, &file.sha256) => {
+                Err("the file did not match its checksum".to_owned())
+            }
+            Ok(_) => fs::rename(&part, target).map_err(|error| error.to_string()),
+        };
+        if let Err(error) = placed {
+            let _ = fs::remove_file(&part);
+            return Err(failed(error));
+        }
+    }
+    Ok(())
+}
+
+/// Every runtime file this PC needs for a port, and whether it is there.
+pub fn runtime_files(
+    local_root: &Path,
+    settings: &Settings,
+    port_id: &str,
+    recipe: &Recipe,
+) -> Vec<(String, bool)> {
+    let app = crate::store::app_dir(local_root, settings, port_id.trim());
+    let windows = vl_platform::current_os() == vl_platform::Os::Windows;
+    let single = recipe
+        .prep
+        .files
+        .iter()
+        .filter(|file| windows || !prep_file_windows_only(file))
+        .map(|file| file.path.clone());
+    let packed = runtime_packs(recipe, settings)
+        .into_iter()
+        .flat_map(|pack| pack.files)
+        .map(|file| file.path);
+    single
+        .chain(packed)
+        .filter_map(|path| {
+            let there = safe_join(&app, &path)?.is_file();
+            Some((path, there))
+        })
+        .collect()
+}
+
+/// Checks every runtime file of a port against its checksum and fetches the bad and missing ones.
+pub fn check_runtimes(
+    local_root: &Path,
+    settings: &Settings,
+    port_id: &str,
+    recipe: &Recipe,
+    progress: &Reporter,
+) -> Result<String, String> {
+    let id = port_id.trim();
+    if is_running_anywhere(local_root, settings, id) || is_installing(id) {
+        return Err("Stop the port, or wait for its install to finish, first.".to_owned());
+    }
+    let missing = runtime_files(local_root, settings, id, recipe)
+        .iter()
+        .filter(|(_, there)| !there)
+        .count();
+    let app = crate::store::app_dir(local_root, settings, id);
+    let log_path = crate::store::logs_dir(local_root, settings, id).join("install.log");
+    let mut log = InstallLog::new(progress, &log_path);
+    fetch_prep_files(&app, recipe, settings, &mut log)?;
+    log.stage(0.0, 100.0);
+    for pack in runtime_packs(recipe, settings) {
+        fetch_runtime_pack(&app, &pack, true, settings, &mut log)?;
+    }
+    Ok(if missing == 0 {
+        "All runtime files are there and match their checksums.".to_owned()
+    } else {
+        format!(
+            "{} fetched. All runtime files are there now.",
+            vl_core::count_text(missing, "missing file")
+        )
+    })
+}
+
+/// Before a start: brings what an earlier version of the launcher did not install. The port also
+/// runs without it, so a failure is only noted.
+fn add_missing_runtimes(
+    local_root: &Path,
+    settings: &Settings,
+    id: &str,
+    recipe: &Recipe,
+    progress: &Reporter,
+) {
+    // Nothing is put into the player's own folder without being asked.
+    if crate::store::own_copy(settings, id).is_some() {
+        return;
+    }
+    let app = crate::store::app_dir(local_root, settings, id);
+    let log_path = crate::store::logs_dir(local_root, settings, id).join("launch.log");
+    let mut log = InstallLog::new(progress, &log_path);
+    for pack in runtime_packs(recipe, settings) {
+        if let Err(error) = fetch_runtime_pack(&app, &pack, false, settings, &mut log) {
+            log.line(format!("{} is not there yet: {error}", pack.name));
+        }
+    }
+}
+
 fn prep_file_windows_only(file: &PrepFile) -> bool {
     file.extra
         .get("windowsOnly")
@@ -5657,6 +5854,7 @@ pub fn launch(
         let mut install_log = InstallLog::new(progress, &log_path);
         ensure_linux_d3dcompiler(&app_dir, settings, &mut install_log)?;
     }
+    add_missing_runtimes(local_root, settings, id, &recipe, progress);
     #[cfg(not(target_os = "windows"))]
     if id.eq_ignore_ascii_case("pengvin") {
         ensure_pengvin_runtime(local_root, settings, &recipe, &exe, &work, progress)?;
@@ -7575,6 +7773,83 @@ mod tests {
         assert_eq!(env["COROQ_VRAM_SPILL"], "0");
         assert!(!env.contains_key("COROQ_OTHER"));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn ports_are_told_where_their_dlss_files_are() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let runners =
+            vl_core::runner::parse_runners(&fs::read_to_string(root.join("runners.json")).unwrap())
+                .unwrap();
+        for id in ["vodka-continued", "recompdev-tequila", "whiskey"] {
+            let recipe = &runners
+                .iter()
+                .find(|runner| runner.id == id)
+                .unwrap()
+                .recipe;
+            let mut env = BTreeMap::new();
+            let folders = [
+                ("{game}", Path::new("G")),
+                ("{app}", Path::new("A")),
+                ("{logs}", Path::new("L")),
+            ];
+            add_port_env(&mut env, recipe, folders, &|path| {
+                path.to_string_lossy().into_owned()
+            });
+            assert_eq!(env["LARP_DLSS_PATH"], "A\\dlss", "{id}");
+            assert!(
+                recipe
+                    .prep
+                    .files
+                    .iter()
+                    .any(|file| file.path == "dlss/nvngx_dlss.dll")
+            );
+        }
+        for id in ["vodka-continued", "vodka", "recompdev-tequila"] {
+            let recipe = &runners
+                .iter()
+                .find(|runner| runner.id == id)
+                .unwrap()
+                .recipe;
+            let packs: Vec<RuntimePack> =
+                serde_json::from_value(recipe.extra["runtimes"].clone()).unwrap();
+            let files: Vec<_> = packs[0].files.iter().map(|file| &file.path).collect();
+            for name in ["sl.interposer.dll", "sl.dlss_g.dll", "nvngx_dlssg.dll"] {
+                assert!(files.contains(&&format!("streamline/{name}")), "{id}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_runtime_file_that_does_not_match_is_not_put_in_place() {
+        use sha2::{Digest, Sha256};
+        let root = std::env::temp_dir().join(format!("vl-pack-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let zip = root.join("pack.zip");
+        let mut writer = zip::ZipWriter::new(File::create(&zip).unwrap());
+        writer
+            .start_file("bin/a.dll", zip::write::FileOptions::default())
+            .unwrap();
+        writer.write_all(b"new").unwrap();
+        writer.finish().unwrap();
+        let file = |sha256: String| PackedFile {
+            path: "sl/a.dll".to_owned(),
+            member: "bin/a.dll".to_owned(),
+            sha256,
+        };
+        let target = root.join("sl/a.dll");
+        let bad = file("00".repeat(32));
+        assert!(unpack_runtime_files(&zip, &[(&bad, target.clone())]).is_err());
+        assert_eq!(fs::read_dir(root.join("sl")).unwrap().count(), 0);
+        let sum: String = Sha256::digest(b"new")
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let good = file(sum);
+        unpack_runtime_files(&zip, &[(&good, target.clone())]).unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "new");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -1768,6 +1768,65 @@
         ]
       },
       "program": "app\\vodka.exe",
+      "runtimes": [
+        {
+          "name": "NVIDIA Streamline 2.14.16",
+          "url": "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip",
+          "sha256": "32041e51db0cab709a271b72a352281b690c2abbd669a827809401a5dd23956b",
+          "files": [
+            {
+              "path": "streamline/sl.interposer.dll",
+              "member": "bin/x64/sl.interposer.dll",
+              "sha256": "b1d7395aebd7b9722841d64dcf7433680020b6a8e421f851c16d5ba0c2182edf"
+            },
+            {
+              "path": "streamline/sl.common.dll",
+              "member": "bin/x64/sl.common.dll",
+              "sha256": "38eea3b4209afc455636ea372b5933d65fcc13becec6c84d101dcfc4d8648f75"
+            },
+            {
+              "path": "streamline/sl.dlss_g.dll",
+              "member": "bin/x64/sl.dlss_g.dll",
+              "sha256": "3ed9538df724993bea8a050195a6a78b9c8c8a566d5b05ade477aab3c390e90f"
+            },
+            {
+              "path": "streamline/sl.reflex.dll",
+              "member": "bin/x64/sl.reflex.dll",
+              "sha256": "443577e869352436ff7ec8f4d9c90418d3e95368436ce219261e0f4f07a38122"
+            },
+            {
+              "path": "streamline/sl.pcl.dll",
+              "member": "bin/x64/sl.pcl.dll",
+              "sha256": "5698c38e722318681f215c9fe68e45b9bedd51378acc699d8eee26e961e57770"
+            },
+            {
+              "path": "streamline/nvngx_dlssg.dll",
+              "member": "bin/x64/nvngx_dlssg.dll",
+              "sha256": "8d59d49b36410dd6b62fef2503a5871d347415bd85d943fa0848563a95dd50c7"
+            },
+            {
+              "path": "streamline/license.txt",
+              "member": "license.txt",
+              "sha256": "7b6f23e7d6f3ad6292f9308d2b42cdc3d82ae4e9b2abb55f230279d83bedd43d"
+            },
+            {
+              "path": "streamline/3rd-party-licenses.md",
+              "member": "3rd-party-licenses.md",
+              "sha256": "cb251639994465f31d2178c16acedf1ff4f9cef1c370a09782ed36d4c86c1dca"
+            },
+            {
+              "path": "streamline/nvngx_dlss.license.txt",
+              "member": "bin/x64/nvngx_dlss.license.txt",
+              "sha256": "3027f23ca5a46dd9cb8183fbd522983a86f64d7daac5982912bf9f214671f294"
+            },
+            {
+              "path": "streamline/reflex.license.txt",
+              "member": "bin/x64/reflex.license.txt",
+              "sha256": "ebf83c07fb3b2939908c3795d887afde3161c89a28ba391724efc784ce1bdabe"
+            }
+          ]
+        }
+      ],
       "run": {
         "exe": "app\\run-vicelauncher.cmd",
         "args": "\"{gameExe}\"",
@@ -2319,7 +2378,7 @@
         {
           "key": "LARP_FRAME_GENERATION",
           "label": "Frame generation",
-          "desc": "Extra pictures between real frames. FSR works with this install. DLSS and XeSS need more files, which the port's own launcher can fetch under System, Runtimes.",
+          "desc": "Extra pictures between real frames. FSR works with this install. DLSS works on RTX 40 and 50 cards, whose files ViceLauncher installs. XeSS needs more files, which the port's own launcher can fetch under System, Runtimes.",
           "kind": "Env",
           "default": "",
           "value": "2x",
@@ -3726,6 +3785,69 @@
           }
         ]
       },
+      "runtimes": [
+        {
+          "name": "NVIDIA Streamline 2.14.16",
+          "url": "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip",
+          "sha256": "32041e51db0cab709a271b72a352281b690c2abbd669a827809401a5dd23956b",
+          "files": [
+            {
+              "path": "streamline/sl.interposer.dll",
+              "member": "bin/x64/sl.interposer.dll",
+              "sha256": "b1d7395aebd7b9722841d64dcf7433680020b6a8e421f851c16d5ba0c2182edf"
+            },
+            {
+              "path": "streamline/sl.common.dll",
+              "member": "bin/x64/sl.common.dll",
+              "sha256": "38eea3b4209afc455636ea372b5933d65fcc13becec6c84d101dcfc4d8648f75"
+            },
+            {
+              "path": "streamline/sl.dlss_g.dll",
+              "member": "bin/x64/sl.dlss_g.dll",
+              "sha256": "3ed9538df724993bea8a050195a6a78b9c8c8a566d5b05ade477aab3c390e90f"
+            },
+            {
+              "path": "streamline/sl.reflex.dll",
+              "member": "bin/x64/sl.reflex.dll",
+              "sha256": "443577e869352436ff7ec8f4d9c90418d3e95368436ce219261e0f4f07a38122"
+            },
+            {
+              "path": "streamline/sl.pcl.dll",
+              "member": "bin/x64/sl.pcl.dll",
+              "sha256": "5698c38e722318681f215c9fe68e45b9bedd51378acc699d8eee26e961e57770"
+            },
+            {
+              "path": "streamline/nvngx_dlssg.dll",
+              "member": "bin/x64/nvngx_dlssg.dll",
+              "sha256": "8d59d49b36410dd6b62fef2503a5871d347415bd85d943fa0848563a95dd50c7"
+            },
+            {
+              "path": "streamline/license.txt",
+              "member": "license.txt",
+              "sha256": "7b6f23e7d6f3ad6292f9308d2b42cdc3d82ae4e9b2abb55f230279d83bedd43d"
+            },
+            {
+              "path": "streamline/3rd-party-licenses.md",
+              "member": "3rd-party-licenses.md",
+              "sha256": "cb251639994465f31d2178c16acedf1ff4f9cef1c370a09782ed36d4c86c1dca"
+            },
+            {
+              "path": "streamline/nvngx_dlss.license.txt",
+              "member": "bin/x64/nvngx_dlss.license.txt",
+              "sha256": "3027f23ca5a46dd9cb8183fbd522983a86f64d7daac5982912bf9f214671f294"
+            },
+            {
+              "path": "streamline/reflex.license.txt",
+              "member": "bin/x64/reflex.license.txt",
+              "sha256": "ebf83c07fb3b2939908c3795d887afde3161c89a28ba391724efc784ce1bdabe"
+            }
+          ]
+        }
+      ],
+      "launchEnv": {
+        "LARP_DLSS_PATH": "{app}\\dlss",
+        "LARP_FSR_PATH": "{app}\\fsr"
+      },
       "run": {
         "exe": "app\\vodka-continued.exe",
         "args": "run \"{gameExe}\" --execute",
@@ -4285,7 +4407,7 @@
         {
           "key": "LARP_FRAME_GENERATION",
           "label": "Frame generation",
-          "desc": "Extra pictures between real frames. FSR works with this install. DLSS and XeSS need more files, which the port's own launcher can fetch under System, Runtimes.",
+          "desc": "Extra pictures between real frames. FSR works with this install. DLSS works on RTX 40 and 50 cards, whose files ViceLauncher installs. XeSS needs more files, which the port's own launcher can fetch under System, Runtimes.",
           "kind": "Env",
           "default": "",
           "value": "2x",
@@ -5694,6 +5816,65 @@
           }
         ]
       },
+      "runtimes": [
+        {
+          "name": "NVIDIA Streamline 2.14.16",
+          "url": "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip",
+          "sha256": "32041e51db0cab709a271b72a352281b690c2abbd669a827809401a5dd23956b",
+          "files": [
+            {
+              "path": "streamline/sl.interposer.dll",
+              "member": "bin/x64/sl.interposer.dll",
+              "sha256": "b1d7395aebd7b9722841d64dcf7433680020b6a8e421f851c16d5ba0c2182edf"
+            },
+            {
+              "path": "streamline/sl.common.dll",
+              "member": "bin/x64/sl.common.dll",
+              "sha256": "38eea3b4209afc455636ea372b5933d65fcc13becec6c84d101dcfc4d8648f75"
+            },
+            {
+              "path": "streamline/sl.dlss_g.dll",
+              "member": "bin/x64/sl.dlss_g.dll",
+              "sha256": "3ed9538df724993bea8a050195a6a78b9c8c8a566d5b05ade477aab3c390e90f"
+            },
+            {
+              "path": "streamline/sl.reflex.dll",
+              "member": "bin/x64/sl.reflex.dll",
+              "sha256": "443577e869352436ff7ec8f4d9c90418d3e95368436ce219261e0f4f07a38122"
+            },
+            {
+              "path": "streamline/sl.pcl.dll",
+              "member": "bin/x64/sl.pcl.dll",
+              "sha256": "5698c38e722318681f215c9fe68e45b9bedd51378acc699d8eee26e961e57770"
+            },
+            {
+              "path": "streamline/nvngx_dlssg.dll",
+              "member": "bin/x64/nvngx_dlssg.dll",
+              "sha256": "8d59d49b36410dd6b62fef2503a5871d347415bd85d943fa0848563a95dd50c7"
+            },
+            {
+              "path": "streamline/license.txt",
+              "member": "license.txt",
+              "sha256": "7b6f23e7d6f3ad6292f9308d2b42cdc3d82ae4e9b2abb55f230279d83bedd43d"
+            },
+            {
+              "path": "streamline/3rd-party-licenses.md",
+              "member": "3rd-party-licenses.md",
+              "sha256": "cb251639994465f31d2178c16acedf1ff4f9cef1c370a09782ed36d4c86c1dca"
+            },
+            {
+              "path": "streamline/nvngx_dlss.license.txt",
+              "member": "bin/x64/nvngx_dlss.license.txt",
+              "sha256": "3027f23ca5a46dd9cb8183fbd522983a86f64d7daac5982912bf9f214671f294"
+            },
+            {
+              "path": "streamline/reflex.license.txt",
+              "member": "bin/x64/reflex.license.txt",
+              "sha256": "ebf83c07fb3b2939908c3795d887afde3161c89a28ba391724efc784ce1bdabe"
+            }
+          ]
+        }
+      ],
       "run": {
         "exe": "app\\tequila.exe",
         "args": "run \"{gameExe}\" --execute",
@@ -5701,6 +5882,8 @@
       },
       "launchEnv": {
         "LARP_GAME_DIR": "{game}",
+        "LARP_DLSS_PATH": "{app}\\dlss",
+        "LARP_FSR_PATH": "{app}\\fsr",
         "LARP_SHADER_REPLACE": "{app}\\shader-replace",
         "LARP_RT": "hardware",
         "LARP_MIP_BIAS": "stable"
@@ -6171,7 +6354,7 @@
         {
           "key": "LARP_FRAME_GENERATION",
           "label": "Frame generation",
-          "desc": "Extra pictures between real frames. FSR works with this install. DLSS and XeSS need more files, which the port's own launcher can fetch under System, Runtimes.",
+          "desc": "Extra pictures between real frames. FSR works with this install. DLSS works on RTX 40 and 50 cards, whose files ViceLauncher installs. XeSS needs more files, which the port's own launcher can fetch under System, Runtimes.",
           "kind": "Env",
           "default": "",
           "value": "2x",
@@ -8665,6 +8848,9 @@
             "sha256": "1c040b8271b37e5076359f8fd54240e371114112924d2df81ef87c7d6a1dfdfd"
           }
         ]
+      },
+      "launchEnv": {
+        "LARP_DLSS_PATH": "{app}\\dlss"
       },
       "run": {
         "exe": "app\\whiskey.exe",

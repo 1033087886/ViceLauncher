@@ -482,6 +482,8 @@ pub struct ToolsView {
     pub latest: String,
     pub installed_ref: String,
     pub shaders_prepared: bool,
+    /// Each runtime file the port needs on this PC, and whether it is there.
+    pub runtimes: Vec<(String, bool)>,
     pub running: bool,
 }
 
@@ -1511,6 +1513,7 @@ impl LauncherApp {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned();
+        let runtimes = vl_services::install::runtime_files(root, settings, &port_id, &recipe);
         let shaders_prepared = planted.is_some_and(|value| {
             !value.trim().is_empty() && value.eq_ignore_ascii_case(&installed_ref)
         });
@@ -1529,6 +1532,7 @@ impl LauncherApp {
             tools.repo_override = repo_override;
             tools.installed_ref = installed_ref;
             tools.shaders_prepared = shaders_prepared;
+            tools.runtimes = runtimes;
             tools.update_available = update.as_ref().is_some_and(|info| info.update_available);
             tools.latest = update.map(|info| info.latest).unwrap_or_default();
             tools.running = anywhere;
