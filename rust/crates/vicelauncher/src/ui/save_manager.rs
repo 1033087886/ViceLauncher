@@ -58,8 +58,8 @@ fn small_button(
 fn badge(text: impl Into<SharedString>, p: &Palette) -> Div {
     let text = text.into();
     let tone = match text.as_ref() {
-        "AUTO" => widgets::Tone::Info,
-        "READY" => widgets::Tone::Success,
+        "自动备份" => widgets::Tone::Info,
+        "可用" => widgets::Tone::Success,
         _ => widgets::Tone::Neutral,
     };
     widgets::status_chip(text, tone, p).mr(px(8.0))
@@ -139,7 +139,7 @@ fn row_shell(
 }
 
 fn story_chip(progress: &str, p: &Palette) -> Div {
-    widgets::status_chip(format!("STORY {progress}"), widgets::Tone::Info, p).mr(px(8.0))
+    widgets::status_chip(format!("剧情进度 {progress}"), widgets::Tone::Info, p).mr(px(8.0))
 }
 
 fn section_note(text: &'static str, p: &Palette) -> Div {
@@ -160,7 +160,7 @@ fn sync_card(
     div()
         .id("save-sync-toggle")
         .role(Role::Button)
-        .aria_label("Sync saves across all ports")
+        .aria_label("在所有移植版之间同步存档")
         .cursor_pointer()
         .flex()
         .items_center()
@@ -192,9 +192,9 @@ fn sync_card(
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(if enabled { p.success } else { p.text }))
                         .child(if enabled {
-                            "Save sync is ON"
+                            "存档同步已开启"
                         } else {
-                            "Sync saves across all ports"
+                            "在所有移植版之间同步存档"
                         }),
                 )
                 .child(
@@ -203,9 +203,9 @@ fn sync_card(
                         .text_size(px(11.0))
                         .text_color(rgb(p.muted))
                         .child(if enabled {
-                            "Each port uses the save chosen for it. Overridden saves are backed up first."
+                            "各移植版将使用为其选择的存档。覆盖前会先备份原存档。"
                         } else {
-                            "Use one kept save in every port."
+                            "让所有移植版共用存档库中的同一份存档。"
                         }),
                 )
                 .child(
@@ -215,9 +215,9 @@ fn sync_card(
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.warn))
                         .child(if enabled {
-                            "Warning: Save sync is on. Each port's save is overwritten by its chosen save. Backups are kept first."
+                            "注意：已开启存档同步。各移植版的原存档会先备份，再由所选存档覆盖。"
                         } else {
-                            "Warning: turning this on overwrites each port's save with the chosen save. Backups are kept first."
+                            "注意：开启后会先备份各移植版的原存档，再用所选存档覆盖。"
                         }),
                 ),
         )
@@ -266,7 +266,7 @@ fn slot_list_row(
         row.archive.clone()
     };
     let slot = archive.clone();
-    let restore = small_button(format!("save-{section}-{index}-restore"), "Restore", 0, p)
+    let restore = small_button(format!("save-{section}-{index}-restore"), "恢复", 0, p)
         .on_click(cx.listener({
             let port_id = port_id.clone();
             let slot = slot.clone();
@@ -277,7 +277,7 @@ fn slot_list_row(
         }))
         .pad_focus()
         .into_any_element();
-    let export = small_button(format!("save-{section}-{index}-export"), "Export…", 1, p)
+    let export = small_button(format!("save-{section}-{index}-export"), "导出…", 1, p)
         .on_click(cx.listener({
             let port_id = port_id.clone();
             let slot = slot.clone();
@@ -285,7 +285,7 @@ fn slot_list_row(
         }))
         .pad_focus()
         .into_any_element();
-    let rename = small_button(format!("save-{section}-{index}-rename"), "Rename…", 1, p)
+    let rename = small_button(format!("save-{section}-{index}-rename"), "重命名…", 1, p)
         .on_click(cx.listener({
             let port_id = port_id.clone();
             let slot = slot.clone();
@@ -294,11 +294,11 @@ fn slot_list_row(
             move |this, _, window, cx| {
                 this.open_dialog(
                     super::actions::DialogState::prompt(
-                        format!("Rename {name}"),
-                        "Changes the name and note shown for this save.",
-                        &["Name", "Note"],
+                        format!("重命名“{name}”"),
+                        "修改此存档的显示名称和备注。",
+                        &["名称", "备注"],
                         &[&name, &note],
-                        "Save",
+                        "保存",
                         super::actions::DialogAction::RenameSlot {
                             port_id: port_id.clone(),
                             slot: slot.clone(),
@@ -311,7 +311,7 @@ fn slot_list_row(
         }))
         .pad_focus()
         .into_any_element();
-    let delete = small_button(format!("save-{section}-{index}-delete"), "Delete", 2, p)
+    let delete = small_button(format!("save-{section}-{index}-delete"), "删除", 2, p)
         .on_click(cx.listener({
             let port_id = port_id.clone();
             let slot = slot.clone();
@@ -319,9 +319,9 @@ fn slot_list_row(
             move |this, _, window, cx| {
                 this.open_dialog(
                     super::actions::DialogState::confirm(
-                        format!("Delete {name}?"),
-                        "This removes the zip from your saves library. The current save folder is not changed.",
-                        "Delete",
+                        format!("要删除“{name}”吗？"),
+                        "将从存档库中删除此压缩包。当前存档文件夹中的内容会保留。",
+                        "删除",
                         true,
                         super::actions::DialogAction::DeleteSlot {
                             port_id: port_id.clone(),
@@ -366,7 +366,7 @@ fn add_row(
     let title = title_with_badge(row.name.clone(), port_badge, progress, p);
     let add = small_button(
         format!("save-{section}-{index}-add"),
-        "Add to my saves",
+        "添加到我的存档",
         0,
         p,
     )
@@ -417,7 +417,7 @@ fn auto_row(
         row.archive.clone()
     };
     let slot = archive.clone();
-    let restore = small_button(format!("save-{section}-{index}-restore"), "Restore", 0, p)
+    let restore = small_button(format!("save-{section}-{index}-restore"), "恢复", 0, p)
         .on_click(cx.listener({
             let port_id = port_id.clone();
             let slot = slot.clone();
@@ -428,7 +428,7 @@ fn auto_row(
         }))
         .pad_focus()
         .into_any_element();
-    let export = small_button(format!("save-{section}-{index}-export"), "Export…", 1, p)
+    let export = small_button(format!("save-{section}-{index}-export"), "导出…", 1, p)
         .on_click(cx.listener({
             let port_id = port_id.clone();
             let slot = slot.clone();
@@ -436,7 +436,7 @@ fn auto_row(
         }))
         .pad_focus()
         .into_any_element();
-    let delete = small_button(format!("save-{section}-{index}-delete"), "Delete", 2, p)
+    let delete = small_button(format!("save-{section}-{index}-delete"), "删除", 2, p)
         .on_click(cx.listener({
             let port_id = port_id.clone();
             let slot = slot.clone();
@@ -444,9 +444,9 @@ fn auto_row(
             move |this, _, window, cx| {
                 this.open_dialog(
                     super::actions::DialogState::confirm(
-                        format!("Delete {name}?"),
-                        "This removes the automatic backup zip from disk.",
-                        "Delete",
+                        format!("要删除“{name}”吗？"),
+                        "将从磁盘中删除此自动备份压缩包。",
+                        "删除",
                         true,
                         super::actions::DialogAction::DeleteAuto {
                             port_id: port_id.clone(),
@@ -464,7 +464,7 @@ fn auto_row(
         format!("save-{section}-row-{index}"),
         title_with_badge(
             row.name.clone(),
-            Some("AUTO".to_owned()),
+            Some("自动备份".to_owned()),
             row.progress.as_deref(),
             p,
         ),
@@ -482,9 +482,9 @@ fn sync_port_row(
 ) -> AnyElement {
     let port_id = row.port_id.clone();
     let choose_label = if row.key.is_empty() {
-        "Choose save…"
+        "选择存档…"
     } else {
-        "Change save…"
+        "更换存档…"
     };
     let choose = small_button(format!("save-sync-{index}-choose"), choose_label, 0, p)
         .on_click(cx.listener(move |this, _, window, cx| {
@@ -501,12 +501,12 @@ fn sync_port_row(
             .child(row.port_name.clone()),
     );
     if row.missing {
-        title = title.child(widgets::status_chip("MISSING", widgets::Tone::Warning, p));
+        title = title.child(widgets::status_chip("已丢失", widgets::Tone::Warning, p));
     }
     row_shell(
         format!("save-sync-row-{index}"),
         title,
-        format!("Uses: {}", row.label),
+        format!("使用存档：{}", row.label),
         vec![choose],
         p,
     )
@@ -554,7 +554,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 .child(super::port_screen::back_button("save-back", app, p, cx))
                 .when(data.sync_enabled, |this| {
                     this.child(widgets::status_chip(
-                        "SAVE SYNC ON",
+                        "存档同步已开启",
                         widgets::Tone::Success,
                         p,
                     ))
@@ -566,7 +566,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .child(widgets::eyebrow("SAVE MANAGER", p)),
+                .child(widgets::eyebrow("存档管理", p)),
         )
         .child(
             div()
@@ -603,7 +603,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                                 .flex()
                                 .items_center()
                                 .gap(px(8.0))
-                                .child(widgets::eyebrow("BEST SAVE", p))
+                                .child(widgets::eyebrow("最高剧情进度", p))
                                 .when(!best_meta.is_empty(), |this| {
                                     this.child(
                                         div()
@@ -657,7 +657,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     .min_w(px(0.0))
                     .flex()
                     .flex_col()
-                    .child(widgets::eyebrow("SAVE FOLDER", p))
+                    .child(widgets::eyebrow("存档文件夹", p))
                     .child(
                         div()
                             .mt(px(4.0))
@@ -686,7 +686,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         this.child(
                             widgets::ghost_button_sized(
                                 "save-use-recipe",
-                                "Use the port's own folder",
+                                "使用移植版自带的文件夹",
                                 p,
                                 11.0,
                                 8.0,
@@ -702,7 +702,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         widgets::secondary_icon_button_sized(
                             "save-change",
                             "icons/folder.svg",
-                            "Change folder",
+                            "更改文件夹",
                             p,
                             11.5,
                             10.0,
@@ -731,7 +731,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 .gap(px(8.0))
                 .child(app.primary_button_ext(
                     "save-current",
-                    "Save current",
+                    "备份当前存档",
                     Some("icons/save.svg"),
                     p,
                     13.0,
@@ -745,7 +745,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     widgets::secondary_icon_button_sized(
                         "save-import-zip",
                         "icons/package.svg",
-                        "Import zip",
+                        "导入 ZIP",
                         p,
                         13.0,
                         12.0,
@@ -760,7 +760,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     widgets::secondary_icon_button_sized(
                         "save-import-folder",
                         "icons/folder.svg",
-                        "Import folder",
+                        "导入文件夹",
                         p,
                         13.0,
                         12.0,
@@ -781,7 +781,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     widgets::ghost_icon_button(
                         "save-my-folder",
                         "icons/folder.svg",
-                        "My saves folder",
+                        "我的存档文件夹",
                         p,
                     )
                     .on_click(cx.listener({
@@ -790,10 +790,10 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                             let _ = std::fs::create_dir_all(&dir);
                             match vl_platform::open_path(&dir) {
                                 Ok(()) => {
-                                    this.set_status(format!("Opened {}", dir.display()), true, cx)
+                                    this.set_status(format!("已打开 {}", dir.display()), true, cx)
                                 }
                                 Err(error) => {
-                                    this.show_info("Could not open the saves folder", error);
+                                    this.show_info("无法打开“我的存档”文件夹", error);
                                     cx.notify();
                                 }
                             }
@@ -805,7 +805,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     widgets::ghost_icon_button(
                         "save-open-folder",
                         "icons/folder.svg",
-                        "Open save folder",
+                        "打开存档文件夹",
                         p,
                     )
                     .on_click(cx.listener({
@@ -814,10 +814,10 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                             let _ = std::fs::create_dir_all(&dir);
                             match vl_platform::open_path(&dir) {
                                 Ok(()) => {
-                                    this.set_status(format!("Opened {}", dir.display()), true, cx)
+                                    this.set_status(format!("已打开 {}", dir.display()), true, cx)
                                 }
                                 Err(error) => {
-                                    this.show_info("Could not open the save folder", error);
+                                    this.show_info("无法打开存档文件夹", error);
                                     cx.notify();
                                 }
                             }
@@ -836,24 +836,24 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .pb(px(24.0));
     library = library.child(section_head(
         "save-head-slots",
-        "MY SAVES",
+        "我的存档",
         Some(if data.slots.len() == 1 {
-            "1 kept".to_owned()
+            "已保存 1 份".to_owned()
         } else {
-            format!("{} kept", data.slots.len())
+            format!("已保存 {} 份", data.slots.len())
         }),
         true,
         p,
     ));
     library = library.child(section_note(
-        "Kept copies of this port's saves. Restore one to load it into the game.",
+        "这里是你为此移植版保留的存档副本。恢复一份存档即可在游戏中使用。",
         p,
     ));
     if data.slots.is_empty() {
         library = library.child(
             widgets::empty_state(
                 "icons/save.svg",
-                "Keep a copy of your save before you try something risky.",
+                "进行可能影响存档的操作前，请先备份当前存档。",
                 "",
                 p,
             )
@@ -862,7 +862,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     widgets::secondary_icon_button(
                         "save-empty-keep",
                         "icons/save.svg",
-                        "Save current",
+                        "备份当前存档",
                         p,
                     )
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -880,11 +880,11 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
 
     library = library.child(section_head(
         "save-head-sync",
-        "SAVE SYNC",
+        "存档同步",
         Some(if data.sync_enabled {
-            "ON".to_owned()
+            "已开启".to_owned()
         } else {
-            "OFF".to_owned()
+            "已关闭".to_owned()
         }),
         false,
         p,
@@ -898,7 +898,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             .filter(|row| !row.key.is_empty() && !row.missing)
             .map(|row| row.port_id.clone())
             .collect();
-        let sync_all = small_button("save-sync-all", "Sync all now", 0, p)
+        let sync_all = small_button("save-sync-all", "立即全部同步", 0, p)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.sync_save_ports_action(assigned_ports.clone(), cx);
             }))
@@ -918,8 +918,8 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         .line_height(px(16.0))
                         .text_color(rgb(p.muted))
                         .child(format!(
-                            "Choose the save each of the {sync_ports_count} port{} should use. Choosing one replaces that port's save and backs up its old saves first.",
-                            if sync_ports_count == 1 { "" } else { "s" }
+                            "请为 {sync_ports_count} 个移植版{}选择存档。选定后会先备份该移植版的原存档，再用所选存档替换。",
+                            if sync_ports_count == 1 { "" } else { "分别" }
                         )),
                 )
                 .child(sync_all),
@@ -927,7 +927,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         if data.sync_choices.is_empty() {
             library = library.child(widgets::empty_note(
                 "icons/save.svg",
-                "No kept saves yet. Save a port's current save, then choose it here.",
+                "存档库中还没有存档。请先备份某个移植版的当前存档，再在这里选择。",
                 p,
             ));
         } else {
@@ -940,11 +940,11 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
     if !data.autos.is_empty() {
         library = library.child(section_head(
             "save-head-autos",
-            "AUTOMATIC BACKUPS",
+            "自动备份",
             Some(if data.autos.len() == 1 {
-                "1 backup".to_owned()
+                "1 份备份".to_owned()
             } else {
-                format!("{} backups", data.autos.len())
+                format!("{} 份备份", data.autos.len())
             }),
             false,
             p,
@@ -956,11 +956,11 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
 
     library = library.child(section_head(
         "save-head-premades",
-        "PRE-MADE SAVES",
+        "预制存档",
         Some(if data.premades.len() == 1 {
-            "1 ready".to_owned()
+            "1 份可用".to_owned()
         } else {
-            format!("{} ready", data.premades.len())
+            format!("{} 份可用", data.premades.len())
         }),
         false,
         p,
@@ -968,7 +968,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
     if data.premades.is_empty() {
         library = library.child(widgets::empty_note(
             "icons/star.svg",
-            "No pre-made saves ship with this port.",
+            "此移植版未附带预制存档。",
             p,
         ));
     } else {
@@ -977,7 +977,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 app,
                 "premades",
                 index,
-                Some("READY".to_owned()),
+                Some("可用".to_owned()),
                 row,
                 p,
                 cx,
@@ -988,11 +988,11 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
     if !data.others.is_empty() {
         library = library.child(section_head(
             "save-head-others",
-            "SAVES IN OTHER PORTS",
+            "其他移植版的存档",
             Some(if data.others.len() == 1 {
-                "1 to copy".to_owned()
+                "1 份可复制".to_owned()
             } else {
-                format!("{} to copy", data.others.len())
+                format!("{} 份可复制", data.others.len())
             }),
             false,
             p,
@@ -1028,7 +1028,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 .child(status_text),
         )
         .child(
-            widgets::secondary_button_sized("save-close", "Done", p, 13.0, 20.0, 7.0)
+            widgets::secondary_button_sized("save-close", "完成", p, 13.0, 20.0, 7.0)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.leave_port_screen(cx);
                 }))

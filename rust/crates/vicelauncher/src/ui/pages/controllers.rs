@@ -44,20 +44,20 @@ fn profile_summary(profile: &ControllerProfile) -> String {
         .saturating_sub(usize::from(has_mouse(profile)))
     {
         0 => {}
-        1 => parts.push("1 button changed".to_owned()),
-        count => parts.push(format!("{count} buttons changed")),
+        1 => parts.push("已调整 1 个按键".to_owned()),
+        count => parts.push(format!("已调整 {count} 个按键")),
     }
     if !profile.sticks.is_off() {
-        parts.push("sticks tuned".to_owned());
+        parts.push("已调整摇杆".to_owned());
     }
     if has_mouse(profile) {
-        parts.push("mouse control".to_owned());
+        parts.push("鼠标控制".to_owned());
     }
     if profile.tilt.is_some() {
-        parts.push("tilt control".to_owned());
+        parts.push("体感控制".to_owned());
     }
     if parts.is_empty() {
-        "Nothing changed".to_owned()
+        "未做更改".to_owned()
     } else {
         parts.join("  \u{00b7}  ")
     }
@@ -109,10 +109,10 @@ fn side_menu(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> A
         let id = device.id.clone();
         let line = match device.state.battery {
             _ if device.kind == ControllerKind::Switch2JoyConLeft => {
-                "Looking for the right one".to_owned()
+                "正在搜索右手柄".to_owned()
             }
             _ if device.kind == ControllerKind::Switch2JoyConRight => {
-                "Looking for the left one".to_owned()
+                "正在搜索左手柄".to_owned()
             }
             Some(level) => format!("{}  \u{00b7}  {level}%", device.connection),
             None => device.connection.clone(),
@@ -121,7 +121,7 @@ fn side_menu(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> A
             div()
                 .id(SharedString::from(format!("device-{}", device.id)))
                 .role(Role::Button)
-                .aria_label(SharedString::from(format!("Show {}", device.name)))
+                .aria_label(SharedString::from(format!("显示 {}", device.name)))
                 .cursor_pointer()
                 .p(px(12.0))
                 .flex()
@@ -161,7 +161,7 @@ fn side_menu(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> A
         );
     }
     if app.controllers_view.devices.is_empty() {
-        menu = menu.child(widgets::meta_text("No controller connected", p).p(px(12.0)));
+        menu = menu.child(widgets::meta_text("未连接手柄", p).p(px(12.0)));
     }
     // With automatic pairing on there is nothing to press.
     if !auto_pair(app) {
@@ -170,9 +170,9 @@ fn side_menu(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> A
             "controllers-pair",
             "icons/plus.svg",
             if searching {
-                "Waiting for a controller"
+                "等待手柄连接"
             } else {
-                "Pair Switch 2 controller"
+                "配对 Switch 2 手柄"
             },
             p,
             13.0,
@@ -255,7 +255,7 @@ fn side_menu(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> A
                 .p(px(12.0))
                 .rounded(px(10.0))
                 .bg(rgb(p.panel2))
-                .child(widgets::eyebrow("PROFILE IN USE", p))
+                .child(widgets::eyebrow("当前配置方案", p))
                 .child(
                     div()
                         .mt(px(4.0))
@@ -375,10 +375,10 @@ fn game_gets(out: &OutputState) -> String {
         .iter()
         .filter(|button| out.is_down(**button))
         .map(|button| output_label(*button).to_owned())
-        .chain(out.keys.iter().map(|key| format!("Key {}", key.label())))
+        .chain(out.keys.iter().map(|key| format!("键盘按键 {}", key.label())))
         .collect();
     if names.is_empty() {
-        "Nothing pressed".to_owned()
+        "未按下任何按键".to_owned()
     } else {
         names.join(" + ")
     }
@@ -416,7 +416,7 @@ fn live_page(
                         .child(widgets::meta_text(
                             match state.battery {
                                 Some(level) => {
-                                    format!("{}  \u{00b7}  {level}% battery", device.connection)
+                                    format!("{}  ·  电量 {level}%", device.connection)
                                 }
                                 None => device.connection.clone(),
                             },
@@ -424,7 +424,7 @@ fn live_page(
                         )),
                 )
                 .child(
-                    widgets::secondary_button("controller-disconnect", "Disconnect", p)
+                    widgets::secondary_button("controller-disconnect", "断开连接", p)
                         .flex_none()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.disconnect_controller(&id, cx);
@@ -442,7 +442,7 @@ fn live_page(
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .child(widgets::eyebrow("THE GAME GETS", p))
+                .child(widgets::eyebrow("游戏收到的输入", p))
                 .child(
                     div()
                         .min_w(px(0.0))
@@ -465,12 +465,12 @@ fn live_page(
                 div()
                     .w_full()
                     .child(number_line(
-                        "Controller",
+                        "手柄",
                         format!("{:+.2}  {:+.2}", raw.0, raw.1),
                         p,
                     ))
                     .child(number_line(
-                        "Game",
+                        "游戏",
                         format!("{:+.2}  {:+.2}", sent.0, sent.1),
                         p,
                     )),
@@ -485,7 +485,7 @@ fn live_page(
     let mut plots = div().flex().flex_wrap().gap(px(12.0));
     if device.kind != ControllerKind::Switch2JoyConRight {
         plots = plots.child(stick(
-            "LEFT STICK",
+            "左摇杆",
             (state.left_x, state.left_y),
             shaped.0,
             sticks.left_dead,
@@ -493,7 +493,7 @@ fn live_page(
     }
     if device.kind != ControllerKind::Switch2JoyConLeft {
         plots = plots.child(stick(
-            "RIGHT STICK",
+            "右摇杆",
             (state.right_x, state.right_y),
             shaped.1,
             sticks.right_dead,
@@ -513,7 +513,7 @@ fn live_page(
     let check = panel(p)
         .flex_1()
         .min_w(px(220.0))
-        .child(widgets::eyebrow("TRIGGERS", p))
+        .child(widgets::eyebrow("扳机", p))
         .child(trigger_bar(InputId::L2.label(device.kind), out.l2, p))
         .child(trigger_bar(InputId::R2.label(device.kind), out.r2, p))
         .child(widgets::divider(p))
@@ -522,16 +522,16 @@ fn live_page(
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(widgets::eyebrow("BUTTON CHECK", p))
+                .child(widgets::eyebrow("按键检测", p))
                 .child(
                     widgets::secondary_button_sized(
                         "controller-check",
                         if testing {
-                            "Stop"
+                            "停止"
                         } else if app.controllers_seen == 0 {
-                            "Test buttons"
+                            "测试按键"
                         } else {
-                            "Test again"
+                            "重新测试"
                         },
                         p,
                         13.0,
@@ -544,13 +544,13 @@ fn live_page(
         )
         .child(widgets::meta_text(
             if !testing && checked == 0 {
-                "Press every button once to see if they all work. The launcher ignores the controller during the test."
+                "请依次按下每个按键，检查是否正常。测试期间，手柄不会触发启动器操作。"
                     .to_owned()
             } else if left_over.is_empty() {
-                format!("All {checked} buttons work.")
+                format!("{checked} 个按键均正常。")
             } else {
                 format!(
-                    "{checked} of {} pressed. Still to try: {}.",
+                    "已按下 {checked}/{} 个按键。未测试的按键有 {}。",
                     on_pad.len(),
                     left_over.join(", ")
                 )
@@ -559,7 +559,7 @@ fn live_page(
         ))
         .when(testing, |card| {
             card.child(widgets::meta_text(
-                "The test ends 5 seconds after your last press.",
+                "最后一次按键 5 秒后自动结束测试。",
                 p,
             ))
         });
@@ -568,8 +568,8 @@ fn live_page(
         .flex_col()
         .gap(px(12.0))
         .child(title(
-            "Live view",
-            "Press anything to see it light up. The ring is your stick, the dot is what the game gets.",
+            "实时查看",
+            "按下按键即可点亮对应位置。圆环表示摇杆位置，圆点表示游戏实际收到的输入。",
             p,
         ))
         .child(hero)
@@ -594,17 +594,17 @@ fn searching(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> D
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.text))
                 .child(if looking {
-                    "Looking for controllers"
+                    "正在搜索手柄"
                 } else {
-                    "No controller connected"
+                    "未连接手柄"
                 }),
         )
         .child(
             widgets::meta_text(
                 if looking {
-                    "Plug one in with a cable, or put it in pairing mode and it connects by itself."
+                    "用线缆连接手柄，或让手柄进入配对模式，等待自动连接。"
                 } else {
-                    "Plug one in with a cable, or pair it with the button on the left. Automatic pairing is off."
+                    "自动配对已关闭。请用线缆连接手柄，或点击左侧按钮进行配对。"
                 },
                 p,
             )
@@ -635,7 +635,7 @@ fn searching(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> D
                     row.child(
                         widgets::secondary_button(
                             "controllers-reconnect-empty",
-                            format!("Reconnect ({gone})"),
+                            format!("重新连接（{gone}）"),
                             p,
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.reconnect_controllers(cx)))
@@ -643,7 +643,7 @@ fn searching(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> D
                     )
                 })
                 .child(
-                    widgets::secondary_button("controllers-demo-empty", "Try a pretend one", p)
+                    widgets::secondary_button("controllers-demo-empty", "试用模拟手柄", p)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.set_controller_demo(true, cx);
                             cx.notify();
@@ -683,7 +683,7 @@ fn sticks_page(
     let left = panel(p)
         .flex_1()
         .min_w(px(280.0))
-        .child(widgets::eyebrow("LEFT STICK", p))
+        .child(widgets::eyebrow("左摇杆", p))
         .child(div().flex().justify_center().child(stick_plot(
             raw.0,
             shaped.0,
@@ -692,7 +692,7 @@ fn sticks_page(
         )))
         .child(stepper(
             "stick-left-dead",
-            "Dead zone",
+            "死区",
             percent(tuning.left_dead),
             tuning.left_dead * 2.0,
             p,
@@ -704,7 +704,7 @@ fn sticks_page(
         ))
         .child(switch_row(
             "stick-left-flip",
-            "Flip up and down",
+            "反转上下方向",
             tuning.flip_left_y,
             p,
             cx,
@@ -713,7 +713,7 @@ fn sticks_page(
     let right = panel(p)
         .flex_1()
         .min_w(px(280.0))
-        .child(widgets::eyebrow("RIGHT STICK", p))
+        .child(widgets::eyebrow("右摇杆", p))
         .child(div().flex().justify_center().child(stick_plot(
             raw.1,
             shaped.1,
@@ -722,7 +722,7 @@ fn sticks_page(
         )))
         .child(stepper(
             "stick-right-dead",
-            "Dead zone",
+            "死区",
             percent(tuning.right_dead),
             tuning.right_dead * 2.0,
             p,
@@ -734,7 +734,7 @@ fn sticks_page(
         ))
         .child(switch_row(
             "stick-right-flip",
-            "Flip up and down",
+            "反转上下方向",
             tuning.flip_right_y,
             p,
             cx,
@@ -748,7 +748,7 @@ fn sticks_page(
         1
     };
     let drift = {
-        let button = widgets::secondary_button("stick-fix-drift", "Fix drift", p).flex_none();
+        let button = widgets::secondary_button("stick-fix-drift", "修复漂移", p).flex_none();
         if device.is_some() {
             button
                 .on_click(cx.listener(|this, _, _, cx| this.fix_stick_drift(cx)))
@@ -762,8 +762,8 @@ fn sticks_page(
         .flex_col()
         .gap(px(12.0))
         .child(title(
-            "Sticks and triggers",
-            "The shaded middle is the dead zone: movement inside it is ignored.",
+            "摇杆和扳机",
+            "中间的阴影区域为死区，范围内的移动将被忽略。",
             p,
         ))
         .child(
@@ -781,10 +781,10 @@ fn sticks_page(
                                     .text_size(px(13.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(p.text))
-                                    .child("Does the camera or your character move alone?"),
+                                    .child("视角或角色会自行移动？"),
                             )
                             .child(widgets::meta_text(
-                                "Let go of both sticks and press Fix drift. It sets each dead zone just past where the stick rests.",
+                                "松开两个摇杆，点击“修复漂移”。启动器会将各自的死区设为略大于摇杆静止时的偏移量。",
                                 p,
                             )),
                     )
@@ -801,7 +801,7 @@ fn sticks_page(
         )
         .child(
             panel(p)
-                .child(widgets::eyebrow("BOTH", p))
+                .child(widgets::eyebrow("两侧通用", p))
                 .child(
                     div()
                         .flex()
@@ -814,16 +814,16 @@ fn sticks_page(
                                     div()
                                         .text_size(px(13.0))
                                         .text_color(rgb(p.text))
-                                        .child("Stick feel"),
+                                        .child("摇杆手感"),
                                 )
                                 .child(widgets::meta_text(
-                                    "Fine helps with aiming, Quick turns faster.",
+                                    "“精细”适合瞄准，“快速”方便迅速转向。",
                                     p,
                                 )),
                         )
                         .child(segments(
                             "stick-feel",
-                            &[("Fine", feel == 0), ("Even", feel == 1), ("Quick", feel == 2)],
+                            &[("精细", feel == 0), ("均衡", feel == 1), ("快速", feel == 2)],
                             p,
                             cx,
                             |this, index, _| {
@@ -833,7 +833,7 @@ fn sticks_page(
                 )
                 .child(stepper(
                     "trigger-dead",
-                    "Trigger dead zone",
+                    "扳机死区",
                     percent(tuning.trigger_dead),
                     tuning.trigger_dead * 2.0,
                     p,
@@ -845,7 +845,7 @@ fn sticks_page(
                 ))
                 .child(switch_row(
                     "stick-swap",
-                    "Swap the left and right stick",
+                    "交换左右摇杆",
                     tuning.swap,
                     p,
                     cx,
@@ -873,14 +873,14 @@ fn mouse_page(
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(if waiting { p.warn } else { p.text }))
             .child(match (waiting, button) {
-                (true, _) => "Press a button on the controller",
+                (true, _) => "请按下手柄上的任意按键",
                 (false, Some(button)) => button.label(kind),
-                (false, None) => "Off",
+                (false, None) => "关闭",
             }),
     );
     if waiting {
         hold = hold.child(
-            widgets::secondary_button("mouse-capture-cancel", "Cancel", p)
+            widgets::secondary_button("mouse-capture-cancel", "取消", p)
                 .on_click(cx.listener(|this, _, _, cx| this.cancel_controller_mouse_capture(cx)))
                 .pad_focus(),
         );
@@ -889,9 +889,9 @@ fn mouse_page(
             widgets::secondary_button(
                 "mouse-bind",
                 if button.is_some() {
-                    "Change"
+                    "更改"
                 } else {
-                    "Pick a button"
+                    "选择按键"
                 },
                 p,
             )
@@ -903,7 +903,7 @@ fn mouse_page(
         );
         if button.is_some() {
             hold = hold.child(
-                widgets::ghost_button("mouse-clear", "Turn off", p)
+                widgets::ghost_button("mouse-clear", "关闭", p)
                     .on_click(cx.listener(|this, _, _, cx| this.clear_controller_mouse_button(cx)))
                     .pad_focus(),
             );
@@ -929,21 +929,21 @@ fn mouse_page(
             .child(control)
     };
     let mut card = panel(p).child(row(
-        "Hold this button",
-        "While you hold it, the controller moves the mouse. Save the profile, then try it right here.",
+        "按住此键",
+        "按住此键时可用手柄移动鼠标。保存配置方案后即可在这里试用。",
         hold,
     ));
     // Xbox controllers have no motion sensor, so the choice only shows to get away from tilt.
     if kind != ControllerKind::Xbox || source != MouseSource::LeftStick {
         card = card.child(row(
-            "Move with",
-            "The left stick, tilting the controller, or both at once.",
+            "移动方式",
+            "可用左摇杆、倾斜手柄或同时使用两种方式。",
             segments(
                 "mouse-source",
                 &[
-                    ("Left stick", source == MouseSource::LeftStick),
-                    ("Tilt", source == MouseSource::Gyro),
-                    ("Both", source == MouseSource::Both),
+                    ("左摇杆", source == MouseSource::LeftStick),
+                    ("体感", source == MouseSource::Gyro),
+                    ("两者", source == MouseSource::Both),
                 ],
                 p,
                 cx,
@@ -961,7 +961,7 @@ fn mouse_page(
         // The same switch as on the Sticks page: the stick is flipped everywhere or nowhere.
         card = card.child(switch_row(
             "mouse-flip-stick",
-            "Flip the stick up and down, in games too",
+            "反转摇杆上下方向（游戏内也生效）",
             app.controller_draft.sticks.flip_left_y,
             p,
             cx,
@@ -973,7 +973,7 @@ fn mouse_page(
     {
         card = card.child(switch_row(
             "mouse-flip-tilt",
-            "Flip tilt up and down",
+            "反转体感上下方向",
             mouse.flip_tilt,
             p,
             cx,
@@ -987,7 +987,7 @@ fn mouse_page(
     if mouse.is_some() {
         card = card.child(stepper(
             "mouse-speed",
-            "Speed",
+            "速度",
             percent(speed),
             (speed - MOUSE_SPEED.0) / (MOUSE_SPEED.1 - MOUSE_SPEED.0),
             p,
@@ -1004,9 +1004,9 @@ fn mouse_page(
         .flex_col()
         .gap(px(12.0))
         .child(title(
-            "Mouse control",
+            "鼠标控制",
             format!(
-                "For menus that need a mouse. While the button is held, {} is left click and {} is right click.",
+                "用于需要鼠标的菜单。按住指定按键时，{} 代替鼠标左键，{} 代替鼠标右键。",
                 InputId::L2.label(kind),
                 InputId::R2.label(kind)
             ),
@@ -1024,18 +1024,18 @@ fn tilt_page(
     cx: &mut Context<LauncherApp>,
 ) -> Div {
     let page = div().flex().flex_col().gap(px(12.0)).child(title(
-        "Tilt control",
-        "Lean the controller to steer or to look around. The one below turns with yours.",
+        "体感控制",
+        "倾斜手柄以控制转向或调整视角。下方模型会跟随手柄转动。",
         p,
     ));
     let Some((device, tilt)) = device.and_then(|device| Some((device, device.tilt?))) else {
         let line = match device.map(|device| device.kind) {
-            None => "Connect a PlayStation or Switch 2 controller to use this.",
+            None => "请连接 PlayStation 或 Switch 2 手柄以使用此功能。",
             Some(ControllerKind::Xbox) => {
-                "Xbox controllers have no motion sensor, so they cannot do this. PlayStation and Switch 2 controllers can."
+                "Xbox 手柄没有运动传感器。请使用支持体感的 PlayStation 或 Switch 2 手柄。"
             }
             Some(_) => {
-                "This controller is not sending any motion yet. Move it, or connect it again."
+                "暂未收到手柄的运动数据。请移动手柄或重新连接。"
             }
         };
         return page.child(panel(p).child(widgets::meta_text(line, p)));
@@ -1045,9 +1045,9 @@ fn tilt_page(
     let level = widgets::secondary_button(
         "tilt-level",
         if leveling {
-            "Waiting for it to lie still"
+            "正在等待手柄静止"
         } else {
-            "Set level"
+            "校准水平"
         },
         p,
     )
@@ -1060,9 +1060,9 @@ fn tilt_page(
             .pad_focus()
     };
     let lean = |degrees: f32, more: &str, less: &str| match degrees.round() as i32 {
-        0 => "Level".to_owned(),
-        turn if turn > 0 => format!("{turn}\u{00b0} {more}"),
-        turn => format!("{}\u{00b0} {less}", -turn),
+        0 => "水平".to_owned(),
+        turn if turn > 0 => format!("向{more} {turn}°"),
+        turn => format!("向{less} {}°", -turn),
     };
     let model = panel(p)
         .child(
@@ -1079,10 +1079,10 @@ fn tilt_page(
                     p,
                 )),
         )
-        .child(number_line("Side to side", lean(tilt.right, "right", "left"), p))
+        .child(number_line("左右倾斜", lean(tilt.right, "右", "左"), p))
         .child(number_line(
-            "Front to back",
-            lean(tilt.forward, "forward", "back"),
+            "前后倾斜",
+            lean(tilt.forward, "前", "后"),
             p,
         ))
         .child(widgets::divider(p))
@@ -1100,13 +1100,13 @@ fn tilt_page(
                                 .text_size(px(13.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(p.text))
-                                .child("Does it lean or turn by itself?"),
+                                .child("手柄会自行倾斜或转动？"),
                         )
                         .child(widgets::meta_text(
                             if device.kind == ControllerKind::Switch2JoyConPair {
-                                "Put both Joy-Cons on a flat surface, press Set level and let go for a second. Games follow the right one."
+                                "将两只 Joy-Con 放在水平面上，点击“校准水平”，然后松手静置 1 秒。游戏使用右手柄的体感数据。"
                             } else {
-                                "Put the controller on a flat surface, press Set level and let go for a second."
+                                "将手柄放在水平面上，点击“校准水平”，然后松手静置 1 秒。"
                             },
                             p,
                         )),
@@ -1128,19 +1128,19 @@ fn tilt_page(
                         div()
                             .text_size(px(13.0))
                             .text_color(rgb(p.text))
-                            .child("In games, leaning it"),
+                            .child("游戏中倾斜手柄时"),
                     )
                     .child(widgets::meta_text(
-                        "Steering is the left stick, left and right. Looking around is the right stick. The sticks keep working.",
+                        "“转向”模拟左摇杆左右移动，“调整视角”模拟右摇杆。两个摇杆仍能正常使用。",
                         p,
                     )),
             )
             .child(segments(
                 "tilt-moves",
                 &[
-                    ("Does nothing", moves.is_none()),
-                    ("Steers", moves == Some(TiltUse::Steer)),
-                    ("Looks around", moves == Some(TiltUse::Look)),
+                    ("无操作", moves.is_none()),
+                    ("转向", moves == Some(TiltUse::Steer)),
+                    ("调整视角", moves == Some(TiltUse::Look)),
                 ],
                 p,
                 cx,
@@ -1162,7 +1162,7 @@ fn tilt_page(
         let (low, high) = TILT_RANGE;
         card = card.child(stepper(
             "tilt-range",
-            "Lean for a full push",
+            "摇杆推满时对应的倾角",
             format!("{:.0}\u{00b0}", control.range()),
             (control.range() - low) / (high - low),
             p,
@@ -1186,7 +1186,7 @@ fn profiles_page(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
     let new = widgets::secondary_icon_button(
         "controllers-new-profile",
         "icons/plus.svg",
-        "New profile",
+        "新建配置方案",
         p,
     )
     .flex_none();
@@ -1216,11 +1216,11 @@ fn profiles_page(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
                     .child(widgets::meta_text(profile_summary(profile), p)),
             );
         if on {
-            row = row.child(widgets::status_chip("In use", Tone::Success, p));
+            row = row.child(widgets::status_chip("使用中", Tone::Success, p));
         } else {
             let load = widgets::secondary_button_sized(
                 SharedString::from(format!("profile-load-{name}")),
-                "Use",
+                "使用",
                 p,
                 13.0,
                 12.0,
@@ -1241,7 +1241,7 @@ fn profiles_page(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
             let drop = widgets::ghost_icon_button_sized(
                 SharedString::from(format!("profile-delete-{name}")),
                 "icons/trash.svg",
-                "Delete",
+                "删除",
                 p,
                 13.0,
                 12.0,
@@ -1270,11 +1270,11 @@ fn profiles_page(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
                 .justify_between()
                 .gap(px(16.0))
                 .child(title(
-                    "Profiles",
+                    "配置方案",
                     if locked {
-                        "Save or undo your changes first, then you can switch profiles."
+                        "请先保存或撤销更改，再切换配置方案。"
                     } else {
-                        "A profile keeps your buttons, sticks and mouse settings together."
+                        "配置方案会一起保存按键、摇杆和鼠标设置。"
                     },
                     p,
                 ))
@@ -1303,13 +1303,13 @@ fn port_rules(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .collect();
     let rules = profiles::port_profiles(&app.snapshot.settings);
     let mut card = panel(p)
-        .child(widgets::eyebrow("A PROFILE FOR EACH PORT", p))
+        .child(widgets::eyebrow("为各移植版指定配置方案", p))
         .child(widgets::meta_text(
-            "The port switches to its profile when it starts and back when you quit.",
+            "启动移植版时自动切换到指定方案，退出后恢复原方案。",
             p,
         ));
     if ports.is_empty() {
-        return card.child(widgets::meta_text("Install a port first.", p));
+        return card.child(widgets::meta_text("请先安装一个移植版。", p));
     }
     for (port, profile) in &rules {
         let name = ports
@@ -1329,12 +1329,12 @@ fn port_rules(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         .flex_1()
                         .min_w(px(0.0))
                         .truncate()
-                        .child(format!("{name} uses {profile}")),
+                        .child(format!("{name} 使用 {profile}")),
                 )
                 .child(
                     widgets::ghost_button_sized(
                         SharedString::from(format!("port-rule-drop-{port}")),
-                        "Remove",
+                        "移除",
                         p,
                         13.0,
                         12.0,
@@ -1371,13 +1371,13 @@ fn port_rules(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             .gap(px(8.0))
             .text_size(px(13.0))
             .text_color(rgb(p.text))
-            .child("When I play")
+            .child("运行")
             .child(dropdown::choice(
                 app,
                 "port-rule-port",
                 190.0,
                 chosen.1.clone(),
-                "Port",
+                "移植版",
                 ports
                     .iter()
                     .map(|(id, name)| (name.clone(), *id == chosen.0))
@@ -1386,15 +1386,15 @@ fn port_rules(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 cx,
                 move |this, index, _| this.controller_rule_port = ids.get(index).cloned(),
             ))
-            .child("use")
+            .child("时使用")
             .child(dropdown::choice(
                 app,
                 "port-rule-profile",
                 190.0,
                 current
                     .clone()
-                    .unwrap_or_else(|| "the profile in use".to_owned()),
-                "Profile",
+                    .unwrap_or_else(|| "当前配置方案".to_owned()),
+                "配置方案",
                 names
                     .iter()
                     .map(|name| (name.clone(), current.as_deref() == Some(name.as_str())))
@@ -1430,7 +1430,7 @@ fn driver_row(driver: &DriverStatus, p: &Palette, cx: &mut Context<LauncherApp>)
                         .child(driver.title.clone()),
                 )
                 .child(widgets::status_chip(
-                    if driver.ok { "Ready" } else { "Needs setup" },
+                    if driver.ok { "已就绪" } else { "需要设置" },
                     if driver.ok {
                         Tone::Success
                     } else {
@@ -1471,15 +1471,15 @@ fn setup_page(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .flex_col()
         .gap(px(12.0))
         .child(title(
-            "Setup",
-            "What this PC needs so changed buttons reach your games.",
+            "设置",
+            "要让按键映射在游戏中生效，请先在这台电脑上完成以下设置。",
             p,
         ))
         .child(
             panel(p)
                 .child(switch_row(
                     "controllers-ui-navigation",
-                    "Use the controller to move around the launcher",
+                    "使用手柄操作启动器",
                     app.snapshot
                         .settings
                         .boolean("controllerUiNavigation", true),
@@ -1489,19 +1489,19 @@ fn setup_page(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 ))
                 .child(switch_row(
                     "controllers-auto-pair",
-                    "Pair any controller in pairing mode with this PC",
+                    "自动将处于配对模式的手柄与这台电脑配对",
                     auto_pair(app),
                     p,
                     cx,
                     |this, cx| this.toggle_setting("controllerAutoPair", cx),
                 ))
                 .child(widgets::meta_text(
-                    "A controller remembers one device. Turn this off before you pair a controller with your console or phone nearby.",
+                    "手柄只会记住一台设备。若要与附近的主机或手机配对，请先关闭此选项。",
                     p,
                 ))
                 .child(switch_row(
                     "controllers-demo-toggle",
-                    "Show a pretend controller, to try things out",
+                    "显示模拟手柄以试用各项功能",
                     app.controllers_demo,
                     p,
                     cx,
@@ -1512,7 +1512,7 @@ fn setup_page(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         div().flex().child(
                             widgets::secondary_button(
                                 "controllers-reconnect",
-                                format!("Reconnect ({gone})"),
+                                format!("重新连接（{gone}）"),
                                 p,
                             )
                             .on_click(cx.listener(|this, _, _, cx| this.reconnect_controllers(cx)))
@@ -1529,7 +1529,7 @@ fn setup_page(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         page.child(widgets::meta_text(summary, p))
     })
     .child(widgets::meta_text(
-        "Switch 2 support uses the protocol from CareyScott/switch2controllerpc (MIT). Changed buttons work in games while ViceLauncher is open.",
+        "Switch 2 支持使用了 CareyScott/switch2controllerpc 的协议（MIT 许可）。保持 ViceLauncher 运行，按键映射即可在游戏中生效。",
         p,
     ))
 }
@@ -1543,17 +1543,17 @@ fn sight_line(device: &DeviceSnapshot, p: &Palette, cx: &mut Context<LauncherApp
         GameSight::Itself => (
             "icons/check.svg",
             p.success,
-            "Games can use this controller.",
+            "游戏可使用此手柄。",
         ),
         GameSight::Virtual => (
             "icons/check.svg",
             p.success,
-            "Games see it as an Xbox 360 controller while ViceLauncher is open.",
+            "ViceLauncher 运行时，游戏会将其识别为 Xbox 360 手柄。",
         ),
         GameSight::Nothing => (
             "icons/alert.svg",
             p.warn,
-            "Games cannot see this controller yet. It needs the virtual controller.",
+            "游戏暂时无法识别此手柄，需要先设置虚拟手柄。",
         ),
     };
     div()
@@ -1579,7 +1579,7 @@ fn sight_line(device: &DeviceSnapshot, p: &Palette, cx: &mut Context<LauncherApp
         .when(device.sight == GameSight::Nothing, |row| {
             row.child(accent_button(
                 "controller-sight-fix",
-                "Set it up",
+                "立即设置",
                 p,
                 cx,
                 |this, cx| {
@@ -1621,7 +1621,7 @@ fn notice(text: &str, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
         .when(fix, |row| {
             row.child(accent_button(
                 "controller-fix-permissions",
-                "Fix",
+                "修复",
                 p,
                 cx,
                 |this, cx| this.fix_controller_permissions(cx),
@@ -1656,9 +1656,9 @@ fn search_line(app: &LauncherApp, p: &Palette) -> Div {
         .child(
             widgets::meta_text(
                 if on {
-                    "Looking for controllers"
+                    "正在搜索手柄"
                 } else {
-                    "Automatic pairing is off"
+                    "自动配对已关闭"
                 },
                 p,
             )
@@ -1671,19 +1671,19 @@ fn search_line(app: &LauncherApp, p: &Palette) -> Div {
 const PAIR_STEPS: [(&str, &str); 4] = [
     (
         "PS5",
-        "Hold Create and the PS button until the light bar flashes.",
+        "同时按住创建键和 PS 键，直到灯条闪烁。",
     ),
     (
         "Xbox",
-        "Hold the small pair button on the top edge until the Xbox button blinks fast.",
+        "按住顶部的小配对键，直到 Xbox 键快速闪烁。",
     ),
     (
         "Switch 2",
-        "Hold the small sync button until the lights run back and forth.",
+        "按住小同步键，直到指示灯来回闪动。",
     ),
     (
-        "Others",
-        "Hold the pairing button named in its manual until its light flashes.",
+        "其他",
+        "按住说明书中标明的配对键，直到指示灯闪烁。",
     ),
 ];
 
@@ -1731,37 +1731,37 @@ pub fn pair_banner(
         (PairState::Idle | PairState::Searching, Some(half)) => (
             "icons/refresh.svg",
             if half == ControllerKind::Switch2JoyConLeft {
-                "Looking for the left Joy-Con".to_owned()
+                "正在搜索左侧 Joy-Con".to_owned()
             } else {
-                "Looking for the right Joy-Con".to_owned()
+                "正在搜索右侧 Joy-Con".to_owned()
             },
             if auto || *state == PairState::Searching {
-                "Press a button on it. If it is new to this PC, hold its sync button instead. The two then work as one controller."
+                "按一下这只手柄上的任意按键。首次连接本机时，请长按同步键。连接后两只手柄将组合使用。"
             } else {
-                "Press a button on it. If it is new to this PC, press Pair Switch 2 controller and hold its sync button. The two then work as one controller."
+                "按一下这只手柄上的任意按键。首次连接本机时，请点击“配对 Switch 2 手柄”并长按同步键。连接后两只手柄将组合使用。"
             },
         ),
         (PairState::Idle, None) => return None,
         (PairState::Searching, None) if auto => return None,
         (PairState::Ready, _) => (
             "icons/controller.svg",
-            "A Switch 2 controller is in pairing mode".to_owned(),
-            "Use it on this PC? If you are pairing it with your console, leave this alone.",
+            "发现处于配对模式的 Switch 2 手柄".to_owned(),
+            "要在这台电脑上使用吗？如果正在和主机配对，请忽略此提示。",
         ),
         (PairState::Searching, None) => (
             "icons/refresh.svg",
-            "Hold the sync button on the controller until its lights move".to_owned(),
-            "It then belongs to this PC. To use it on your console again, pair it there again.",
+            "按住手柄上的同步键，直到指示灯开始闪动".to_owned(),
+            "手柄将与这台电脑配对。若要再次连接主机，请在主机上重新配对。",
         ),
         (PairState::Pairing(name), _) => (
             "icons/refresh.svg",
-            format!("Pairing {name}"),
-            "Keep it close to this PC. This takes a few seconds.",
+            format!("正在配对 {name}"),
+            "请让手柄靠近电脑。配对需要几秒钟。",
         ),
         (PairState::Paired(name), _) => (
             "icons/check.svg",
-            format!("{name} is paired with this PC"),
-            "From now on it connects by itself when you switch it on.",
+            format!("{name} 已与这台电脑配对"),
+            "以后每次打开手柄电源都会自动连接。",
         ),
     };
     let ready = *state == PairState::Ready;
@@ -1792,7 +1792,7 @@ pub fn pair_banner(
             .when(ready, |row| {
                 row.child(accent_button(
                     "controllers-pair-found",
-                    "Use on this PC",
+                    "在这台电脑上使用",
                     p,
                     cx,
                     |this, cx| this.pair_controller(cx),
@@ -1804,7 +1804,7 @@ pub fn pair_banner(
 /// Stays at the bottom of the page while there is something to save.
 fn save_bar(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
     let new = app.controller_loaded.is_default_name();
-    let copy = format!("{} copy", app.controller_draft.name);
+    let copy = format!("{} 副本", app.controller_draft.name);
     div()
         .flex_none()
         .px(px(24.0))
@@ -1826,18 +1826,18 @@ fn save_bar(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Di
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
                         .child(if new {
-                            "Save these changes as a profile to use them".to_owned()
+                            "请将更改保存为配置方案后再使用".to_owned()
                         } else {
                             format!(
-                                "Changes to \u{201c}{}\u{201d} are not saved yet",
+                                "对“{}”的更改尚未保存",
                                 app.controller_loaded.name
                             )
                         }),
                 )
-                .child(widgets::meta_text("Games get them once they are saved.", p)),
+                .child(widgets::meta_text("保存后，修改就会在游戏中生效。", p)),
         )
         .child(
-            widgets::ghost_button("mapping-revert", "Undo all", p)
+            widgets::ghost_button("mapping-revert", "全部撤销", p)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.revert_controller_draft(cx);
                     cx.notify();
@@ -1846,7 +1846,7 @@ fn save_bar(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Di
         )
         .when(!new, |bar| {
             bar.child(
-                widgets::secondary_button("mapping-save-as", "Save as new", p)
+                widgets::secondary_button("mapping-save-as", "另存为新方案", p)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.open_controller_save_dialog(copy.clone());
                         cx.notify();
@@ -1854,7 +1854,7 @@ fn save_bar(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Di
                     .pad_focus(),
             )
         })
-        .child(accent_button("mapping-save", "Save", p, cx, |this, cx| {
+        .child(accent_button("mapping-save", "保存", p, cx, |this, cx| {
             this.save_controller_draft(cx)
         }))
 }
@@ -1872,11 +1872,11 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             .flex_col()
             .gap(px(12.0))
             .child(title(
-                "Buttons",
+                "按键",
                 if kind.is_switch() {
-                    "Choose a button on the left, then what it should do in games on the right. A, B, X and Y already do what is printed on them."
+                    "在左侧选择按键，在右侧设置游戏内的功能。A、B、X、Y 默认与手柄上的标识一致。"
                 } else {
-                    "Choose a button on the left, then what it should do in games on the right."
+                    "在左侧选择按键，在右侧设置游戏内的功能。"
                 },
                 p,
             ))
@@ -1953,14 +1953,14 @@ mod tests {
     #[test]
     fn summaries_name_what_a_profile_changes() {
         let mut profile = ControllerProfile::new("Test");
-        assert_eq!(profile_summary(&profile), "Nothing changed");
+        assert_eq!(profile_summary(&profile), "未做更改");
         profile.set_target(InputId::South, Target::Disabled);
         profile.sticks.swap = true;
         assert_eq!(
             profile_summary(&profile),
-            "1 button changed  \u{00b7}  sticks tuned"
+            "已调整 1 个按键  ·  已调整摇杆"
         );
         profile.tilt = Some(TiltControl::new(TiltUse::Steer));
-        assert!(profile_summary(&profile).ends_with("tilt control"));
+        assert!(profile_summary(&profile).ends_with("体感控制"));
     }
 }

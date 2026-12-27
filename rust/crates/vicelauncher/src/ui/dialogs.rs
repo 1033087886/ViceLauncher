@@ -153,7 +153,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 .mb(px(8.0))
                 .text_size(px(11.0))
                 .text_color(rgb(p.muted))
-                .child("Type to edit · Tab switches fields · Enter confirms · Esc closes"),
+                .child("输入文字即可编辑 · Tab 切换输入框 · Enter 确认 · Esc 关闭"),
         );
     }
     let mut buttons = div()
@@ -167,7 +167,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
             .child(
                 widgets::ghost_button_sized(
                     "dialog-never",
-                    "Do not show again",
+                    "不再显示",
                     p,
                     12.5,
                     12.0,
@@ -224,7 +224,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
         }));
     } else {
         buttons = buttons.child(
-            widgets::secondary_button_sized("dialog-close", "Close", p, 12.5, 14.0, 7.0)
+            widgets::secondary_button_sized("dialog-close", "关闭", p, 12.5, 14.0, 7.0)
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.close_dialog(window, cx);
                 }))

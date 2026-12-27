@@ -1613,13 +1613,13 @@ pub fn relative_date(raw: &str) -> String {
 fn relative_from_unix(when: i64, now: i64) -> String {
     let span = now - when;
     if span < 3600 {
-        return format!("{} min ago", (span / 60).max(1));
+        return format!("{} 分钟前", (span / 60).max(1));
     }
     if span < 86_400 {
-        return format!("{} h ago", span / 3600);
+        return format!("{} 小时前", span / 3600);
     }
     if span < 7 * 86_400 {
-        return format!("{} d ago", span / 86_400);
+        return format!("{} 天前", span / 86_400);
     }
     let iso = store::local_iso(when);
     let day = iso
@@ -1630,12 +1630,10 @@ fn relative_from_unix(when: i64, now: i64) -> String {
         .get(5..7)
         .and_then(|value| value.parse::<usize>().ok())
         .unwrap_or(0);
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    match MONTHS.get(month.saturating_sub(1)) {
-        Some(name) => format!("{day} {name}"),
-        None => String::new(),
+    if (1..=12).contains(&month) && (1..=31).contains(&day) {
+        format!("{month}月{day}日")
+    } else {
+        String::new()
     }
 }
 
@@ -2074,11 +2072,11 @@ mod tests {
         // Noon in this PC's own time, so the day is the same everywhere.
         let noon = store::parse_iso_unix("2026-12-20T12:00:00Z").unwrap();
         let when = noon - vl_platform::clock::local_offset_seconds(noon);
-        assert_eq!(relative_from_unix(when, when + 30), "1 min ago");
-        assert_eq!(relative_from_unix(when, when + 5 * 60), "5 min ago");
-        assert_eq!(relative_from_unix(when, when + 2 * 3600), "2 h ago");
-        assert_eq!(relative_from_unix(when, when + 3 * 86_400), "3 d ago");
-        assert_eq!(relative_from_unix(when, when + 30 * 86_400), "20 Dec");
+        assert_eq!(relative_from_unix(when, when + 30), "1 分钟前");
+        assert_eq!(relative_from_unix(when, when + 5 * 60), "5 分钟前");
+        assert_eq!(relative_from_unix(when, when + 2 * 3600), "2 小时前");
+        assert_eq!(relative_from_unix(when, when + 3 * 86_400), "3 天前");
+        assert_eq!(relative_from_unix(when, when + 30 * 86_400), "12月20日");
         assert_eq!(relative_date("not a date"), "");
     }
 }

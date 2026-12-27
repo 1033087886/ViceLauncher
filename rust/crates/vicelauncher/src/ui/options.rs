@@ -35,21 +35,21 @@ pub enum Page {
 impl Page {
     fn label(self) -> &'static str {
         match self {
-            Self::Common => "Most used",
+            Self::Common => "常用选项",
             Self::Of(group) => group.label(),
-            Self::Changed => "Changed by you",
-            Self::All => "All options",
-            Self::Presets => "Presets and reset",
+            Self::Changed => "已修改",
+            Self::All => "全部选项",
+            Self::Presets => "预设与重置",
         }
     }
 
     fn about(self) -> &'static str {
         match self {
-            Self::Common => "The settings most people come here for.",
+            Self::Common => "最常调整的设置。",
             Self::Of(group) => group.about(),
-            Self::Changed => "Everything you set yourself. The arrow puts one back to normal.",
-            Self::All => "Every option this port has.",
-            Self::Presets => "Keep a set of options under a name, or start over.",
+            Self::Changed => "这里列出你修改过的所有选项。点击箭头可恢复单项默认值。",
+            Self::All => "此移植版支持的所有选项。",
+            Self::Presets => "将一组选项保存为预设，或恢复默认设置。",
         }
     }
 
@@ -199,10 +199,10 @@ fn chip(
 fn value_dialog(port_id: &str, key: &str, label: &str, about: &str, now: &str) -> DialogState {
     DialogState::prompt(
         label.to_owned(),
-        format!("{about}\n\nLeave this empty to go back to the port's own setting."),
-        &["Value"],
+        format!("{about}\n\n留空即可恢复此移植版的默认值。"),
+        &["值"],
         &[now],
-        "Save",
+        "保存",
         DialogAction::SetOptionRaw {
             port_id: port_id.to_owned(),
             key: key.to_owned(),
@@ -233,15 +233,16 @@ fn option_row(
     let label = if flag.label.trim().is_empty() {
         key.clone()
     } else {
-        flag.label.trim().to_owned()
+        option_menu::display_label(flag.label.trim()).to_owned()
     };
     let (on, value) = option_menu::resolve_state(flag, list.options);
     let value = value.unwrap_or_default().trim().to_owned();
     let changed = is_changed(list.options, &key);
-    let mut about = if flag.desc.trim().is_empty() {
-        "The port's documentation does not explain this one.".to_owned()
+    let description = option_menu::display_description(flag.desc.trim());
+    let mut about = if description.is_empty() {
+        "此移植版的文档中没有这项说明。".to_owned()
     } else {
-        sentence(flag.desc.trim())
+        sentence(description)
     };
 
     let mut advice = String::new();
@@ -255,8 +256,8 @@ fn option_row(
             && wanted != on
         {
             advice = format!(
-                "Suggested for this PC: {}",
-                if wanted { "on" } else { "off" }
+                "本机建议：{}",
+                if wanted { "开启" } else { "关闭" }
             );
         }
         let next = !on;
@@ -271,7 +272,7 @@ fn option_row(
                     .text_size(px(13.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(if on { p.success } else { p.muted }))
-                    .child(if on { "On" } else { "Off" }),
+                    .child(if on { "开启" } else { "关闭" }),
             )
             .child(
                 div()
@@ -303,20 +304,24 @@ fn option_row(
         if let Some(choice) = picked.map(|at| &choices[at])
             && !choice.hint.is_empty()
         {
-            about = format!("{about}\nNow: {}. {}.", choice.label, choice.hint);
+            about = format!(
+                "{about}\n当前为{}。{}",
+                option_menu::display_label(&choice.label),
+                choice.hint
+            );
         } else if custom {
-            about = format!("{about}\nNow: your own value, {value}.");
+            about = format!("{about}\n当前使用自定义值 {value}。");
         }
         if let Some(wanted) = wanted
             && !(on && value.eq_ignore_ascii_case(wanted))
             && let Some(choice) = choices.iter().find(|choice| choice.value == wanted)
         {
-            advice = format!("Suggested for this PC: {}", choice.label);
+            advice = format!("本机建议：{}", option_menu::display_label(&choice.label));
         }
         // 0 is the port's own setting, the last one opens a box to type in.
         let pick = {
             let (key, port_id, label) = (key.clone(), port_id.clone(), label.clone());
-            let (desc, value) = (flag.desc.trim().to_owned(), value.clone());
+            let (desc, value) = (description.to_owned(), value.clone());
             let choices = choices.clone();
             move |this: &mut LauncherApp, at: usize, cx: &mut Context<LauncherApp>| {
                 if at == 0 {
@@ -328,27 +333,30 @@ fn option_row(
                 }
             }
         };
-        let mut entries: Vec<(String, bool)> = vec![("Port's own setting".to_owned(), !on)];
+        let mut entries: Vec<(String, bool)> = vec![("移植版默认值".to_owned(), !on)];
         entries.extend(choices.iter().enumerate().map(|(at, choice)| {
             let star = if wanted == Some(&*choice.value) {
                 "★ "
             } else {
                 ""
             };
-            (format!("{star}{}", choice.label), picked == Some(at))
+            (
+                format!("{star}{}", option_menu::display_label(&choice.label)),
+                picked == Some(at),
+            )
         }));
         entries.push((
             if custom {
-                format!("Your own: {value}")
+                format!("自定义：{value}")
             } else {
-                "Type a value…".to_owned()
+                "输入数值…".to_owned()
             },
             custom,
         ));
         if choices.len() <= MAX_CHIPS {
-            entries[0].0 = "Normal".to_owned();
+            entries[0].0 = "默认".to_owned();
             if !custom {
-                entries[choices.len() + 1].0 = "Other…".to_owned();
+                entries[choices.len() + 1].0 = "其他…".to_owned();
             }
             let mut row = div()
                 .flex()
@@ -390,17 +398,17 @@ fn option_row(
         }
     } else {
         let now = if !on {
-            "Not set".to_owned()
+            "未设置".to_owned()
         } else if value.is_empty() {
-            "(empty)".to_owned()
+            "（空）".to_owned()
         } else {
             value.clone()
         };
-        let dialog = value_dialog(&port_id, &key, &label, flag.desc.trim(), &value);
+        let dialog = value_dialog(&port_id, &key, &label, description, &value);
         div()
             .id(SharedString::from(format!("opt-raw-{index}")))
             .role(Role::Button)
-            .aria_label(format!("Change {label}"))
+            .aria_label(format!("修改{label}"))
             .cursor_pointer()
             .w(px(224.0))
             .h(px(32.0))
@@ -422,7 +430,7 @@ fn option_row(
                     .flex_none()
                     .text_size(px(11.0))
                     .text_color(rgb(p.muted))
-                    .child("Type…"),
+                    .child("输入…"),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_dialog(dialog.clone(), window, cx);
@@ -470,9 +478,9 @@ fn option_row(
             div()
                 .id(SharedString::from(format!("opt-undo-{index}")))
                 .role(Role::Button)
-                .aria_label(format!("Put {label} back to normal"))
+                .aria_label(format!("将{label}恢复为默认值"))
                 .tooltip(super::pages::ports::tip(
-                    "Changed by you. Press to put it back",
+                    "已手动修改。点击恢复默认值",
                     p,
                 ))
                 .cursor_pointer()
@@ -515,14 +523,14 @@ fn search_box(
             app.snapshot.settings.reduce_motion(),
         )
     } else if query.is_empty() {
-        div().child("Search options")
+        div().child("搜索选项")
     } else {
         div().child(query.to_owned())
     };
     div()
         .id("options-search")
         .role(Role::Button)
-        .aria_label("Search options")
+        .aria_label("搜索选项")
         .cursor_text()
         .flex_none()
         .h(px(34.0))
@@ -645,20 +653,20 @@ fn suggestion_card(
     let rig = &app.ports.rig;
     let gpu = rig.gpu_name.trim();
     let title = if gpu.is_empty() || gpu.eq_ignore_ascii_case("Unknown GPU") {
-        "Suggested for this PC".to_owned()
+        "本机推荐设置".to_owned()
     } else {
-        format!("Suggested for your {gpu}")
+        format!("为 {gpu} 推荐的设置")
     };
     let mut about = recommendation
         .summary
         .iter()
-        .map(|(label, value)| format!("{label}: {value}"))
+        .map(|(label, value)| format!("{label}：{value}"))
         .collect::<Vec<_>>()
         .join("  ·  ");
     about.push_str(if active {
-        "\nYou are using these."
+        "\n当前正在使用这些设置。"
     } else {
-        "\nThis replaces the options you set yourself."
+        "\n应用后将替换你手动设置的选项。"
     });
     let port_id = port_id.to_owned();
     card(p).child(
@@ -670,7 +678,7 @@ fn suggestion_card(
                 } else {
                     "icons/star.svg"
                 },
-                if active { "In use" } else { "Use these" },
+                if active { "使用中" } else { "应用推荐设置" },
                 p,
             )
             .flex_none()
@@ -692,11 +700,11 @@ fn quality_card(
     cx: &mut Context<LauncherApp>,
 ) -> Div {
     let rig = &app.ports.rig;
-    let title = "Graphics preset";
+    let title = "画质预设";
     if quality::options_for(flags, rig, 0).options.is_empty() {
         return card(p).child(line(
             title,
-            "This port has no picture options a preset could set.",
+            "此移植版没有可由预设调整的画面选项。",
             true,
             p,
         ));
@@ -706,10 +714,10 @@ fn quality_card(
         Some(level) => quality::options_for(flags, rig, level)
             .summary
             .iter()
-            .map(|(label, value)| format!("{label}: {value}"))
+            .map(|(label, value)| format!("{label}：{value}"))
             .collect::<Vec<_>>()
             .join("  \u{b7}  "),
-        None => "Pick one to set the picture options for your card. It replaces the picture options you set before and keeps the rest.".to_owned(),
+        None => "根据显卡选择画质预设。应用后仅会替换之前的画面选项，其余选项保留。".to_owned(),
     };
     let count = quality::LEVELS.len();
     // The stops sit in the middle of equal columns.
@@ -743,7 +751,7 @@ fn quality_card(
                 .id(SharedString::from(format!("quality-{level}")))
                 .role(Role::RadioButton)
                 .aria_label(if on {
-                    format!("{name}, in use")
+                    format!("{name}，使用中")
                 } else {
                     name.to_owned()
                 })
@@ -800,7 +808,7 @@ fn quality_card(
                     .text_size(px(13.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(if current.is_some() { p.text } else { p.muted }))
-                    .child(current.map_or("Custom", |level| quality::LEVELS[level])),
+                    .child(current.map_or("自定义", |level| quality::LEVELS[level])),
             ),
         )
         .child(
@@ -845,30 +853,30 @@ fn preset_rows(presets: &[Value], recipe: &Recipe) -> Vec<PresetRow> {
         let mut parts = Vec::new();
         match size("options") {
             0 => {}
-            1 => parts.push("1 option".to_owned()),
-            count => parts.push(format!("{count} options")),
+            1 => parts.push("1 个选项".to_owned()),
+            count => parts.push(format!("{count} 个选项")),
         }
         if !args.trim().is_empty() {
-            parts.push(format!("arguments {}", args.trim()));
+            parts.push(format!("启动参数 {}", args.trim()));
         }
         match size("env") {
             0 => {}
-            1 => parts.push("1 variable".to_owned()),
-            count => parts.push(format!("{count} variables")),
+            1 => parts.push("1 个环境变量".to_owned()),
+            count => parts.push(format!("{count} 个环境变量")),
         }
         if parts.is_empty() {
-            parts.push("the port's own settings".to_owned());
+            parts.push("移植版的默认设置".to_owned());
         }
         rows.push(PresetRow {
             name,
             detail: format!(
-                "{}: {}",
+                "{}：{}",
                 if is_user {
-                    "Saved by you"
+                    "我的预设"
                 } else {
-                    "Comes with the port"
+                    "移植版自带"
                 },
-                parts.join(", ")
+                parts.join("、")
             ),
             is_user,
         });
@@ -890,7 +898,7 @@ fn presets_page(
     if rows.is_empty() {
         list = list.child(div().p(px(16.0)).child(widgets::empty_note(
             "icons/save.svg",
-            "No presets yet. Set the options the way you like, then save them here.",
+            "暂无预设。调整好选项后，可以在这里保存预设。",
             p,
         )));
     }
@@ -898,13 +906,13 @@ fn presets_page(
         let active = active_name.eq_ignore_ascii_case(&preset.name);
         let mut row = line(preset.name.clone(), preset.detail, index == 0, p);
         if active {
-            row = row.child(widgets::status_chip("In use", widgets::Tone::Success, p).flex_none());
+            row = row.child(widgets::status_chip("使用中", widgets::Tone::Success, p).flex_none());
         }
         let (use_port, use_name) = (port_id.to_owned(), preset.name.clone());
         row = row.child(
             widgets::secondary_button_sized(
                 SharedString::from(format!("opt-preset-use-{index}")),
-                if active { "Stop using" } else { "Use" },
+                if active { "停止使用" } else { "应用" },
                 p,
                 13.0,
                 12.0,
@@ -922,7 +930,7 @@ fn presets_page(
                 widgets::ghost_icon_button_sized(
                     SharedString::from(format!("opt-preset-delete-{index}")),
                     "icons/trash.svg",
-                    "Delete",
+                    "删除",
                     p,
                     12.0,
                     8.0,
@@ -943,8 +951,8 @@ fn presets_page(
         card(p)
             .child(
                 line(
-                    "Save what is set now",
-                    "Keeps the options, launch arguments and environment variables under a name.",
+                    "保存当前设置",
+                    "将选项、启动参数和环境变量一起保存为命名预设。",
                     true,
                     p,
                 )
@@ -952,18 +960,18 @@ fn presets_page(
                     widgets::secondary_icon_button(
                         "opt-save-preset",
                         "icons/plus.svg",
-                        "Save as preset…",
+                        "另存为预设…",
                         p,
                     )
                     .flex_none()
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_dialog(
                             DialogState::prompt(
-                                "Save a preset",
-                                "Give this set of options a name.",
-                                &["Preset name"],
+                                "保存预设",
+                                "请为这组选项命名。",
+                                &["预设名称"],
                                 &[""],
-                                "Save",
+                                "保存",
                                 DialogAction::SavePreset {
                                     port_id: save_port.clone(),
                                 },
@@ -977,11 +985,11 @@ fn presets_page(
             )
             .child(
                 line(
-                    "Start over",
+                    "恢复默认设置",
                     if untouched {
-                        "Every option already has the port's own setting."
+                        "所有选项均已使用移植版的默认值。"
                     } else {
-                        "Puts every option back to the port's own setting. Saved presets stay."
+                        "将所有选项恢复为移植版的默认值，并保留已保存的预设。"
                     },
                     false,
                     p,
@@ -990,14 +998,14 @@ fn presets_page(
                     widgets::disabled(widgets::secondary_icon_button(
                         "opt-reset",
                         "icons/refresh.svg",
-                        "Reset all options",
+                        "重置全部选项",
                         p,
                     ))
                 } else {
                     widgets::secondary_icon_button(
                         "opt-reset",
                         "icons/refresh.svg",
-                        "Reset all options",
+                        "重置全部选项",
                         p,
                     )
                     .flex_none()
@@ -1023,8 +1031,8 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
             .justify_center()
             .child(widgets::empty_state(
                 "icons/sliders.svg",
-                "This port has no options here",
-                "ViceLauncher has no setup details for this port yet.",
+                "此移植版暂无可用选项",
+                "ViceLauncher 尚未收录此移植版的配置信息。",
                 p,
             ));
         return port_screen::frame(app, Part::Options, port_id, Vec::new(), body, p, cx);
@@ -1118,10 +1126,10 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     let title = if searching {
         heading(
             match shown.len() {
-                1 => "1 option found".to_owned(),
-                count => format!("{count} options found"),
+                1 => "找到 1 个选项".to_owned(),
+                count => format!("找到 {count} 个选项"),
             },
-            format!("Searching all groups for \u{201c}{query}\u{201d}."),
+            format!("正在所有分组中搜索“{query}”。"),
             p,
         )
     } else {
@@ -1161,11 +1169,11 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 "icons/sliders.svg"
             },
             if searching {
-                "Nothing matches. Try a shorter word, such as fps, mouse or HDR."
+                "未找到匹配项。请尝试更短的关键词，例如 fps、mouse 或 HDR。"
             } else if page == Page::Changed {
-                "You have not changed anything."
+                "尚未修改任何选项。"
             } else {
-                "This port has no documented options. Launch arguments and environment variables are under Tools."
+                "此移植版暂无选项说明。可在“工具”中设置启动参数和环境变量。"
             },
             p,
         )));
@@ -1235,13 +1243,13 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     let mut chips = Vec::new();
     if !prefs.active_preset.trim().is_empty() {
         chips.push(widgets::status_chip(
-            format!("Preset: {}", prefs.active_preset.trim()),
+            format!("预设：{}", prefs.active_preset.trim()),
             widgets::Tone::Info,
             p,
         ));
     } else if changed > 0 {
         chips.push(widgets::status_chip(
-            format!("{changed} changed"),
+            format!("已修改 {changed} 项"),
             widgets::Tone::Warning,
             p,
         ));
@@ -1321,7 +1329,7 @@ mod tests {
             &recipe,
         );
         assert_eq!(rows.len(), 2);
-        assert!(rows[0].is_user && rows[0].detail.contains("1 option"));
+        assert!(rows[0].is_user && rows[0].detail.contains("1 个选项"));
         assert!(!rows[1].is_user);
     }
 }

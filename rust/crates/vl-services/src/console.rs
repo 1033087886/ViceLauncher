@@ -350,10 +350,10 @@ pub fn stop() -> Result<String, String> {
     let port_id = {
         let guard = global()
             .lock()
-            .map_err(|_| "console session unavailable".to_owned())?;
+            .map_err(|_| "控制台会话不可用".to_owned())?;
         match guard.as_ref() {
             Some(state) if state.running && !state.finished => state.port_id.clone(),
-            _ => return Err("no console session".to_owned()),
+            _ => return Err("当前没有控制台会话".to_owned()),
         }
     };
     crate::install::stop(&port_id)
@@ -421,7 +421,7 @@ pub(crate) fn begin(
         stopped: false,
         stopping: false,
         exit_code: 0,
-        status: "Starting…".to_owned(),
+        status: "正在启动…".to_owned(),
         pid: None,
         elapsed_at_finish: None,
         lines: VecDeque::new(),
@@ -493,7 +493,7 @@ pub(crate) fn attach(pid: u32) {
     {
         state.pid = Some(pid);
         if !state.stopping {
-            state.status = "Running.".to_owned();
+            state.status = "运行中".to_owned();
         }
     }
 }
@@ -540,9 +540,9 @@ pub(crate) fn feed_line(raw: &str) {
 /// controller. Says so while it lasts.
 fn hold_status(line: &str) -> Option<&'static str> {
     if line.contains("the player is held until") && line.ends_with("on=true") {
-        Some("The port is building shaders. Its buttons do nothing until it is done.")
+        Some("移植版正在编译着色器，完成前手柄按键暂时无效。")
     } else if line.contains("the player gets control") {
-        Some("Shaders are ready. The controller works now.")
+        Some("着色器已就绪，现在可以使用手柄了。")
     } else {
         None
     }
@@ -557,7 +557,7 @@ pub(crate) fn mark_stopping(port_id: &str) {
         && state.port_id.eq_ignore_ascii_case(port_id.trim())
     {
         state.stopping = true;
-        state.status = "Stopping…".to_owned();
+        state.status = "正在停止…".to_owned();
     }
 }
 
@@ -571,7 +571,7 @@ pub(crate) fn clear_stopping(port_id: &str) {
         && state.port_id.eq_ignore_ascii_case(port_id.trim())
     {
         state.stopping = false;
-        state.status = "Running.".to_owned();
+        state.status = "运行中".to_owned();
     }
 }
 
@@ -595,11 +595,11 @@ pub(crate) fn finish(exit_code: i32) {
     state.exit_code = code;
     state.stopped = state.stopping;
     state.status = if state.stopping {
-        "Stopped.".to_owned()
+        "已停止".to_owned()
     } else if code == 0 {
-        "Process exited.".to_owned()
+        "进程已退出。".to_owned()
     } else {
-        format!("Process exited with code {code}.")
+        format!("进程已退出，退出代码为 {code}。")
     };
     state.write_report(elapsed, code);
 }
@@ -1545,13 +1545,13 @@ mod tests {
     #[test]
     fn a_port_that_holds_the_player_says_so() {
         let held = "INFO bogdy_gpu::pipeline: pipelines: the player is held until every listed pipeline is made (BOGDY_PRELOAD_HOLD) on=true";
-        assert!(hold_status(held).is_some_and(|text| text.contains("building")));
+        assert!(hold_status(held).is_some_and(|text| text.contains("正在编译")));
         assert_eq!(hold_status(&held.replace("on=true", "on=false")), None);
         for free in [
             "pipelines: every listed pipeline is made, the player gets control (BOGDY_PRELOAD_HOLD)",
             "pipelines: preload hold reached BOGDY_PRELOAD_HOLD_MAX_S, the player gets control with pipelines left limit=900",
         ] {
-            assert!(hold_status(free).is_some_and(|text| text.contains("ready")));
+            assert!(hold_status(free).is_some_and(|text| text.contains("已就绪")));
         }
         assert_eq!(hold_status("75 fps, 13.3 ms/frame"), None);
     }

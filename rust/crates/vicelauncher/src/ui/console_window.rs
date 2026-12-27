@@ -301,7 +301,7 @@ fn avg(values: &[f64]) -> f64 {
 fn elapsed_text(seconds: f64) -> String {
     let total = seconds.max(0.0) as u64;
     format!(
-        "{:02}:{:02}:{:02} elapsed",
+        "已运行 {:02}:{:02}:{:02}",
         total / 3600,
         (total % 3600) / 60,
         total % 60
@@ -314,9 +314,9 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
     let fps_ceiling = (fps_current * 1.2 / 30.0).ceil() * 30.0;
     let fps_max = 60.0_f32.max(fps_ceiling as f32);
     let frame_ms = if fps_current > 0.0 {
-        format!("{:.1} ms / frame", 1000.0 / fps_current)
+        format!("{:.1} 毫秒/帧", 1000.0 / fps_current)
     } else {
-        "— ms / frame".to_owned()
+        "— 毫秒/帧".to_owned()
     };
     let dash = |value: f64| {
         if value > 0.0 {
@@ -337,14 +337,14 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
                     .text_size(px(11.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(p.muted))
-                    .child("FRAME RATE"),
+                    .child("帧率"),
             )
             .child(
                 div()
                     .text_size(px(11.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(p.muted))
-                    .child("LIVE"),
+                    .child("实时"),
             ),
     );
     fps_card = fps_card.child(
@@ -367,7 +367,7 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
                     .mb(px(8.0))
                     .text_size(px(13.0))
                     .text_color(rgb(p.muted))
-                    .child("fps"),
+                    .child("FPS"),
             )
             .child(
                 div()
@@ -390,10 +390,10 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
         div()
             .mt(px(12.0))
             .flex()
-            .child(stat_cell("AVG FPS", dash(snap.fps_avg), p))
-            .child(stat_cell("MEDIAN", dash(snap.fps_median), p))
-            .child(stat_cell("1% LOW", dash(snap.fps_low1), p))
-            .child(stat_cell("5% LOW", dash(snap.fps_low5), p)),
+            .child(stat_cell("平均帧率", dash(snap.fps_avg), p))
+            .child(stat_cell("中位帧率", dash(snap.fps_median), p))
+            .child(stat_cell("1% 低帧", dash(snap.fps_low1), p))
+            .child(stat_cell("5% 低帧", dash(snap.fps_low5), p)),
     );
     let has_fps = snap.fps_avg > 0.0;
     fps_card = fps_card.child(
@@ -403,12 +403,12 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
             .text_color(rgb(p.muted))
             .child(if has_fps {
                 format!(
-                    "{} readings  ·  {:.0} s measured",
+                    "采样 {} 次  ·  已测量 {:.0} 秒",
                     snap.fps_samples.len(),
                     snap.elapsed_seconds.max(0.0)
                 )
             } else {
-                "Waiting for the port's frame-rate line.".to_owned()
+                "正在等待移植版输出帧率数据。".to_owned()
             }),
     );
     fps_card = fps_card.child(
@@ -417,7 +417,7 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
             .text_size(px(11.0))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(p.muted))
-            .child("TIME IN BANDS"),
+            .child("各帧率区间时长占比"),
     );
     let has_bands = snap.bands.iter().any(|(_, percent)| *percent > 0.0);
     if !has_bands {
@@ -426,7 +426,7 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
                 .mt(px(4.0))
                 .text_size(px(11.0))
                 .text_color(rgb(p.muted))
-                .child("Frame-rate readings will fill this in."),
+                .child("获取帧率数据后将在此显示。"),
         );
     } else {
         let colors = [
@@ -516,7 +516,7 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
         .child(system_card(
             "CPU",
             format!("{:.0}%", snap.cpu_percent),
-            format!("avg {cpu_avg:.0}%  ·  peak {:.0}%", snap.cpu_peak),
+            format!("平均 {cpu_avg:.0}%  ·  峰值 {:.0}%", snap.cpu_peak),
             &snap.cpu_history,
             extra.chart1,
             p,
@@ -529,9 +529,9 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
                 "\u{2014}".to_owned()
             },
             if CARD_MEASURED {
-                format!("avg {gpu_avg:.0}%  ·  peak {:.0}%", snap.gpu_peak)
+                format!("平均 {gpu_avg:.0}%  ·  峰值 {:.0}%", snap.gpu_peak)
             } else {
-                "Not measured on Linux".to_owned()
+                "Linux 下未测量".to_owned()
             },
             &snap.gpu_history,
             extra.chart3,
@@ -541,10 +541,10 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
         .flex()
         .gap(px(8.0))
         .child(system_card(
-            "MEMORY",
+            "内存",
             ram_line,
             format!(
-                "avg {ram_avg:.0}%  ·  peak {:.0}% ({:.1} GB)",
+                "平均 {ram_avg:.0}%  ·  峰值 {:.0}%（{:.1} GB）",
                 snap.ram_percent_peak,
                 snap.ram_used_gb
                     .max(snap.ram_total_gb * snap.ram_percent_peak / 100.0)
@@ -554,17 +554,17 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
             p,
         ))
         .child(system_card(
-            "GPU MEMORY",
+            "显存",
             vram_line,
             if CARD_MEASURED {
                 format!(
-                    "avg {vram_avg:.0}%  ·  peak {:.0}% ({:.1} GB)",
+                    "平均 {vram_avg:.0}%  ·  峰值 {:.0}%（{:.1} GB）",
                     snap.vram_percent_peak,
                     snap.vram_used_gb
                         .max(snap.vram_total_gb * snap.vram_percent_peak / 100.0)
                 )
             } else {
-                "Not measured on Linux".to_owned()
+                "Linux 下未测量".to_owned()
             },
             &snap.vram_history,
             extra.chart4,
@@ -582,11 +582,11 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
                 .text_size(px(11.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.muted))
-                .child("SESSION"),
+                .child("本次游戏"),
         )
-        .child(info_row("Started", snap.started_clock.clone(), p))
+        .child(info_row("开始时间", snap.started_clock.clone(), p))
         .child(info_row(
-            "Build",
+            "版本",
             if snap.build.trim().is_empty() {
                 "—".to_owned()
             } else {
@@ -595,7 +595,7 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
             p,
         ))
         .child(info_row(
-            "Hardware",
+            "硬件",
             if rig.is_empty() {
                 "—".to_owned()
             } else {
@@ -604,8 +604,8 @@ fn dashboard(snap: &ConsoleSnapshot, p: &Palette) -> Div {
             p,
         ))
         .child(info_row(
-            "Game memory",
-            format!("{} current", format_bytes(snap.game_memory_bytes)),
+            "游戏内存",
+            format!("当前 {}", format_bytes(snap.game_memory_bytes)),
             p,
         ));
 
@@ -634,16 +634,16 @@ impl Render for ConsoleView {
             p.muted
         };
         let badge = if snap.status.trim().is_empty() {
-            if running { "LIVE" } else { "FINISHED" }
+            if running { "实时" } else { "已结束" }
         } else {
             snap.status.as_str()
         };
         let port_name = if snap.port_name.trim().is_empty() {
-            "Console".to_owned()
+            "控制台".to_owned()
         } else {
             snap.port_name.clone()
         };
-        _window.set_window_title(&format!("{port_name} · console"));
+        _window.set_window_title(&format!("{port_name} · 控制台"));
 
         let header = div()
             .relative()
@@ -698,7 +698,7 @@ impl Render for ConsoleView {
                                         .ml(px(12.0))
                                         .text_size(px(11.0))
                                         .text_color(rgb(p.muted))
-                                        .child(format!("build {}", snap.build.trim())),
+                                        .child(format!("版本 {}", snap.build.trim())),
                                 )
                             })
                             .when(
@@ -729,9 +729,9 @@ impl Render for ConsoleView {
                         widgets::secondary_button_sized(
                             "console-graphs",
                             if self.sidebar {
-                                "Hide sidebar"
+                                "隐藏侧栏"
                             } else {
-                                "Show sidebar"
+                                "显示侧栏"
                             },
                             p,
                             12.0,
@@ -747,7 +747,7 @@ impl Render for ConsoleView {
                         if running {
                             widgets::secondary_button_sized(
                                 "console-stop",
-                                "Stop",
+                                "停止",
                                 p,
                                 13.0,
                                 24.0,
@@ -756,7 +756,7 @@ impl Render for ConsoleView {
                         } else {
                             widgets::ghost_button_sized(
                                 "console-stop",
-                                "Stopped",
+                                "已停止",
                                 p,
                                 13.0,
                                 24.0,
@@ -811,9 +811,9 @@ impl Render for ConsoleView {
 
         let stats_text = {
             let mut parts = vec![if snap.line_count == 1 {
-                "1 line".to_owned()
+                "1 行".to_owned()
             } else {
-                format!("{} lines", snap.line_count)
+                format!("{} 行", snap.line_count)
             }];
             if snap.warn_count > 0 {
                 parts.push(vl_core::count_text(snap.warn_count, "warning"));
@@ -840,7 +840,7 @@ impl Render for ConsoleView {
                             .text_size(px(11.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(p.muted))
-                            .child("OUTPUT"),
+                            .child("输出"),
                     )
                     .child(
                         div()
@@ -853,7 +853,7 @@ impl Render for ConsoleView {
             .child(
                 widgets::ghost_button_sized(
                     "console-copy",
-                    if self.copied { "Copied" } else { "Copy output" },
+                    if self.copied { "已复制" } else { "复制输出" },
                     p,
                     11.5,
                     10.0,
@@ -955,9 +955,9 @@ impl Render for ConsoleView {
             .child(div().text_size(px(11.0)).text_color(rgb(p.muted)).child(
                 if snap.status.trim().is_empty() {
                     if running {
-                        "Running.".to_owned()
+                        "运行中".to_owned()
                     } else {
-                        "Process exited.".to_owned()
+                        "进程已退出。".to_owned()
                     }
                 } else {
                     snap.status.clone()
@@ -967,7 +967,7 @@ impl Render for ConsoleView {
                 div()
                     .text_size(px(11.0))
                     .text_color(rgb(p.muted))
-                    .child("Stop ends the game. Live readings refresh every second."),
+                    .child("点击“停止”会结束游戏。实时数据每秒刷新一次。"),
             )
             .with_animation(
                 "console-enter-footer",
@@ -997,7 +997,7 @@ impl Render for ConsoleView {
                         .text_size(px(16.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
-                        .child("Close the console?"),
+                        .child("要关闭控制台吗？"),
                 )
                 .child(
                     div()
@@ -1007,7 +1007,7 @@ impl Render for ConsoleView {
                         .line_height(px(18.0))
                         .text_color(rgb(p.muted))
                         .child(
-                            "Closing this window will also shut down the running program and end the game session.",
+                            "关闭此窗口将同时停止运行中的程序，结束本次游戏。",
                         ),
                 )
                 .child(
@@ -1020,7 +1020,7 @@ impl Render for ConsoleView {
                         .child(
                             widgets::ghost_button_sized(
                                 "console-close-cancel",
-                                "Cancel",
+                                "取消",
                                 p,
                                 12.5,
                                 12.0,
@@ -1032,7 +1032,7 @@ impl Render for ConsoleView {
                             })),
                         )
                         .child(
-                            widgets::danger_button("console-close-confirm", "Stop and close", p)
+                            widgets::danger_button("console-close-confirm", "停止并关闭", p)
                                 .on_click(cx.listener(|this, _, window, _cx| {
                                     let _ = vl_services::console::stop();
                                     this.allow_close = true;

@@ -100,34 +100,34 @@ fn toggle_row(
         .id(SharedString::from(format!("toggle-{key}")))
         .role(Role::Button)
         .aria_label(match key {
-            "minimiseOnLaunch" => "Minimise the launcher when a port starts",
-            "homeReturns" => "Hold HOME for 5 seconds to leave the game for the launcher",
-            "showConsole" => "Enable the console window",
-            "useMirrors" => "Use a copy when GitHub no longer has a port",
-            "notifyNewPorts" => "Tell me about new ports",
-            "keepInTray" => "Keep running in the tray when I close the window",
-            "shareData" => "Share anonymous counts and reviews with the Vice Board",
-            "reduceMotion" => "Reduce motion",
-            "highContrast" => "High contrast",
-            "colorBlindStatus" => "Colour-blind friendly status colours",
-            "boldText" => "Bold text",
-            "reduceEffects" => "Reduce background effects",
-            "christmasDecorations" => "Christmas decorations",
-            "checkOnStart" => "Check when the launcher starts",
-            "virusCheck" => "Check every download for viruses",
-            "autoUpdatePorts" => "Update installed ports automatically",
-            "autoUpdateApp" => "Install ViceLauncher updates automatically",
-            "autoSaveBackups" => "Back up saves automatically",
-            "autoSaveBefore" => "Before each Play",
-            "autoSaveAfter" => "After each session",
-            "sessionReports" => "Keep a report of every play session",
-            "sessionSystem" => "Sample CPU, RAM and VRAM during a session",
-            "sessionScreenshots" => "Take screenshots while a port runs",
-            "proxyEnabled" => "Use a proxy for the launcher's HTTP and HTTPS traffic",
+            "minimiseOnLaunch" => "移植版启动后最小化启动器",
+            "homeReturns" => "长按 HOME 键 5 秒，从游戏切换回启动器",
+            "showConsole" => "启用控制台窗口",
+            "useMirrors" => "当 GitHub 不再提供移植版时使用镜像",
+            "notifyNewPorts" => "有新移植版时通知我",
+            "keepInTray" => "关闭窗口后仍在系统托盘运行",
+            "shareData" => "与 Vice Board 分享匿名统计数据和评价",
+            "reduceMotion" => "减少动态效果",
+            "highContrast" => "高对比度",
+            "colorBlindStatus" => "色觉障碍友好配色",
+            "boldText" => "粗体文字",
+            "reduceEffects" => "减少背景效果",
+            "christmasDecorations" => "圣诞装饰",
+            "checkOnStart" => "启动时检查更新",
+            "virusCheck" => "对每个下载文件进行病毒扫描",
+            "autoUpdatePorts" => "自动更新已安装的移植版",
+            "autoUpdateApp" => "自动安装 ViceLauncher 更新",
+            "autoSaveBackups" => "自动备份存档",
+            "autoSaveBefore" => "每次开始游戏前",
+            "autoSaveAfter" => "每次结束游戏后",
+            "sessionReports" => "保留每次游戏的运行报告",
+            "sessionSystem" => "游戏期间采集 CPU、内存和显存使用情况",
+            "sessionScreenshots" => "移植版运行期间自动截图",
+            "proxyEnabled" => "为启动器的 HTTP 和 HTTPS 流量使用代理",
             "mcpEnabled" => {
-                "Allow Claude / OpenCode to control ViceLauncher over a local MCP server"
+                "允许 Claude / OpenCode 通过本地 MCP 服务器控制 ViceLauncher"
             }
-            "controllerUiNavigation" => "Let the controller control the launcher",
+            "controllerUiNavigation" => "允许使用手柄操作启动器",
             other => other,
         })
         .cursor_pointer()
@@ -197,16 +197,16 @@ fn dependency_report() -> String {
         match output {
             Ok(output) if output.status.success() => {
                 let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-                lines.push(format!("✓ {name}: {text}"));
+                lines.push(format!("✓ {name}：{text}"));
             }
-            _ => lines.push(format!("✗ {name}: not found on PATH")),
+            _ => lines.push(format!("✗ {name}：在 PATH 中未找到")),
         }
     }
     if cfg!(target_os = "windows") {
         lines
-            .push("Visual C++ runtime: checked automatically when an install needs it.".to_owned());
+            .push("安装时如需 Visual C++ 运行库，启动器会自动检查。".to_owned());
         lines.push(
-            "\nGit is installed from git-scm.com/download/win; Rust from rustup.rs; the Microsoft Visual C++ runtime from aka.ms/vs/17/release/vc_redist.x64.exe.\nUse Install above for a one-click setup."
+            "\nGit 来自 git-scm.com/download/win，Rust 来自 rustup.rs，Microsoft Visual C++ 运行库来自 aka.ms/vs/17/release/vc_redist.x64.exe。\n点击上方的“安装”即可一键配置。"
                 .to_owned(),
         );
     }
@@ -395,7 +395,7 @@ pub(crate) fn theme_card(
 fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
     let settings = &app.snapshot.settings;
     let local_root = &app.snapshot.local_root;
-    let game = settings.game_folder().unwrap_or("not set").to_owned();
+    let game = settings.game_folder().unwrap_or("未设置").to_owned();
     let ports = app.ports.workspace.display().to_string();
     let output = settings
         .string("outputFolder")
@@ -407,7 +407,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         .string("cacheFolder")
         .map(str::trim)
         .filter(|text| !text.is_empty())
-        .unwrap_or("Port default")
+        .unwrap_or("使用移植版默认位置")
         .to_owned();
     let start_ports = settings
         .string("startTab")
@@ -415,18 +415,18 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
     let share = settings.raw("shareData").and_then(|value| value.as_bool()) == Some(true);
 
     let folders = card(p)
-        .child(card_title("Folders", p))
+        .child(card_title("文件夹", p))
         .child(div().h(px(10.0)))
         .child(folder_row(
-            "GAME FOLDER",
+            "游戏文件夹",
             game,
-            "GTA VI's folder is only ever read; the launcher never changes game files.",
+            "启动器仅读取 GTA VI 文件夹，不会修改游戏文件。",
             Some(
                 div()
                     .child(
                         widgets::secondary_button_sized(
                             "set-game-folder",
-                            "Change",
+                            "更改",
                             p,
                             11.5,
                             12.0,
@@ -435,19 +435,19 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                         .on_click(cx.listener(|this, _, _, cx| {
                             let start = this.snapshot.settings.game_folder().map(str::to_owned);
                             this.pick_folder_then(
-                                "Choose the GTA VI game folder",
+                                "选择 GTA VI 游戏文件夹",
                                 start,
                                 cx,
                                 move |this, folder, cx| {
                             if !folder.is_dir() {
-                                this.show_info("Pick the game folder", "That folder does not exist.");
+                                this.show_info("请选择游戏文件夹", "该文件夹不存在。");
                                 cx.notify();
                                 return;
                             }
                             if is_drive_root(&folder) {
                                 this.show_info(
-                                    "Pick the game folder",
-                                    "The folder has to hold the game files, not be the drive itself.",
+                                    "请选择游戏文件夹",
+                                    "请选择包含游戏文件的文件夹，不能直接选择驱动器根目录。",
                                 );
                                 cx.notify();
                                 return;
@@ -519,7 +519,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                                 &this.snapshot.catalog,
                             );
                             this.reload_ports();
-                            this.set_status(format!("Game folder set to {}", folder.display()), true, cx);
+                            this.set_status(format!("游戏文件夹已设为 {}", folder.display()), true, cx);
                                 },
                             );
                         })).pad_focus(),
@@ -529,9 +529,9 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
             p,
         ))
         .child(folder_row(
-            "PORTS FOLDER",
+            "移植版文件夹",
             ports,
-            "Ports install here. It sits on the game's drive, and your game files are only ever read.",
+            "移植版将安装在此处。该文件夹须与游戏位于同一驱动器。启动器仅读取游戏文件。",
             Some(
                 div()
                     .flex()
@@ -540,7 +540,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                     .child(
                         widgets::secondary_button_sized(
                             "set-ports-folder",
-                            "Change",
+                            "更改",
                             p,
                             11.5,
                             12.0,
@@ -549,7 +549,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                         .on_click(cx.listener(|this, _, _, cx| {
                             let start = Some(this.ports.workspace.to_string_lossy().to_string());
                             this.pick_folder_then(
-                                "Choose the ports folder",
+                                "选择移植版文件夹",
                                 start,
                                 cx,
                                 move |this, folder, cx| {
@@ -563,8 +563,8 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                                 && !same_volume(&folder, game)
                             {
                                 this.show_info(
-                                    "Ports folder",
-                                    "The ports folder has to be on the game's drive, because port files are hardlinked to it.",
+                                    "移植版文件夹",
+                                    "移植版文件通过硬链接关联游戏文件，因此两个文件夹须在同一驱动器上。",
                                 );
                                 cx.notify();
                                 return;
@@ -582,10 +582,10 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                                         cx,
                                     );
                                     this.reload_ports();
-                                    this.set_status(format!("Ports folder set to {}", folder.display()), true, cx);
+                                    this.set_status(format!("移植版文件夹已设为 {}", folder.display()), true, cx);
                                 }
                                 Err(error) => {
-                                    this.show_info("That folder cannot hold ports", error.to_string());
+                                    this.show_info("该文件夹无法用于安装移植版", error.to_string());
                                     cx.notify();
                                 }
                             }
@@ -596,7 +596,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                     .child(
                         widgets::ghost_button_sized(
                             "open-ports-folder",
-                            "Open",
+                            "打开",
                             p,
                             11.5,
                             10.0,
@@ -606,9 +606,9 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                             let dir = this.ports.workspace.clone();
                             let _ = std::fs::create_dir_all(&dir);
                             match vl_platform::open_path(&dir) {
-                                Ok(()) => this.set_status(format!("Opened {}", dir.display()), true, cx),
+                                Ok(()) => this.set_status(format!("已打开 {}", dir.display()), true, cx),
                                 Err(error) => {
-                                    this.show_info("Could not open the ports folder", error);
+                                    this.show_info("无法打开移植版文件夹", error);
                                     cx.notify();
                                 }
                             }
@@ -619,9 +619,9 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
             p,
         ))
         .child(folder_row(
-            "OUTPUT FOLDER",
+            "输出文件夹",
             output,
-            "Run reports, save exports and shared saves go here.",
+            "运行报告、导出的存档和共享存档会保存在这里。",
             Some(
                 div()
                     .flex()
@@ -630,7 +630,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                     .child(
                         widgets::secondary_button_sized(
                             "set-output-folder",
-                            "Change",
+                            "更改",
                             p,
                             11.5,
                             12.0,
@@ -644,7 +644,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                             .to_string_lossy()
                             .to_string());
                             this.pick_folder_then(
-                                "Choose the output folder",
+                                "选择输出文件夹",
                                 start,
                                 cx,
                                 move |this, folder, cx| {
@@ -653,7 +653,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                                 &this.snapshot.settings,
                             );
                             if let Err(error) = vl_services::saves_ops::move_shared(&old_root, &folder) {
-                                this.show_info("The output folder stays where it is", format!("The shared saves could not be moved. {error}"));
+                                this.show_info("已保留原输出文件夹", format!("无法移动共享存档。{error}"));
                                 cx.notify();
                                 return;
                             }
@@ -662,7 +662,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                                 Value::String(folder.to_string_lossy().to_string()),
                                 cx,
                             );
-                            this.set_status(format!("Output folder set to {}", folder.display()), true, cx);
+                            this.set_status(format!("输出文件夹已设为 {}", folder.display()), true, cx);
                                 },
                             );
                         })).pad_focus(),
@@ -670,7 +670,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                     .child(
                         widgets::ghost_button_sized(
                             "open-output-folder",
-                            "Open",
+                            "打开",
                             p,
                             11.5,
                             10.0,
@@ -683,9 +683,9 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                             );
                             let _ = std::fs::create_dir_all(&dir);
                             match vl_platform::open_path(&dir) {
-                                Ok(()) => this.set_status(format!("Opened {}", dir.display()), true, cx),
+                                Ok(()) => this.set_status(format!("已打开 {}", dir.display()), true, cx),
                                 Err(error) => {
-                                    this.show_info("Could not open the output folder", error);
+                                    this.show_info("无法打开输出文件夹", error);
                                     cx.notify();
                                 }
                             }
@@ -696,9 +696,9 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
             p,
         ))
         .child(folder_row(
-            "CACHE FOLDER",
+            "缓存文件夹",
             cache,
-            "Port caches (shaders, pipelines and images) go here. Empty keeps the port's default.",
+            "存放移植版的着色器、管线和图像缓存。留空可使用各移植版的默认位置。",
             Some(
                 div()
                     .flex()
@@ -707,7 +707,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                     .child(
                         widgets::secondary_button_sized(
                             "set-cache-folder",
-                            "Change",
+                            "更改",
                             p,
                             11.5,
                             12.0,
@@ -720,7 +720,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                                 .string("cacheFolder")
                                 .map(str::to_owned);
                             this.pick_folder_then(
-                                "Choose the port cache folder",
+                                "选择移植版缓存文件夹",
                                 start,
                                 cx,
                                 move |this, folder, cx| {
@@ -729,7 +729,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                                 Value::String(folder.to_string_lossy().to_string()),
                                 cx,
                             );
-                            this.set_status(format!("Cache folder set to {}", folder.display()), true, cx);
+                            this.set_status(format!("缓存文件夹已设为 {}", folder.display()), true, cx);
                                 },
                             );
                         })).pad_focus(),
@@ -737,7 +737,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                     .child(
                         widgets::ghost_button_sized(
                             "reset-cache-folder",
-                            "Default",
+                            "默认",
                             p,
                             11.5,
                             10.0,
@@ -745,13 +745,13 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.set_setting("cacheFolder", Value::Null, cx);
-                            this.set_status("Cache folder reset to the port default", true, cx);
+                            this.set_status("缓存文件夹已恢复为移植版默认位置", true, cx);
                         })).pad_focus(),
                     )
                     .child(
                         widgets::ghost_button_sized(
                             "open-cache-folder",
-                            "Open",
+                            "打开",
                             p,
                             11.5,
                             10.0,
@@ -769,15 +769,15 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                                 Some(dir) => {
                                     let _ = std::fs::create_dir_all(&dir);
                                     match vl_platform::open_path(&dir) {
-                                        Ok(()) => this.set_status(format!("Opened {}", dir.display()), true, cx),
+                                        Ok(()) => this.set_status(format!("已打开 {}", dir.display()), true, cx),
                                         Err(error) => {
-                                            this.show_info("Could not open the cache folder", error);
+                                            this.show_info("无法打开缓存文件夹", error);
                                             cx.notify();
                                         }
                                     }
                                 }
                                 None => {
-                                    this.show_info("Cache folder is the port default", "Set a cache folder first if you want one shared place for shaders and pipelines.");
+                                    this.show_info("当前使用移植版默认缓存位置", "如需将着色器和管线缓存集中存放，请先设置缓存文件夹。");
                                     cx.notify();
                                 }
                             }
@@ -789,12 +789,12 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         ));
 
     let opens_on = card(p)
-        .child(card_title("Opens on", p))
+        .child(card_title("启动时打开", p))
         .child(div().h(px(10.0)))
         .child(
             super::segments(
                 "start-tab",
-                &[("Play", !start_ports), ("Ports", start_ports)],
+                &[("开始游戏", !start_ports), ("移植版", start_ports)],
                 p,
                 cx,
                 |this, index, cx| {
@@ -804,41 +804,41 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
             .self_start(),
         )
         .child(div().mt(px(8.0)).child(help(
-            "Play opens with the last port or a recommendation. Ports opens on the list.",
+            "“开始游戏”显示上次使用或推荐的移植版。“移植版”直接打开版本列表。",
             p,
         )));
 
     let port_starts = card(p)
-        .child(card_title("When a port starts", p))
+        .child(card_title("移植版启动时", p))
         .child(div().h(px(4.0)))
         .child(toggle_row(
             "minimiseOnLaunch",
-            "Minimise the launcher when a port starts",
-            "The launcher steps aside so the game keeps focus; the console and controllers stay live.",
+            "移植版启动后最小化启动器",
+            "启动器会让游戏保持在前台，控制台和手柄仍可正常使用。",
             settings.boolean("minimiseOnLaunch", true),
             p,
             cx,
         ))
         .child(toggle_row(
             "homeReturns",
-            "Hold HOME for 5 seconds to leave the game for the launcher",
-            "HOME on a Switch controller, the Xbox button or the PS button. The game is minimized and keeps running, and ViceLauncher comes to the front. Hold it again to go back. Not in Steam\u{2019}s Game Mode.",
+            "长按 HOME 键 5 秒，从游戏切换回启动器",
+            "使用 Switch 手柄的 HOME 键、Xbox 键或 PS 键。长按后，游戏将最小化并在后台运行，ViceLauncher 回到前台。再次长按可返回游戏。Steam 游戏模式下不可用。",
             settings.boolean("homeReturns", true),
             p,
             cx,
         ))
         .child(toggle_row(
             "showConsole",
-            "Enable the console window",
-            "Opens the live output and performance window when a port runs. Off disables the console completely, including the Tools button.",
+            "启用控制台窗口",
+            "运行移植版时打开实时输出和性能窗口。关闭后将完全停用控制台，“工具”中的控制台按钮也会停用。",
             settings.boolean("showConsole", true),
             p,
             cx,
         ))
         .child(toggle_row(
             "notifyNewPorts",
-            "Tell me about new ports",
-            "Shows a card in the corner for every new port. Ones that suit this PC also send a desktop notification.",
+            "有新移植版时通知我",
+            "每个新移植版都会在窗口角落显示提示。遇到适合这台电脑的版本时，还会发送桌面通知。",
             settings.boolean("notifyNewPorts", true),
             p,
             cx,
@@ -846,8 +846,8 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         .when(vl_platform::desktop::SUPPORTS_TRAY, |this| {
             this.child(toggle_row(
                 "keepInTray",
-                "Keep running in the tray when I close the window",
-                "Updates keep checking while it is closed. Open it from the tray icon, or Exit there.",
+                "关闭窗口后仍在系统托盘运行",
+                "关闭窗口后仍会检查更新。可通过托盘图标重新打开或退出启动器。",
                 settings.boolean("keepInTray", false),
                 p,
                 cx,
@@ -855,12 +855,12 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         });
 
     let controller = card(p)
-        .child(card_title("Controller", p))
+        .child(card_title("手柄", p))
         .child(div().h(px(4.0)))
         .child(toggle_row(
             "controllerUiNavigation",
-            "Let the controller control the launcher",
-            "When off, the controller still plays games and drives the live diagram on the Input tab, but its buttons, sticks and triggers no longer move focus or click anything in the launcher.",
+            "允许使用手柄操作启动器",
+            "关闭后仍可用手柄玩游戏并在“手柄”页查看实时反馈，但按键、摇杆和扳机不再控制启动器的焦点和点击操作。",
             settings.boolean("controllerUiNavigation", true),
             p,
             cx,
@@ -874,9 +874,9 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
     let screens = super::segments(
         "big-screen",
         &[
-            ("In Steam\u{2019}s Game Mode", screen == "auto"),
-            ("Always", screen == "on"),
-            ("Never", screen == "off"),
+            ("仅 Steam 游戏模式", screen == "auto"),
+            ("始终", screen == "on"),
+            ("从不", screen == "off"),
         ],
         p,
         cx,
@@ -885,7 +885,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
     .self_start();
     let in_steam = app.steam.has(None);
     let steam = card(p)
-        .child(card_title("Steam and Steam Deck", p))
+        .child(card_title("Steam 和 Steam Deck", p))
         .child(
             div()
                 .mt(px(8.0))
@@ -901,9 +901,9 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                             "icons/plus.svg"
                         },
                         if in_steam {
-                            "Take ViceLauncher out of Steam"
+                            "从 Steam 移除 ViceLauncher"
                         } else {
-                            "Add ViceLauncher to Steam"
+                            "将 ViceLauncher 添加到 Steam"
                         },
                         p,
                         12.5,
@@ -914,7 +914,7 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                     .pad_focus(),
                 )
                 .child(div().flex_1().min_w(px(0.0)).child(help(
-                    "Starts it from your library or Game Mode. Each installed port has its own button on the Ports page.",
+                    "可从 Steam 库或游戏模式启动。每个已安装的移植版在“移植版”页面都有独立按钮。",
                     p,
                 ))),
         )
@@ -924,25 +924,25 @@ fn page_general(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                 .mb(px(4.0))
                 .text_size(px(13.0))
                 .text_color(rgb(p.text))
-                .child("Full screen"),
+                .child("全屏"),
         )
         .child(screens)
         .child(div().mt(px(8.0)).child(help(
             if cfg!(target_os = "linux") {
-                "Text and buttons are larger in full screen, from the next start on."
+                "全屏时会放大文字和按钮，下次启动生效。"
             } else {
-                "Game Mode is Steam\u{2019}s own full-screen view, also called Big Picture."
+                "游戏模式是 Steam 自带的全屏界面，也称为“大屏幕模式”。"
             },
             p,
         )));
 
     let privacy = card(p)
-        .child(card_title("Privacy", p))
+        .child(card_title("隐私", p))
         .child(div().h(px(4.0)))
         .child(toggle_row(
             "shareData",
-                    "Share anonymous counts and reviews with the Vice Board",
-            "CPU, RAM and GPU, the port, how it ran and which listed mods were on. No name, no account, no address. Details on the board's privacy page.",
+                    "与 Vice Board 分享匿名统计数据和评价",
+            "分享 CPU、内存、显卡、移植版、运行表现及已启用的目录内模组。不含姓名、账号或地址。详情见 Vice Board 隐私页面。",
             share,
             p, cx,
         ));
@@ -972,21 +972,21 @@ fn page_appearance(
         cards = cards.child(theme_card(id, name, selected, system_dark, 190.0, p, cx));
     }
     let theme = card(p)
-        .child(card_title("Theme", p))
+        .child(card_title("主题", p))
         .child(cards)
         .child(div().mt(px(8.0)).child(help(
-            "System changes between dark and light together with your desktop.",
+            "选择“跟随系统”后，主题会随桌面切换深色和浅色。",
             p,
         )));
 
     let in_season = vl_services::festive::in_season_today();
     let winter = card(p)
-        .child(card_title("Winter", p))
+        .child(card_title("冬季装饰", p))
         .child(div().h(px(4.0)))
         .child(toggle_row(
             "christmasDecorations",
-                    "Christmas decorations",
-            "Santa hat, lights and snowflakes. Automatically off from January 2; this setting returns on November 15.",
+                    "圣诞装饰",
+            "显示圣诞帽、彩灯和雪花。1 月 2 日自动关闭，11 月 15 日重新显示此选项。",
             app.snapshot.settings.christmas_decorations(),
             p, cx,
         ));
@@ -1002,50 +1002,50 @@ fn page_appearance(
 fn page_accessibility(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
     let settings = &app.snapshot.settings;
     let motion = card(p)
-        .child(card_title("Motion", p))
+        .child(card_title("动效", p))
         .child(div().h(px(4.0)))
         .child(toggle_row(
             "reduceMotion",
-            "Reduce motion",
-            "Turns off transitions, springs and decorative motion across the launcher.",
+            "减少动态效果",
+            "关闭整个启动器的过渡动画、回弹效果和装饰性动效。",
             settings.reduce_motion(),
             p,
             cx,
         ));
     let vision = card(p)
-        .child(card_title("Vision", p))
+        .child(card_title("视觉", p))
         .child(div().h(px(4.0)))
         .child(toggle_row(
             "highContrast",
-            "High contrast",
-            "Strengthens borders and secondary text, and hides colour washes behind pages.",
+            "高对比度",
+            "增强边框和辅助文字的对比度，隐藏页面背景的彩色光晕。",
             settings.boolean("highContrast", false),
             p,
             cx,
         ))
         .child(toggle_row(
             "colorBlindStatus",
-            "Colour-blind friendly status colours",
-            "Uses blue-green, orange and yellow instead of green and red for success, errors and warnings.",
+            "色觉障碍友好配色",
+            "用蓝绿色、橙色和黄色分别表示成功、错误和警告，方便区分状态。",
             settings.boolean("colorBlindStatus", false),
             p,
             cx,
         ))
         .child(toggle_row(
             "reduceEffects",
-            "Reduce background effects",
-            "Turns off the coloured glow washes and gradient card frames behind content.",
+            "减少背景效果",
+            "关闭内容背后的彩色光晕和渐变卡片边框。",
             settings.boolean("reduceEffects", false),
             p,
             cx,
         ));
     let text = card(p)
-        .child(card_title("Text", p))
+        .child(card_title("文字", p))
         .child(div().h(px(4.0)))
         .child(toggle_row(
             "boldText",
-            "Bold text",
-            "Draws body text and labels in a heavier weight.",
+            "粗体文字",
+            "加粗正文和标签文字。",
             settings.boolean("boldText", false),
             p,
             cx,
@@ -1063,12 +1063,12 @@ fn page_updates(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
     let settings = &app.snapshot.settings;
     let interval = settings.integer("checkIntervalMinutes", 60);
     const INTERVALS: [(&str, i64); 6] = [
-        ("Never", 0),
-        ("15 min", 15),
-        ("30 min", 30),
-        ("1 h", 60),
-        ("3 h", 180),
-        ("6 h", 360),
+        ("从不", 0),
+        ("15 分钟", 15),
+        ("30 分钟", 30),
+        ("1 小时", 60),
+        ("3 小时", 180),
+        ("6 小时", 360),
     ];
     let interval_row = super::segments(
         "updates-interval",
@@ -1078,59 +1078,59 @@ fn page_updates(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         |this, index, cx| {
             if let Some((label, minutes)) = INTERVALS.get(index) {
                 this.set_setting("checkIntervalMinutes", json!(minutes), cx);
-                this.set_status(format!("Checks set to {label}"), true, cx);
+                this.set_status(format!("更新检查间隔已设为“{label}”"), true, cx);
             }
         },
     )
     .self_start();
     let checking = app.tasks.contains_key("bg:ports-refresh") || app.tasks.contains_key("updates");
     let last_checked = if checking {
-        "Checking…".to_owned()
+        "正在检查…".to_owned()
     } else {
         settings
             .string("lastCheckUtc")
             .map(vl_services::ports::ago_text)
             .filter(|text| !text.is_empty())
             .map_or_else(
-                || "Not checked yet.".to_owned(),
-                |ago| format!("Last checked {ago}."),
+                || "尚未检查。".to_owned(),
+                |ago| format!("上次检查时间为 {ago}。"),
             )
     };
 
     card(p)
         .child(
-            card_title("Check for updates", p).mb(px(8.0)),
+            card_title("检查更新", p).mb(px(8.0)),
         )
         .child(interval_row)
         .child(div().h(px(10.0)))
         .child(toggle_row(
             "checkOnStart",
-                    "Check when the launcher starts",
+                    "启动时检查更新",
             "",
             settings.boolean("checkOnStart", true),
             p, cx,
         ))
         .child(toggle_row(
             "autoUpdatePorts",
-                    "Update installed ports automatically",
+                    "自动更新已安装的移植版",
             "",
             settings.boolean("autoUpdatePorts", false),
             p, cx,
         ))
         .child(toggle_row(
             "autoUpdateApp",
-                    "Install ViceLauncher updates automatically",
-            "Downloads, installs and restarts in one step.",
+                    "自动安装 ViceLauncher 更新",
+            "自动下载、安装并重启启动器。",
             settings.boolean("autoUpdateApp", false),
             p, cx,
         ))
         .child(toggle_row(
             "virusCheck",
-            "Check every download for viruses",
+            "对每个下载文件进行病毒扫描",
             if cfg!(target_os = "windows") {
-                "Microsoft Defender looks at each port and mod before it is installed."
+                "安装移植版和模组前，使用 Microsoft Defender 扫描文件。"
             } else {
-                "ClamAV looks at each port and mod before it is installed. It has to be on this PC."
+                "安装移植版和模组前，使用 ClamAV 扫描文件。需先在本机安装 ClamAV。"
             },
             settings.boolean("virusCheck", true),
             p,
@@ -1138,8 +1138,8 @@ fn page_updates(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         ))
         .child(toggle_row(
             "useMirrors",
-            "Use a copy when GitHub no longer has a port",
-            "Installs and updates it from GTA HUB instead. Someone else keeps those copies, and they carry no checksum to compare with.",
+            "当 GitHub 不再提供移植版时使用镜像",
+            "改用 GTA HUB 的镜像安装和更新。镜像由第三方维护，未提供可供核对的校验和。",
             settings.boolean("useMirrors", true),
             p,
             cx,
@@ -1154,7 +1154,7 @@ fn page_updates(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                     widgets::secondary_icon_button_sized(
                         "updates-check-now",
                         "icons/refresh.svg",
-                        "Check now",
+                        "立即检查",
                         p,
                         12.5,
                         12.0,
@@ -1168,7 +1168,7 @@ fn page_updates(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         )
 }
 
-const AUTOMATIC_GPU: &str = "Automatic · the best card here";
+const AUTOMATIC_GPU: &str = "自动 · 本机最适合的显卡";
 
 fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
     let settings = &app.snapshot.settings;
@@ -1180,7 +1180,7 @@ fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         .to_owned();
     let rig = &app.ports.rig;
     let gpu_name = if rig.gpu_name.trim().is_empty() {
-        "Not detected".to_owned()
+        "未检测到".to_owned()
     } else if rig.gpu_vendor.trim().is_empty() {
         rig.gpu_name.clone()
     } else {
@@ -1189,16 +1189,16 @@ fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
     let vram = if rig.vram_gb > 0 {
         format!("{} GB", rig.vram_gb)
     } else {
-        "Unknown".to_owned()
+        "未知".to_owned()
     };
     let ram = if rig.ram_gb > 0 {
         format!("{} GB", rig.ram_gb)
     } else {
-        "Unknown".to_owned()
+        "未知".to_owned()
     };
 
     let this_pc = card(p)
-        .child(card_title("This PC", p))
+        .child(card_title("这台电脑", p))
         .child(div().h(px(10.0)))
         .child(
             div()
@@ -1206,14 +1206,14 @@ fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                 .text_size(px(11.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.muted))
-                .child("GRAPHICS CARD"),
+                .child("显卡"),
         )
         .child(dropdown::choice(
             app,
             "runtime-gpu",
             420.0,
             gpu_choice.clone(),
-            "Graphics card",
+            "显卡",
             std::iter::once((AUTOMATIC_GPU.to_owned(), gpu_choice == AUTOMATIC_GPU))
                 .chain(app.gpu_adapters.iter().map(|(name, memory)| {
                     (
@@ -1235,33 +1235,33 @@ fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                     .map_or(Value::Null, |(name, _)| Value::String(name.clone()));
                 this.set_setting("gpuAdapter", value, cx);
                 this.reload_ports();
-                this.set_status("Graphics card preference saved", true, cx);
+                this.set_status("已保存显卡偏好", true, cx);
             },
         ))
         .child(
             div().mt(px(8.0)).child(help(
-                "The fit score is worked out for this card, and a port that can choose its own adapter is told to use it. Automatic takes the card this PC is most likely to run the game on.",
+                "适配评分会以所选显卡为准。支持选择显卡的移植版也会优先使用它。选择“自动”时，启动器会选取这台电脑最可能用于游戏的显卡。",
                 p,
             )),
         )
-        .child(div().mt(px(12.0)).child(hw_row("Graphics card", gpu_name, p)))
-        .child(hw_row("Video memory", vram, p))
-        .child(hw_row("System memory", ram, p))
+        .child(div().mt(px(12.0)).child(hw_row("显卡", gpu_name, p)))
+        .child(hw_row("显存", vram, p))
+        .child(hw_row("系统内存", ram, p))
         .child(
             div().mt(px(8.0)).child(help(
-                "The fit score on each port comes from this hardware, the port's GPU target and its measured frame rate.",
+                "各移植版的适配评分根据本机硬件、该版本的目标显卡和实测帧率计算。",
                 p,
             )),
         );
 
     let mut deps_card = card(p)
-        .child(card_title("Dependencies", p))
+        .child(card_title("依赖组件", p))
         .child(div().h(px(8.0)))
         .child(help(
             if cfg!(target_os = "windows") {
-            "An install can ask for Git, Rust, the Microsoft Visual C++ runtime or DXC. Missing pieces can be installed here in one click, or are fetched automatically when an install asks for them. The NVIDIA shader heap, which LARP ports crash without, is also fixed when the launcher starts, after one permission prompt, if your Windows account is an administrator."
+            "安装时可能需要 Git、Rust、Microsoft Visual C++ 运行库或 DXC。可在这里一键安装缺少的组件，或在安装移植版时按需自动下载。若你的 Windows 账号是管理员，启动器还会在获得一次授权后于启动时修复 NVIDIA 着色器堆设置，以免 LARP 系列移植版崩溃。"
         } else {
-            "An install can ask for Git, Rust or other tools. Missing pieces can be installed here, or are fetched automatically when an install asks for them."
+            "安装时可能需要 Git、Rust 或其他工具。可在这里安装缺少的组件，或在安装移植版时按需自动下载。"
         },
             p,
         ));
@@ -1290,7 +1290,7 @@ fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                             .w(px(76.0))
                             .flex()
                             .child(widgets::status_chip(
-                                if dep.ok { "READY" } else { "MISSING" },
+                                if dep.ok { "已就绪" } else { "缺失" },
                                 tone,
                                 p,
                             )),
@@ -1317,9 +1317,9 @@ fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                 widgets::secondary_button_sized(
                     SharedString::from(format!("runtime-install-{}", dep.id)),
                     if dep.id == vl_services::deps::NV_HEAP {
-                        "Fix"
+                        "修复"
                     } else {
-                        "Install"
+                        "安装"
                     },
                     p,
                     11.5,
@@ -1345,7 +1345,7 @@ fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                 widgets::secondary_icon_button_sized(
                     "runtime-check-again",
                     "icons/refresh.svg",
-                    "Check again",
+                    "重新检查",
                     p,
                     12.5,
                     12.0,
@@ -1360,7 +1360,7 @@ fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                 widgets::ghost_icon_button(
                     "runtime-packs",
                     "icons/package.svg",
-                    "Runtime packs",
+                    "运行组件",
                     p,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -1372,7 +1372,7 @@ fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                             .spawn(async { dependency_report() })
                             .await;
                         let _ = this.update(cx, |this, cx| {
-                            this.show_info("Runtime packs", report);
+                            this.show_info("运行组件", report);
                             cx.notify();
                         });
                     })
@@ -1399,7 +1399,7 @@ fn page_cache(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
     let count = report.map(|report| report.entries.len()).unwrap_or(0);
 
     let refresh =
-        widgets::secondary_icon_button("cache-refresh", "icons/refresh.svg", "Refresh", p);
+        widgets::secondary_icon_button("cache-refresh", "icons/refresh.svg", "刷新", p);
     let refresh = if loading {
         widgets::disabled(refresh)
     } else {
@@ -1408,14 +1408,14 @@ fn page_cache(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             .pad_focus()
     };
 
-    let reset = widgets::danger_icon_button("cache-reset-all", "icons/trash.svg", "Reset all", p);
+    let reset = widgets::danger_icon_button("cache-reset-all", "icons/trash.svg", "全部清除", p);
     let reset = if !loading && total > 0 && count > 0 {
         reset
             .on_click(cx.listener(|this, _, window, cx| {
                 if let Some(running) = this.running_port_id() {
                     this.show_info(
-                        "A port is running",
-                        format!("Stop {} before clearing port caches.", super::super::port_screen::port_name(this, &running)),
+                        "有移植版正在运行",
+                        format!("清除移植版缓存前，请先停止 {}。", super::super::port_screen::port_name(this, &running)),
                     );
                     cx.notify();
                     return;
@@ -1425,14 +1425,14 @@ fn page_cache(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 };
                 let folders: usize = report.entries.iter().map(|entry| entry.dirs.len()).sum();
                 let body = format!(
-                    "Removes {} of cached downloads, shaders and pipelines across {}. Saves, settings, installed ports and game files are not touched. Ports rebuild or download their caches again when needed.",
+                    "将清除共计 {} 的下载、着色器和管线缓存，涉及 {}。存档、设置、已安装的移植版和游戏文件都会保留。移植版会在需要时重建或重新下载缓存。",
 vl_services::cache::human_bytes(report.total_bytes),
 vl_core::count_text(folders, "location"));
                 this.open_dialog(
                     DialogState::confirm(
-                        "Reset all port caches?",
+                        "清除所有移植版缓存？",
                         body,
-                        "Reset all",
+                        "全部清除",
                         true,
                         DialogAction::ResetCaches,
                     ),
@@ -1460,10 +1460,10 @@ vl_core::count_text(folders, "location"));
                 div()
                     .flex_1()
                     .min_w(px(0.0))
-                    .child(card_title("Port caches", p))
+                    .child(card_title("移植版缓存", p))
                     .child(
                         div().mt(px(4.0)).child(help(
-                            "Per-port download, shader and pipeline caches. Clearing them never touches saves, settings, installed ports or game files.",
+                            "查看各移植版的下载、着色器和管线缓存。清除缓存会保留存档、设置、已安装的移植版和游戏文件。",
                             p,
                         )),
                     ),
@@ -1489,7 +1489,7 @@ vl_core::count_text(folders, "location"));
                                     .child(total_label),
                             )
                             .child(help(
-                                if loading { "scanning" } else { "on disk" },
+                                if loading { "正在扫描" } else { "磁盘占用" },
                                 p,
                             )),
                     )
@@ -1509,13 +1509,13 @@ vl_core::count_text(folders, "location"));
         )
     } else if let Some(report) = report {
         let mut list = card(p)
-            .child(card_title("By port", p))
+            .child(card_title("按移植版查看", p))
             .child(div().h(px(8.0)));
         if report.entries.is_empty() {
             list = list.child(widgets::empty_state(
                 "icons/trash.svg",
-                "No port caches yet",
-                "Download or play a port and its shader, pipeline and download caches will appear here.",
+                "暂无移植版缓存",
+                "下载或运行移植版后，这里会显示相应的着色器、管线和下载缓存。",
                 p,
             ));
         } else {
@@ -1531,13 +1531,13 @@ vl_core::count_text(folders, "location"));
 
                 let mut badges = div().flex().items_center().gap(px(4.0)).flex_none();
                 if entry.shared {
-                    badges = badges.child(widgets::status_chip("SHARED", Tone::Neutral, p));
+                    badges = badges.child(widgets::status_chip("共享", Tone::Neutral, p));
                 }
                 if entry.installed {
-                    badges = badges.child(widgets::status_chip("INSTALLED", Tone::Info, p));
+                    badges = badges.child(widgets::status_chip("已安装", Tone::Info, p));
                 }
                 if blocked {
-                    badges = badges.child(widgets::status_chip("RUNNING", Tone::Warning, p));
+                    badges = badges.child(widgets::status_chip("运行中", Tone::Warning, p));
                 }
 
                 let mut details: Vec<String> = entry
@@ -1547,7 +1547,7 @@ vl_core::count_text(folders, "location"));
                     .map(|dir| format!("{} ({})", dir.label, human(dir.bytes)))
                     .collect();
                 if details.is_empty() && !entry.dirs.is_empty() {
-                    details.push("Empty cache folder".to_owned());
+                    details.push("缓存文件夹为空".to_owned());
                 }
                 let has_details = !details.is_empty();
                 let details = details.join("  ·  ");
@@ -1556,7 +1556,7 @@ vl_core::count_text(folders, "location"));
                 } else if entry.shared {
                     entry.note.clone()
                 } else {
-                    "No cached downloads or runtime caches yet.".to_owned()
+                    "暂无下载缓存或运行缓存。".to_owned()
                 };
                 let paths = entry
                     .dirs
@@ -1620,7 +1620,7 @@ vl_core::count_text(folders, "location"));
                     div()
                         .id(button_id)
                         .role(Role::Button)
-                        .aria_label(format!("Delete {name} cache"))
+                        .aria_label(format!("删除 {name} 缓存"))
                         .cursor_pointer()
                         .flex_none()
                         .flex()
@@ -1642,32 +1642,32 @@ vl_core::count_text(folders, "location"));
                                 .size(px(12.0))
                                 .text_color(rgb(p.danger)),
                         )
-                        .child("Delete")
+                        .child("删除")
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if let Some(running) = this.running_port_id()
                                 && (is_shared || id.eq_ignore_ascii_case(&running))
                             {
                                 this.show_info(
-                                    "A port is running",
-                                    format!("Stop {} before clearing this cache.", super::super::port_screen::port_name(this, &running)),
+                                    "有移植版正在运行",
+                                    format!("清除此缓存前，请先停止 {}。", super::super::port_screen::port_name(this, &running)),
                                 );
                                 cx.notify();
                                 return;
                             }
-                            let title = if name.to_ascii_lowercase().ends_with("cache") {
-                                format!("Clear {name}?")
+                            let title = if name.ends_with("缓存") || name.to_ascii_lowercase().ends_with("cache") {
+                                format!("清除 {name}？")
                             } else {
-                                format!("Clear {name} cache?")
+                                format!("清除 {name} 的缓存？")
                             };
                             let body = format!(
-                                "Removes {} of cached files. Saves, settings, installed ports and game files are not touched; the port rebuilds or downloads what it needs.",
+                                "将清除 {} 的缓存文件。存档、设置、已安装的移植版和游戏文件都会保留。移植版会按需重建或重新下载缓存。",
                                 vl_services::cache::human_bytes(bytes)
                             );
                             this.open_dialog(
                                 DialogState::confirm(
                                     title,
                                     body,
-                                    "Delete cache",
+                                    "删除缓存",
                                     true,
                                     DialogAction::ClearPortCache { port_id: id.clone() },
                                 ),
@@ -1686,11 +1686,11 @@ vl_core::count_text(folders, "location"));
                         .text_color(rgb(p.muted))
                         .opacity(0.7)
                         .child(if blocked {
-                            "Stop port"
+                            "停止移植版"
                         } else if entry.shared {
                             ""
                         } else {
-                            "No cache"
+                            "无缓存"
                         })
                         .into_any_element()
                 };
@@ -1750,10 +1750,10 @@ vl_core::count_text(folders, "location"));
     };
 
     let note = card(p)
-        .child(card_title("What is counted", p))
+        .child(card_title("统计范围", p))
         .child(div().h(px(6.0)))
         .child(help(
-            "Download archives kept in each port's workspace; cache folders such as cache, cache-* and *-cache under a port's Local AppData / AppData folder; and the shared LARP and VIctory engine caches. Saves, settings, installed apps and game files are never removed.",
+            "包括各移植版工作目录中的下载压缩包、Local AppData 或 AppData 下的 cache、cache-* 和 *-cache 等缓存文件夹，以及 LARP 和 VIctory 引擎的共享缓存。存档、设置、已安装的应用和游戏文件都会保留。",
             p,
         ));
 
@@ -1774,20 +1774,20 @@ fn page_saves(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
     let backups = settings.boolean("autoSaveBackups", true);
 
     card(p)
-        .child(card_title("Automatic backups", p))
+        .child(card_title("自动备份", p))
         .child(div().h(px(6.0)))
         .child(toggle_row(
             "autoSaveBackups",
-                    "Back up saves automatically",
-            "A zip of the port's saves folder, made without asking. It appears in the port's save manager, where you can restore, export or delete it.",
+                    "自动备份存档",
+            "自动将移植版的存档文件夹压缩为 ZIP 文件。可在该移植版的存档管理器中还原、导出或删除备份。",
             settings.boolean("autoSaveBackups", true),
             p, cx,
         ))
         .child(
             div().ml(px(24.0)).when(!backups, |this| this.opacity(0.45)).child(toggle_row(
                 "autoSaveBefore",
-                    "Before each Play",
-                "The state you started from, so a crash or a bad save cannot lose it.",
+                    "每次开始游戏前",
+                "备份开始游戏前的存档，防止崩溃或存档损坏导致进度丢失。",
                 settings.boolean("autoSaveBefore", true),
                 p, cx,
             )),
@@ -1795,8 +1795,8 @@ fn page_saves(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .child(
             div().ml(px(24.0)).when(!backups, |this| this.opacity(0.45)).child(toggle_row(
                 "autoSaveAfter",
-                    "After each session",
-                "The state you finished with. Off by default, because a session that corrupts its own saves would replace a good backup after a while.",
+                    "每次结束游戏后",
+                "备份结束游戏时的存档。默认关闭，以免损坏的存档在多次备份后覆盖正常备份。",
                 settings.boolean("autoSaveAfter", false),
                 p, cx,
             )),
@@ -1813,7 +1813,7 @@ fn page_saves(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         .text_size(px(11.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.muted))
-                        .child("KEEP THE LAST"),
+                        .child("保留最近"),
                 )
                 .child(
                     div()
@@ -1825,7 +1825,7 @@ fn page_saves(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                             "saves-keep",
                             90.0,
                             keep.to_string(),
-                            "Automatic backups to keep",
+                            "自动备份保留数量",
                             KEEP_CHOICES
                                 .iter()
                                 .map(|count| (count.to_string(), *count == keep))
@@ -1835,16 +1835,16 @@ fn page_saves(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                             |this, index, cx| {
                                 if let Some(count) = KEEP_CHOICES.get(index) {
                                     this.set_setting("autoSaveKeep", json!(count), cx);
-                                    this.set_status("Backup limit saved", true, cx);
+                                    this.set_status("已保存备份数量上限", true, cx);
                                 }
                             },
                         ))
-                        .child(help("backups per port", p)),
+                        .child(help("份备份（每个移植版）", p)),
                 ),
         )
         .child(
             div().ml(px(24.0)).mt(px(12.0)).child(help(
-                "Whatever the switches say, a port's saves are backed up once more automatically before that port is updated or reinstalled.",
+                "无论开关如何设置，更新或重新安装移植版之前，都会额外自动备份一次该移植版的存档。",
                 p,
             )),
         )
@@ -1867,20 +1867,20 @@ fn page_statistics(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>
     };
 
     const SKIPS: [(&str, i64); 7] = [
-        ("Nothing", 0),
-        ("2 min", 2),
-        ("5 min", 5),
-        ("10 min", 10),
-        ("15 min", 15),
-        ("20 min", 20),
-        ("30 min", 30),
+        ("不跳过", 0),
+        ("2 分钟", 2),
+        ("5 分钟", 5),
+        ("10 分钟", 10),
+        ("15 分钟", 15),
+        ("20 分钟", 20),
+        ("30 分钟", 30),
     ];
     let skip = settings.integer(
         vl_services::console::SKIP_SETTING,
         vl_services::console::SKIP_MINUTES,
     );
     let start = card(p)
-        .child(card_title("Leave out the start of a session", p))
+        .child(card_title("帧率统计跳过开头时段", p))
         .child(div().h(px(10.0)))
         .child(
             super::segments(
@@ -1901,31 +1901,31 @@ fn page_statistics(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>
             .self_start(),
         )
         .child(div().mt(px(8.0)).child(help(
-            "Loading, menus and new shaders pull the figures down, so these first minutes count for no frame rate. A shorter session counts in full. Changes apply from the next session on; the time played always counts.",
+            "加载、菜单和新着色器会拉低帧率，因此可跳过开头几分钟。如游戏时长短于所选时段，则统计全程。修改从下次游戏起生效，游戏时长始终完整记录。",
             p,
         )));
 
     let recording = card(p)
-        .child(card_title("Recording", p))
+        .child(card_title("记录内容", p))
         .child(div().h(px(6.0)))
         .child(toggle_row(
             "sessionReports",
-                    "Keep a report of every play session",
-            "The average, median, 5% and 1% lows, the time in each frame-rate band, peak memory and what the build itself reported. The last 20 sessions per port stay on this PC.",
+                    "保留每次游戏的运行报告",
+            "记录平均帧率、中位帧率、5% Low 和 1% Low 帧率、各帧率区间的时长、内存峰值及移植版本身的报告。本机会保留每个移植版最近 20 次游戏记录。",
             settings.boolean("sessionReports", true),
             p, cx,
         ))
         .child(toggle_row(
             "sessionSystem",
-                    "Sample CPU, RAM and VRAM during a session",
-            "Every five seconds. Their peaks and the CPU average go in the report.",
+                    "游戏期间采集 CPU、内存和显存使用情况",
+            "每 5 秒采集一次。报告会记录各项峰值及 CPU 平均占用率。",
             settings.boolean("sessionSystem", true),
             p, cx,
         ))
         .child(toggle_row(
             "sessionScreenshots",
-                    "Take screenshots while a port runs",
-            "At 960 pixels wide, kept on this PC with the report. When you share a report you pick which of them go with it, up to five.",
+                    "移植版运行期间自动截图",
+            "截图宽度为 960 像素，随报告保存在本机。分享报告时可自行选择最多 5 张截图。",
             settings.boolean("sessionScreenshots", true),
             p, cx,
         ))
@@ -1935,7 +1935,7 @@ fn page_statistics(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .child(help("One every", p))
+                .child(help("每隔", p))
                 .child(clickable(
                     "stats-shot-minutes",
                     widgets::field_box(minutes_text.clone(), 70.0, false, p),
@@ -1943,11 +1943,11 @@ fn page_statistics(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>
                     move |this, window, cx| {
                         this.open_dialog(
                             DialogState::prompt(
-                                "Screenshot interval",
-                                "How often a screenshot is taken while a port runs, in minutes. Decimals work: 0.5 is every 30 seconds.",
-                                &["Minutes"],
+                                "截图间隔",
+                                "设置移植版运行时的截图间隔，单位为分钟。支持小数，填 0.5 表示每 30 秒截图一次。",
+                                &["分钟"],
                                 &[&minutes_text],
-                                "Save",
+                                "保存",
                                 DialogAction::ShotMinutes,
                             ),
                             window,
@@ -1955,12 +1955,12 @@ fn page_statistics(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>
                         );
                     },
                 ))
-                .child(help("minutes", p)),
+                .child(help("分钟截图一次", p)),
         )
         .child(
             div().mt(px(4.0)).child(help(
                 format!(
-                    "About {} in an hour. Decimals work: 0.5 is every 30 seconds. At most 60 stay per session, so a very short interval stops at the sixtieth.",
+                    "每小时约 {} 张。支持小数，填 0.5 表示每 30 秒截图一次。每次游戏最多保留 60 张，达到上限后停止截图。",
                     (60.0 / vl_services::session_shots::interval_minutes(settings)).floor().min(60.0)
                 ),
                 p,
@@ -1968,10 +1968,10 @@ fn page_statistics(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>
         );
 
     let sharing = card(p)
-        .child(card_title("Sharing", p))
+        .child(card_title("分享", p))
         .child(div().h(px(8.0)))
         .child(help(
-            "Every report has a Share button in the Statistics tab. Port reports are anonymous only, so anonymous sharing has to be on in Settings, General. The share window lists the version, GPU, CPU, RAM and playtime that go with it, and lets you tick up to five of the session's screenshots. The rest stay here, and a report is only sent when you press Share.",
+            "“游戏记录”页的每份报告都有“分享”按钮。移植版报告仅支持匿名分享，请先在“设置 → 常规”中开启匿名分享。分享窗口会列出随报告发送的版本、显卡、CPU、内存和游戏时长，并允许勾选本次游戏的最多 5 张截图。其余截图只保留在本机。点击“分享”后才会发送报告。",
             p,
         ));
 
@@ -1996,16 +1996,16 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
     let proxy_valid =
         proxy_url.starts_with("http://") && proxy_url.len() > 7 && !proxy_url[7..].starts_with('/');
     let proxy_hint = if !proxy_on {
-        "Off. The launcher uses the system proxy, if one is set."
+        "已关闭。如系统已设置代理，启动器将使用系统代理。"
     } else if proxy_valid {
-        "On. The launcher and its install tools go through this proxy."
+        "已开启。启动器及其安装工具都会使用此代理。"
     } else if proxy_url.starts_with("https://") {
-        "An https:// proxy address is not supported. Use http://host:port; one HTTP proxy carries HTTPS sites too."
+        "不支持以 https:// 开头的代理地址。请使用 http://host:port，HTTP 代理也可访问 HTTPS 网站。"
     } else {
-        "Enter the proxy address, for example http://127.0.0.1:8080."
+        "请输入代理地址，例如 http://127.0.0.1:8080。"
     };
     let proxy_field = if proxy_url.is_empty() {
-        "System proxy".to_owned()
+        "系统代理".to_owned()
     } else {
         proxy_url.clone()
     };
@@ -2015,11 +2015,11 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
     let logs = local_root.join("logs").display().to_string();
 
     let proxy = card(p)
-        .child(card_title("Network proxy", p))
+        .child(card_title("网络代理", p))
         .child(div().h(px(4.0)))
         .child(toggle_row(
             "proxyEnabled",
-                    "Use a proxy for the launcher's HTTP and HTTPS traffic",
+                    "为启动器的 HTTP 和 HTTPS 流量使用代理",
             "",
             proxy_on,
             p, cx,
@@ -2031,7 +2031,7 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .child(help("Address", p))
+                .child(help("地址", p))
                 .child(clickable(
                     "proxy-address",
                     widgets::field_box(proxy_field.clone(), 320.0, false, p),
@@ -2039,11 +2039,11 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
                     move |this, window, cx| {
                         this.open_dialog(
                             DialogState::prompt(
-                                "Proxy address",
-                                "Use http://host:port (an HTTP proxy carries HTTPS sites too). Credentials can be in the address: http://user:pass@host:port.",
-                                &["Address"],
+                                "代理地址",
+                                "请使用 http://host:port，HTTP 代理也可访问 HTTPS 网站。地址中可以包含账号和密码，例如 http://user:pass@host:port。",
+                                &["地址"],
                                 &[&proxy_url],
-                                "Save",
+                                "保存",
                                 DialogAction::ProxyAddress,
                             ),
                             window,
@@ -2055,17 +2055,17 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
         .child(div().ml(px(24.0)).mt(px(4.0)).child(help(proxy_hint, p)))
         .child(
             div().ml(px(24.0)).mt(px(4.0)).child(help(
-                "Use http://host:port. One HTTP proxy carries HTTPS sites too. Credentials can be in the address: http://user:pass@host:port. Left off, the system proxy is used as before.",
+                "请使用 http://host:port，HTTP 代理也可访问 HTTPS 网站。地址中可以包含账号和密码，例如 http://user:pass@host:port。关闭此选项时使用系统代理。",
                 p,
             )),
         );
 
     let mcp = card(p)
-        .child(card_title("MCP control (Claude, OpenCode)", p))
+        .child(card_title("MCP 控制（Claude、OpenCode）", p))
         .child(div().h(px(4.0)))
         .child(toggle_row(
             "mcpEnabled",
-                    "Allow Claude / OpenCode to control ViceLauncher over a local MCP server",
+                    "允许 Claude / OpenCode 通过本地 MCP 服务器控制 ViceLauncher",
             "",
             mcp_on,
             p, cx,
@@ -2087,36 +2087,36 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
                     widgets::ghost_icon_button(
                         "mcp-copy-prompt",
                         "icons/star.svg",
-                        "Copy prompt",
+                        "复制提示词",
                         p,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let port = vl_services::mcp::configured_port(&this.snapshot.settings);
                         let prompt = vl_services::mcp::prompt(port);
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(prompt));
-                        this.set_status(format!("MCP prompt copied (http://127.0.0.1:{port}/mcp)"), true, cx);
+                        this.set_status(format!("已复制 MCP 提示词（http://127.0.0.1:{port}/mcp）"), true, cx);
                     })).pad_focus(),
                 ),
         )
         .child(div().ml(px(24.0)).mt(px(4.0)).child(help(mcp_hint, p)))
         .child(
             div().ml(px(24.0)).mt(px(4.0)).child(help(
-                "The server listens on 127.0.0.1 only and stops when this is switched off or the launcher closes. Copy prompt gives Claude Code and OpenCode ready-to-paste configs and explains the port, console, log, install, repair and settings tools.",
+                "服务器仅监听 127.0.0.1，关闭此选项或退出启动器时停止运行。点击“复制提示词”可获取用于 Claude Code 和 OpenCode 的配置，以及移植版、控制台、日志、安装、修复和设置工具的使用说明。",
                 p,
             )),
         );
 
     let sources = card(p)
-        .child(card_title("Port source", p))
+        .child(card_title("移植版来源", p))
         .child(div().h(px(8.0)))
         .child(help(
-            "Ports come from PortWatch (portwatch-vi.xyz): its tracker and Lab data files are read directly and refreshed automatically. Installed ports always stay in the list.",
+            "移植版列表来自 PortWatch（portwatch-vi.xyz）。启动器会直接读取并自动刷新跟踪器和 Lab 数据文件。已安装的移植版会一直保留在列表中。",
             p,
         ))
 ;
 
     let logs_card = card(p)
-        .child(card_title("Debug logs", p))
+        .child(card_title("调试日志", p))
         .child(div().h(px(8.0)))
         .child(
             div()
@@ -2125,19 +2125,19 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
                 .gap(px(8.0))
                 .child(path_box(logs.clone(), p))
                 .child(
-                    widgets::ghost_icon_button("open-logs-folder", "icons/folder.svg", "Open", p)
+                    widgets::ghost_icon_button("open-logs-folder", "icons/folder.svg", "打开", p)
                         .on_click(cx.listener({
                             let dir = local_root.join("logs");
                             move |this, _, _, cx| {
                                 let _ = std::fs::create_dir_all(&dir);
                                 match vl_platform::open_path(&dir) {
                                     Ok(()) => this.set_status(
-                                        format!("Opened {}", dir.display()),
+                                        format!("已打开 {}", dir.display()),
                                         true,
                                         cx,
                                     ),
                                     Err(error) => {
-                                        this.show_info("Could not open the logs folder", error);
+                                        this.show_info("无法打开日志文件夹", error);
                                         cx.notify();
                                     }
                                 }
@@ -2147,12 +2147,12 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
                 ),
         )
         .child(div().mt(px(4.0)).child(help(
-            "One file per launch with app, system, port and error output. The last five are kept.",
+            "每次启动生成一份日志，包含应用、系统、移植版及错误输出。保留最近 5 份。",
             p,
         )));
 
     let about = card(p)
-        .child(card_title("About", p))
+        .child(card_title("关于", p))
         .child(div().h(px(6.0)))
         .child(help(
             format!(
@@ -2164,19 +2164,19 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
         ))
         .child(
             div().mt(px(4.0)).child(help(
-                "Six tabs: Play, Ports, Mods, Input, Stats and Settings. The Mods tab is the built-in mod manager: browse PortWatch's catalogue, add, update, repair or remove mods per port, add your own mod file, and launch with or without mods.",
+                "共有六个标签页，分别是开始游戏、移植版、模组、手柄、游戏记录和设置。在“模组”页可以浏览 PortWatch 目录，为各移植版添加、更新、修复或移除模组，导入本地模组文件，并选择是否启用模组启动游戏。",
                 p,
             )),
         );
 
     let going_back = app.tasks.get(crate::ui::update_screen::LEGACY_TASK);
-    let revert = widgets::danger_button_filled("revert-to-legacy", "Revert to legacy", p);
+    let revert = widgets::danger_button_filled("revert-to-legacy", "回退到旧版", p);
     let legacy = card(p)
-        .child(card_title("Legacy version", p))
+        .child(card_title("旧版启动器", p))
         .child(div().h(px(8.0)))
         .child(help(
             format!(
-                "If this version does not work for you, go back to ViceLauncher {}, the last one before the rewrite in Rust. Your ports, saves and mods stay.",
+                "如果当前版本在你的电脑上无法正常运行，可以回退到使用 Rust 重写前的最后一版 ViceLauncher {}。将保留你的移植版、存档和模组。",
                 vl_services::updater::LEGACY_VERSION
             ),
             p,
@@ -2211,43 +2211,43 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
 
 fn page_heading(page: SettingsPage) -> (&'static str, &'static str) {
     match page {
-        SettingsPage::Home => ("Settings", "Everything in one place."),
+        SettingsPage::Home => ("设置", "集中管理启动器的各项设置。"),
         SettingsPage::General => (
-            "General",
-            "The folders and what happens when you press Play.",
+            "常规",
+            "设置文件夹和开始游戏时的行为。",
         ),
-        SettingsPage::Appearance => ("Appearance", "Themes and seasonal decorations."),
+        SettingsPage::Appearance => ("外观", "主题和节日装饰。"),
         SettingsPage::Accessibility => (
-            "Accessibility",
-            "Motion, contrast, status colours, text weight and background effects.",
+            "辅助功能",
+            "动效、对比度、状态配色、文字粗细和背景效果。",
         ),
         SettingsPage::Updates => (
-            "Updates",
-            "When the launcher looks for newer builds, and whether it installs them.",
+            "更新",
+            "设置检查新版本的时间及是否自动安装。",
         ),
         SettingsPage::Runtime => (
-            "Runtime",
-            "The card the fit score is worked out for, and the tools an install needs.",
+            "运行环境",
+            "选择适配评分所用的显卡，管理安装所需的工具。",
         ),
         SettingsPage::Cache => (
-            "Cache",
-            "Each port's shader, pipeline and download cache, and the space it takes.",
+            "缓存",
+            "查看各移植版的着色器、管线和下载缓存及磁盘占用。",
         ),
         SettingsPage::Saves => (
-            "Saves",
-            "Automatic backups of each port's save folder, kept with the launcher.",
+            "存档",
+            "自动备份各移植版的存档文件夹，并由启动器保存。",
         ),
         SettingsPage::Statistics => (
-            "Statistics",
-            "What the launcher records while a port runs, and what a shared report can carry.",
+            "统计",
+            "设置游戏期间要记录的数据和分享报告时可包含的内容。",
         ),
-        SettingsPage::Advanced => ("Advanced", "The switches most people never touch."),
+        SettingsPage::Advanced => ("高级", "其他不常用的设置。"),
     }
 }
 
 const GROUPS: [(&str, &[SettingsPage]); 3] = [
     (
-        "LAUNCHER",
+        "启动器",
         &[
             SettingsPage::General,
             SettingsPage::Appearance,
@@ -2255,7 +2255,7 @@ const GROUPS: [(&str, &[SettingsPage]); 3] = [
         ],
     ),
     (
-        "PORTS",
+        "移植版",
         &[
             SettingsPage::Updates,
             SettingsPage::Runtime,
@@ -2263,7 +2263,7 @@ const GROUPS: [(&str, &[SettingsPage]); 3] = [
             SettingsPage::Statistics,
         ],
     ),
-    ("SYSTEM", &[SettingsPage::Cache, SettingsPage::Advanced]),
+    ("系统", &[SettingsPage::Cache, SettingsPage::Advanced]),
 ];
 
 /// What a page is set to right now, for its tile on the overview.
@@ -2279,15 +2279,15 @@ fn page_state(app: &LauncherApp, page: SettingsPage) -> String {
     match page {
         SettingsPage::Home => String::new(),
         SettingsPage::General => match settings.game_folder() {
-            Some(folder) => format!("Game in {folder}"),
-            None => "Game folder not set".to_owned(),
+            Some(folder) => format!("游戏位置：{folder}"),
+            None => "未设置游戏文件夹".to_owned(),
         },
         SettingsPage::Appearance => {
             let current = normalize_theme(&app.shell.theme_pref);
             THEME_OPTIONS
                 .iter()
                 .find(|(id, _)| *id == current)
-                .map_or_else(String::new, |(_, name)| format!("{name} theme"))
+                .map_or_else(String::new, |(_, name)| format!("{name}主题"))
         }
         SettingsPage::Accessibility => {
             let count = [
@@ -2301,51 +2301,51 @@ fn page_state(app: &LauncherApp, page: SettingsPage) -> String {
             .filter(|key| settings.boolean(key, false))
             .count();
             match count {
-                0 => "Standard".to_owned(),
-                count => format!("{count} of 5 aids on"),
+                0 => "标准".to_owned(),
+                count => format!("已开启 {count}/5 项辅助功能"),
             }
         }
         SettingsPage::Updates => on(
             "autoUpdatePorts",
             false,
-            "Ports update by themselves",
-            "You choose when to update",
+            "自动更新移植版",
+            "手动更新移植版",
         ),
         SettingsPage::Runtime => {
             let card = app.ports.rig.gpu_name.trim();
             if card.is_empty() {
-                "Graphics card and tools".to_owned()
+                "显卡和工具".to_owned()
             } else {
                 card.to_owned()
             }
         }
         SettingsPage::Cache => app.cache_report.as_ref().map_or_else(
-            || "Shader and download caches".to_owned(),
+            || "着色器和下载缓存".to_owned(),
             |report| {
                 format!(
-                    "{} in use",
+                    "已占用 {}",
                     vl_services::cache::human_bytes(report.total_bytes)
                 )
             },
         ),
         SettingsPage::Saves => {
             if settings.boolean("autoSaveBackups", true) {
-                format!("Keeps the last {}", settings.integer("autoSaveKeep", 5))
+                format!("保留最近 {} 份", settings.integer("autoSaveKeep", 5))
             } else {
-                "Backups are off".to_owned()
+                "备份已关闭".to_owned()
             }
         }
         SettingsPage::Statistics => on(
             "sessionReports",
             true,
-            "Recording sessions",
-            "Not recording",
+            "正在记录游戏数据",
+            "未记录游戏数据",
         ),
         SettingsPage::Advanced => on(
             "mcpEnabled",
             false,
-            "Assistant control is on",
-            "Proxy, assistants, sources, logs",
+            "已开启助手控制",
+            "代理、助手、来源和日志",
         ),
     }
 }
@@ -2364,14 +2364,14 @@ fn search_box(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             app.snapshot.settings.reduce_motion(),
         )
     } else if app.settings_search.is_empty() {
-        div().child("Search settings")
+        div().child("搜索设置")
     } else {
         div().child(app.settings_search.clone())
     };
     div()
         .id("settings-search")
         .role(Role::Button)
-        .aria_label("Search settings")
+        .aria_label("搜索设置")
         .cursor_text()
         .h(px(34.0))
         .px(px(12.0))
@@ -2412,7 +2412,7 @@ fn nav_item(
     cx: &mut Context<LauncherApp>,
 ) -> Stateful<Div> {
     let label = if page == SettingsPage::Home {
-        "Overview"
+        "概览"
     } else {
         page.label()
     };
@@ -2477,7 +2477,7 @@ fn page_home(
                         .text_size(px(24.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
-                        .child("Make it yours"),
+                        .child("个性化设置"),
                 )
                 .child(
                     div()
@@ -2485,7 +2485,7 @@ fn page_home(
                         .text_size(px(13.0))
                         .text_color(rgb(p.tab))
                         .child(format!(
-                            "ViceLauncher {}  ·  {} installed",
+                            "ViceLauncher {}  ·  已安装 {}",
                             env!("CARGO_PKG_VERSION"),
                             vl_core::count_text(installed, "port")
                         )),
@@ -2566,7 +2566,7 @@ fn page_home(
     div().flex().flex_col().child(banner).child(tiles).child(
         div()
             .mt(px(24.0))
-            .child(widgets::eyebrow("PICK A LOOK", p))
+            .child(widgets::eyebrow("选择主题", p))
             .child(themes),
     )
 }
@@ -2576,8 +2576,8 @@ fn search_results(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     if found.is_empty() {
         return widgets::empty_state(
             "icons/search.svg",
-            "No setting matches",
-            "Try another word, such as folder, theme or backup.",
+            "未找到匹配的设置",
+            "换个关键词试试，例如“文件夹”“主题”或“备份”。",
             p,
         );
     }
@@ -2674,7 +2674,7 @@ pub fn render(
     };
     let home = !searching && current == SettingsPage::Home;
     let (title, subtitle) = if searching {
-        ("Search", "Settings that match what you typed.")
+        ("搜索", "与搜索内容匹配的设置项。")
     } else {
         page_heading(current)
     };

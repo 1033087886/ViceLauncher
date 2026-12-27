@@ -228,10 +228,10 @@ impl InputId {
             (k, Back) if k.is_switch() => "Minus",
             (k, Start) if k.is_switch() => "Plus",
             (k, Guide) if k.is_switch() => "Home",
-            (_, DpadUp) => "D-pad Up",
-            (_, DpadDown) => "D-pad Down",
-            (_, DpadLeft) => "D-pad Left",
-            (_, DpadRight) => "D-pad Right",
+            (_, DpadUp) => "方向键上",
+            (_, DpadDown) => "方向键下",
+            (_, DpadLeft) => "方向键左",
+            (_, DpadRight) => "方向键右",
             (k, L1) if k.is_switch() => "L",
             (k, R1) if k.is_switch() => "R",
             (k, L2) if k.is_switch() => "ZL",
@@ -245,17 +245,17 @@ impl InputId {
             (_, Back) => "Back",
             (_, Start) => "Start",
             (_, Guide) => "Guide",
-            (_, Capture) => "Capture",
-            (_, Mute) => "Mute",
-            (_, Touchpad) => "Touchpad",
-            (_, GL) => "GL paddle",
-            (_, GR) => "GR paddle",
-            (_, C) => "C button",
-            (_, SlLeft) => "SL (left rail)",
-            (_, SrLeft) => "SR (left rail)",
-            (_, SlRight) => "SL (right rail)",
-            (_, SrRight) => "SR (right rail)",
-            _ => "Button",
+            (_, Capture) => "截图键",
+            (_, Mute) => "静音键",
+            (_, Touchpad) => "触摸板",
+            (_, GL) => "GL 背键",
+            (_, GR) => "GR 背键",
+            (_, C) => "C 键",
+            (_, SlLeft) => "SL（左侧导轨）",
+            (_, SrLeft) => "SR（左侧导轨）",
+            (_, SlRight) => "SL（右侧导轨）",
+            (_, SrRight) => "SR（右侧导轨）",
+            _ => "按键",
         }
     }
 
@@ -281,16 +281,16 @@ pub fn output_label(input: InputId) -> &'static str {
         East => "B",
         North => "Y",
         West => "X",
-        DpadUp => "D-pad Up",
-        DpadDown => "D-pad Down",
-        DpadLeft => "D-pad Left",
-        DpadRight => "D-pad Right",
+        DpadUp => "方向键上",
+        DpadDown => "方向键下",
+        DpadLeft => "方向键左",
+        DpadRight => "方向键右",
         L1 => "LB",
         R1 => "RB",
         L2 => "LT",
         R2 => "RT",
-        L3 => "LS click",
-        R3 => "RS click",
+        L3 => "按下 LS",
+        R3 => "按下 RS",
         Back => "View",
         Start => "Menu",
         Guide => "Guide",
@@ -524,17 +524,17 @@ pub enum Target {
 impl Target {
     pub fn describe(self) -> String {
         match self {
-            Self::Pad { button } => format!("Button · {}", output_label(button)),
-            Self::Key { key } => format!("Key · {}", key.label()),
-            Self::Disabled => "Not mapped".to_owned(),
+            Self::Pad { button } => format!("手柄按键 · {}", output_label(button)),
+            Self::Key { key } => format!("键盘按键 · {}", key.label()),
+            Self::Disabled => "未映射".to_owned(),
         }
     }
 
     pub fn short(self) -> String {
         match self {
             Self::Pad { button } => output_label(button).to_owned(),
-            Self::Key { key } => format!("Key {}", key.label()),
-            Self::Disabled => "Not mapped".to_owned(),
+            Self::Key { key } => format!("键盘按键 {}", key.label()),
+            Self::Disabled => "未映射".to_owned(),
         }
     }
 }
@@ -561,9 +561,9 @@ pub enum MouseSource {
 impl MouseSource {
     pub fn label(self) -> &'static str {
         match self {
-            Self::LeftStick => "Left joystick",
-            Self::Gyro => "Gyro",
-            Self::Both => "Left joystick and gyro",
+            Self::LeftStick => "左摇杆",
+            Self::Gyro => "陀螺仪",
+            Self::Both => "左摇杆和陀螺仪",
         }
     }
 
@@ -1455,7 +1455,7 @@ mod tests {
         assert_eq!(back.target(InputId::South), Target::Key { key: Key::E });
         assert_eq!(back.target(InputId::L3), Target::Key { key: Key::F11 });
         assert!(back.target(InputId::South).describe().contains('E'));
-        assert_eq!(Target::Disabled.describe(), "Not mapped");
+        assert_eq!(Target::Disabled.describe(), "未映射");
         assert_eq!(Key::ALL.len(), 66);
         for key in Key::ALL {
             assert!(!key.label().is_empty());

@@ -164,10 +164,10 @@ pub enum PortsFilter {
 impl PortsFilter {
     pub fn label(self) -> &'static str {
         match self {
-            Self::All => "All",
-            Self::Installed => "Installed",
-            Self::Update => "Updates",
-            Self::Custom => "Custom",
+            Self::All => "全部",
+            Self::Installed => "已安装",
+            Self::Update => "更新",
+            Self::Custom => "自定义",
         }
     }
 }
@@ -210,11 +210,11 @@ impl PortsSort {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Fit => "FIT",
-            Self::Speed => "SPEED",
-            Self::Graphics => "GRAPHICS",
-            Self::Progress => "PROGRESS",
-            Self::Reviews => "REVIEWS",
+            Self::Fit => "适配度",
+            Self::Speed => "速度",
+            Self::Graphics => "画质",
+            Self::Progress => "进度",
+            Self::Reviews => "评价",
         }
     }
 }
@@ -364,8 +364,8 @@ impl DialogState {
             title: title.into(),
             body: body.into(),
             fields: Vec::new(),
-            confirm_label: "Close".to_owned(),
-            cancel_label: "Cancel".to_owned(),
+            confirm_label: "关闭".to_owned(),
+            cancel_label: "取消".to_owned(),
             never: None,
             danger: false,
             action: None,
@@ -397,7 +397,7 @@ impl DialogState {
                 })
                 .collect(),
             confirm_label: confirm.into(),
-            cancel_label: "Cancel".to_owned(),
+            cancel_label: "取消".to_owned(),
             never: None,
             danger: false,
             action: Some(action),
@@ -456,7 +456,7 @@ impl DialogState {
             body: body.into(),
             fields: Vec::new(),
             confirm_label: confirm.into(),
-            cancel_label: "Cancel".to_owned(),
+            cancel_label: "取消".to_owned(),
             never: None,
             danger,
             action: Some(action),
@@ -523,7 +523,7 @@ impl LauncherApp {
             activity.state = ActivityState::Running;
             activity.ended_at = None;
             activity.percent = None;
-            activity.detail = "Starting…".to_owned();
+            activity.detail = "正在启动…".to_owned();
             activity.started_at = now_secs();
             return id;
         }
@@ -533,7 +533,7 @@ impl LauncherApp {
             id,
             key: key.to_owned(),
             title: title.into(),
-            detail: "Starting…".to_owned(),
+            detail: "正在启动…".to_owned(),
             percent: None,
             state: ActivityState::Running,
             started_at: now_secs(),
@@ -564,52 +564,52 @@ impl LauncherApp {
         }
         let (prefix, rest) = task.split_once(':').unwrap_or(("", task));
         let title = match prefix {
-            "install" => format!("Installing {}", self.port_name_for_task(task, port)),
-            "update" => format!("Updating {}", self.port_name_for_task(task, port)),
-            "uninstall" => format!("Uninstalling {}", self.port_name_for_task(task, port)),
+            "install" => format!("正在安装 {}", self.port_name_for_task(task, port)),
+            "update" => format!("正在更新 {}", self.port_name_for_task(task, port)),
+            "uninstall" => format!("正在卸载 {}", self.port_name_for_task(task, port)),
             "mod-install" => {
                 let port_id = rest.split(':').nth(1).unwrap_or(rest);
                 format!(
-                    "Adding mod to {}",
+                    "正在为 {} 添加模组",
                     self.port_name_for_task(task, Some(port_id))
                 )
             }
             "mod-remove" => {
                 let port_id = rest.split(':').nth(1).unwrap_or(rest);
                 format!(
-                    "Removing mod from {}",
+                    "正在从 {} 移除模组",
                     self.port_name_for_task(task, Some(port_id))
                 )
             }
             "mod-custom" => format!(
-                "Adding custom mod to {}",
+                "正在为 {} 添加自定义模组",
                 self.port_name_for_task(task, port)
             ),
-            "save-apply" => "Restoring save".to_owned(),
-            "save-capture" => "Saving current save".to_owned(),
-            "save-import" => "Importing save".to_owned(),
-            "launch" => format!("Launching {}", self.port_name_for_task(task, port)),
-            "update-check" => format!("Checking {}", self.port_name_for_task(task, port)),
-            "review" => format!("Reviewing {}", self.port_name_for_task(task, port)),
-            "share" => "Sharing the session".to_owned(),
-            "scan" => format!("Scanning {}", self.port_name_for_task(task, port)),
-            "dep" => format!("Installing {rest}"),
-            "controller-driver" => "Setting up controller driver".to_owned(),
+            "save-apply" => "正在恢复存档".to_owned(),
+            "save-capture" => "正在备份当前存档".to_owned(),
+            "save-import" => "正在导入存档".to_owned(),
+            "launch" => format!("正在启动 {}", self.port_name_for_task(task, port)),
+            "update-check" => format!("正在检查 {}", self.port_name_for_task(task, port)),
+            "review" => format!("正在提交对 {} 的评价", self.port_name_for_task(task, port)),
+            "share" => "正在分享游戏记录".to_owned(),
+            "scan" => format!("正在扫描 {}", self.port_name_for_task(task, port)),
+            "dep" => format!("正在安装 {rest}"),
+            "controller-driver" => "正在配置手柄驱动".to_owned(),
             _ if task == "controller-permissions" || task == "controller-autosetup" => {
-                "Setting up controller drivers".to_owned()
+                "正在配置手柄驱动".to_owned()
             }
-            _ if task == "updates" => "Checking for updates".to_owned(),
-            _ if task == "tools" => "Working on port tools".to_owned(),
+            _ if task == "updates" => "正在检查更新".to_owned(),
+            _ if task == "tools" => "正在运行移植版工具".to_owned(),
             _ if task == "mods-refresh" || task == "bg:mods-refresh" => {
-                "Refreshing mods".to_owned()
+                "正在刷新模组列表".to_owned()
             }
-            _ if task == "bg:ports-refresh" => "Refreshing ports".to_owned(),
-            _ if task == "bg:play-refresh" => "Refreshing the board".to_owned(),
-            _ if task == "bg:update-check" => "Checking for port updates".to_owned(),
-            _ if task == "bg:app-update" => "Checking for app update".to_owned(),
-            _ if task == "app-update" => "Downloading ViceLauncher update".to_owned(),
+            _ if task == "bg:ports-refresh" => "正在刷新移植版列表".to_owned(),
+            _ if task == "bg:play-refresh" => "正在刷新社区看板".to_owned(),
+            _ if task == "bg:update-check" => "正在检查移植版更新".to_owned(),
+            _ if task == "bg:app-update" => "正在检查启动器更新".to_owned(),
+            _ if task == "app-update" => "正在下载 ViceLauncher 更新".to_owned(),
             _ if task == super::update_screen::LEGACY_TASK => {
-                "Downloading the legacy version".to_owned()
+                "正在下载旧版".to_owned()
             }
             _ => task.to_owned(),
         };
@@ -869,7 +869,7 @@ impl LauncherApp {
                         if ok {
                             self.review_view = None;
                             if !message.trim().is_empty() {
-                                self.queue_dialog(DialogState::info("Review", message.clone()));
+                                self.queue_dialog(DialogState::info("评价", message.clone()));
                             }
                         } else if let Some(view) = self.review_view.as_mut() {
                             view.sending = false;
@@ -883,7 +883,7 @@ impl LauncherApp {
                         && !ok
                         && !message.trim().is_empty()
                     {
-                        self.queue_dialog(DialogState::info("Driver setup", message.clone()));
+                        self.queue_dialog(DialogState::info("驱动配置", message.clone()));
                         handled = true;
                     }
                     if task == "find-ports" && ok {
@@ -906,20 +906,20 @@ impl LauncherApp {
                             self.app_update_found(info, true, cx);
                             handled = true;
                         } else if !message.trim().is_empty() {
-                            self.queue_dialog(DialogState::info("Updates", message.clone()));
+                            self.queue_dialog(DialogState::info("更新", message.clone()));
                             handled = true;
                         }
                     }
                     if !ok && !quiet && !message.trim().is_empty() && !handled {
                         if task.starts_with("update-check:") {
                             let title = if vl_services::net::is_rate_limit_error(&message) {
-                                "GitHub limit reached"
+                                "已达到 GitHub 请求次数上限"
                             } else {
-                                "Could not check for an update"
+                                "无法检查更新"
                             };
                             self.queue_dialog(DialogState::info(title, message));
                         } else if !self.handle_task_failure(&task, port.as_deref(), &message, cx) {
-                            self.queue_dialog(DialogState::info("Could not finish that", message));
+                            self.queue_dialog(DialogState::info("操作未完成", message));
                         }
                     }
                     if task == "bg:app-update" && ok {
@@ -1143,7 +1143,7 @@ impl LauncherApp {
             match super::pad::capture_input(&self.controllers_view, false) {
                 Some(super::pad::CaptureOutcome::Cancel) => {
                     self.controller_capturing = false;
-                    self.set_status("Mouse control button unchanged.", true, cx);
+                    self.set_status("鼠标控制键未更改。", true, cx);
                     changed = true;
                 }
                 Some(super::pad::CaptureOutcome::Button(input)) => {
@@ -1157,7 +1157,7 @@ impl LauncherApp {
                         let kind = self.controller_kind();
                         self.set_status(
                             format!(
-                                "Mouse control button set to {}. Hold it to steer the mouse.",
+                                "鼠标控制键已设为 {}。按住该键即可控制鼠标。",
                                 input.label(kind)
                             ),
                             true,
@@ -1253,14 +1253,14 @@ impl LauncherApp {
         self.tasks.insert(
             task.to_owned(),
             TaskView {
-                label: "Checking for launcher updates".to_owned(),
-                detail: "Checking the latest release…".to_owned(),
+                label: "正在检查启动器更新".to_owned(),
+                detail: "正在查询最新版本…".to_owned(),
                 percent: None,
             },
         );
-        self.activity_start(task, "Checking for app update");
+        self.activity_start(task, "正在检查启动器更新");
         let reporter = Reporter::new(self.tx.clone(), task, None);
-        reporter.progress(None, "Checking the latest release…");
+        reporter.progress(None, "正在查询最新版本…");
         cx.background_executor()
             .spawn(async move {
                 let result = vl_services::updater::check_app_update(&settings);
@@ -1269,9 +1269,9 @@ impl LauncherApp {
                         if let Ok(mut guard) = update_result.lock() {
                             *guard = Some(info.clone());
                         }
-                        format!("ViceLauncher {} is available.", info.version)
+                        format!("ViceLauncher {} 已发布。", info.version)
                     }
-                    Ok(_) => "ViceLauncher is up to date.".to_owned(),
+                    Ok(_) => "ViceLauncher 已是最新版本。".to_owned(),
                     Err(error) => vl_services::updater::unavailable_message(&error),
                 };
                 reporter.done(Ok(message), RefreshKind::None);
@@ -1553,7 +1553,7 @@ impl LauncherApp {
                 cx.notify();
             }
             Err(error) => {
-                self.show_info("Could not save the setting", error.to_string());
+                self.show_info("无法保存设置", error.to_string());
                 cx.notify();
             }
         }
@@ -1721,14 +1721,14 @@ impl LauncherApp {
         self.tasks.insert(
             "bg:update-check".to_owned(),
             TaskView {
-                label: "Checking for port updates".to_owned(),
-                detail: "Checking installed ports…".to_owned(),
+                label: "正在检查移植版更新".to_owned(),
+                detail: "正在检查已安装的移植版…".to_owned(),
                 percent: None,
             },
         );
-        self.activity_start("bg:update-check", "Checking for port updates");
+        self.activity_start("bg:update-check", "正在检查移植版更新");
         let reporter = Reporter::new(self.tx.clone(), "bg:update-check", None);
-        reporter.progress(None, "Checking installed ports…");
+        reporter.progress(None, "正在检查已安装的移植版…");
         cx.background_executor()
             .spawn(async move {
                 let total = rows.len();
@@ -1780,7 +1780,7 @@ impl LauncherApp {
                                 checked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
                             reporter.progress(
                                 Some(done as f64 * 100.0 / total as f64),
-                                format!("{done} of {total} ports checked"),
+                                format!("已检查 {done}/{total} 个移植版"),
                             );
                         }
                         (updates, failed, rate_error)
@@ -1802,19 +1802,19 @@ impl LauncherApp {
                         (
                             true,
                             format!(
-                                "{} available. {failed} could not be checked · {rate}",
+                                "有 {} 可用，另有 {failed} 个移植版检查失败 · {rate}",
                                 count_text(updates, "port update")
                             ),
                         )
                     } else {
-                        (false, format!("Could not check installed ports · {rate}"))
+                        (false, format!("无法检查已安装的移植版 · {rate}"))
                     }
                 } else if failed > 0 {
                     if updates > 0 {
                         (
                             true,
                             format!(
-                                "{} available. {} could not be checked.",
+                                "有 {} 可用，另有 {} 检查失败。",
                                 count_text(updates, "port update"),
                                 count_text(failed, "port")
                             ),
@@ -1823,17 +1823,17 @@ impl LauncherApp {
                         (
                             false,
                             format!(
-                                "Could not check installed ports. {} failed.",
+                                "检查已安装的移植版时，{} 检查失败。",
                                 count_text(failed, "port")
                             ),
                         )
                     }
                 } else if updates == 0 {
-                    (true, "Installed ports are up to date.".to_owned())
+                    (true, "所有已安装的移植版均为最新版本。".to_owned())
                 } else {
                     (
                         true,
-                        format!("{} available.", count_text(updates, "port update")),
+                        format!("有 {} 可用。", count_text(updates, "port update")),
                     )
                 };
                 reporter.done(
@@ -2006,9 +2006,9 @@ impl LauncherApp {
             return;
         }
         match vl_platform::open_url(&url) {
-            Ok(()) => self.set_status(format!("Opened {url}"), true, cx),
+            Ok(()) => self.set_status(format!("已打开 {url}"), true, cx),
             Err(error) => {
-                self.show_info("Could not open the release", error);
+                self.show_info("无法打开发行页面", error);
                 cx.notify();
             }
         }
@@ -2016,7 +2016,7 @@ impl LauncherApp {
 
     pub fn update_now(&mut self, port_id: &str, cx: &mut Context<Self>) {
         if self.running_port_id().is_some() {
-            self.set_status("A port is running. Stop it before updating.", true, cx);
+            self.set_status("有移植版正在运行，请先停止再更新。", true, cx);
             return;
         }
         let Some(recipe) = self.ports.find(port_id).and_then(|row| row.recipe.clone()) else {
@@ -2072,7 +2072,7 @@ impl LauncherApp {
     pub fn cancel_install_port(&mut self, port_id: &str, cx: &mut Context<Self>) {
         if self.leave_install_queue(port_id) {
             let name = port_name(self, port_id);
-            self.set_status(format!("{name} left the queue."), true, cx);
+            self.set_status(format!("{name} 已退出安装队列。"), true, cx);
             return;
         }
         match vl_services::install::cancel_install(port_id) {
@@ -2080,7 +2080,7 @@ impl LauncherApp {
                 self.set_status(message, true, cx);
             }
             Err(error) => {
-                self.show_info("Could not cancel the install", error);
+                self.show_info("无法取消安装", error);
                 cx.notify();
             }
         }
@@ -2118,12 +2118,12 @@ impl LauncherApp {
     ) {
         let name = port_name(self, port_id);
         if self.queued_install_position(port_id).is_some() {
-            self.set_status(format!("{name} is already waiting in the queue."), true, cx);
+            self.set_status(format!("{name} 已在安装队列中。"), true, cx);
             return;
         }
         if self.is_install_busy() {
             if self.is_installing_port(port_id) {
-                self.set_status(format!("{name} is already being installed."), true, cx);
+                self.set_status(format!("正在安装 {name}。"), true, cx);
                 return;
             }
             let update = self.ports.find(port_id).is_some_and(|row| row.installed);
@@ -2133,7 +2133,7 @@ impl LauncherApp {
                 name: name.clone(),
                 recipe: recipe.clone(),
             });
-            self.set_status(format!("{name} is waiting in the queue."), true, cx);
+            self.set_status(format!("{name} 已加入安装队列。"), true, cx);
             cx.notify();
             return;
         }
@@ -2152,7 +2152,7 @@ impl LauncherApp {
         let settings = self.snapshot.settings.clone();
         let id = port_id.to_owned();
         let task = format!("install:{port_id}");
-        let label = format!("Installing {name}");
+        let label = format!("正在安装 {name}");
         self.start_task(
             &task,
             label,
@@ -2191,11 +2191,11 @@ impl LauncherApp {
         if vl_services::install::session_open()
             || self.tasks.keys().any(|task| task.starts_with("launch:"))
         {
-            self.set_status("A port is already running. Stop it first.", true, cx);
+            self.set_status("有移植版正在运行，请先停止。", true, cx);
             return;
         }
         if self.is_installing_port(port_id) {
-            self.set_status("Wait for the install to finish, then play.", true, cx);
+            self.set_status("请等待安装完成后再开始游戏。", true, cx);
             return;
         }
         if let Some(recipe) = vl_services::store::recipe_for_id(&self.snapshot.catalog, port_id)
@@ -2213,26 +2213,26 @@ impl LauncherApp {
             ) {
                 Ok(settings) => self.snapshot.settings = settings,
                 Err(error) => {
-                    self.show_info("Could not save your settings", error);
+                    self.show_info("无法保存设置", error);
                     cx.notify();
                     return;
                 }
             }
             let mut dialog = DialogState::confirm(
-                "Newer saves in another folder",
+                "其他文件夹中有更新的存档",
                 format!(
-                    "{} has newer saves in its own folder than in the save folder you picked:\n\n{}\n\nCopy them into your folder? The saves in your folder now are backed up first, and nothing is deleted from the other folder. After that, press Play again.",
+                    "{} 自带文件夹中的存档比你选定的文件夹中的存档更新。\n\n{}\n\n要将这些存档复制到你选定的文件夹吗？复制前会先备份目标文件夹中的现有存档，并保留源文件夹中的所有文件。完成后，请再次点击“开始游戏”。",
                     port_name(self, port_id),
                     own.display()
                 ),
-                "Copy them",
+                "复制存档",
                 false,
                 DialogAction::BringSaves {
                     port_id: port_id.to_owned(),
                     source: own,
                 },
             );
-            dialog.cancel_label = "Keep my folder as it is".to_owned();
+            dialog.cancel_label = "保留当前存档".to_owned();
             self.open_dialog_later(dialog, cx);
             return;
         }
@@ -2248,9 +2248,9 @@ impl LauncherApp {
         let task = format!("launch:{port_id}");
         let name = port_name(self, port_id);
         let label = if without_mods {
-            format!("Launching {name} without mods")
+            format!("正在启动 {name}（不加载模组）")
         } else {
-            format!("Launching {name}")
+            format!("正在启动 {name}")
         };
         // A launch can block while it waits for the port; run it on a background thread but
         // report completion with a Play refresh so the last-played card updates.
@@ -2277,7 +2277,7 @@ impl LauncherApp {
     /// Closing a game can take a few seconds, so it happens beside the window.
     pub fn stop_port(&mut self, port_id: &str, cx: &mut Context<Self>) {
         let id = port_id.to_owned();
-        self.set_status(format!("Closing {}…", port_name(self, port_id)), true, cx);
+        self.set_status(format!("正在关闭 {}…", port_name(self, port_id)), true, cx);
         cx.spawn(async move |this, cx| {
             let target = id.clone();
             let result = cx
@@ -2295,7 +2295,7 @@ impl LauncherApp {
                     cx.notify();
                 }
                 Err(error) => {
-                    app.show_info("The game did not close", error);
+                    app.show_info("游戏未能关闭", error);
                     cx.notify();
                 }
             });
@@ -2306,8 +2306,8 @@ impl LauncherApp {
     pub fn uninstall_port(&mut self, port_id: &str, cx: &mut Context<Self>) {
         if vl_services::install::is_running(port_id) || self.is_installing_port(port_id) {
             self.show_info(
-                "The port is busy",
-                "Stop the port, or wait for its install to finish, then uninstall it.",
+                "移植版正忙",
+                "请先停止移植版或等待安装完成，再卸载。",
             );
             cx.notify();
             return;
@@ -2321,7 +2321,7 @@ impl LauncherApp {
         let name = port_name(self, port_id);
         self.start_task(
             &task,
-            format!("Uninstalling {name}"),
+            format!("正在卸载 {name}"),
             Some(port_id),
             RefreshKind::All,
             cx,
@@ -2337,9 +2337,9 @@ impl LauncherApp {
                     keep,
                 )
                 .map_err(|error| {
-                    format!("Nothing was removed: the saves could not be backed up first ({error})")
+                    format!("无法备份存档，已取消卸载并保留所有文件（{error}）")
                 })?;
-                reporter.progress(None, "Removing the port's files");
+                reporter.progress(None, "正在移除移植版文件");
                 vl_services::install::uninstall(&local_root, &settings, &id)
             },
         );
@@ -2353,7 +2353,7 @@ impl LauncherApp {
             .or_else(|| settings.game_folder().map(str::to_owned));
         let id = port_id.to_owned();
         self.pick_folder_then(
-            "Choose the folder this port is in",
+            "选择此移植版所在的文件夹",
             start,
             cx,
             move |this, folder, cx| this.use_port_folder(&id, &folder, cx),
@@ -2381,9 +2381,9 @@ impl LauncherApp {
                 self.reload_tools();
                 self.set_status(
                     if ready {
-                        format!("{name} now starts from {}", folder.display())
+                        format!("{name} 现在将从 {} 启动", folder.display())
                     } else {
-                        format!("Press Install to put {name} in {}", folder.display())
+                        format!("点击“安装”即可将 {name} 安装到 {}", folder.display())
                     },
                     true,
                     cx,
@@ -2399,22 +2399,22 @@ impl LauncherApp {
                     )
                 {
                     let mut dialog = DialogState::confirm(
-                        format!("Remove the other copy of {name}?"),
+                        format!("要移除 {name} 的另一个副本吗？"),
                         format!(
-                            "{name} now starts from your folder. The copy ViceLauncher installed is still there and is not used. Removing it also removes the mods inside it. Its saves are kept in the save library first."
+                            "{name} 现在将从你选定的文件夹启动。ViceLauncher 安装的副本已停用。移除该副本也会移除其中的模组，存档会先备份到存档库。"
                         ),
-                        "Remove it",
+                        "移除副本",
                         true,
                         DialogAction::RemoveLauncherCopy {
                             port_id: port_id.to_owned(),
                         },
                     );
-                    dialog.cancel_label = "Keep both".to_owned();
+                    dialog.cancel_label = "保留两个副本".to_owned();
                     self.open_dialog_later(dialog, cx);
                 }
             }
             Err(error) => {
-                self.show_info(format!("{name} was not changed"), error);
+                self.show_info(format!("{name} 未作更改"), error);
                 cx.notify();
             }
         }
@@ -2430,7 +2430,7 @@ impl LauncherApp {
         let results = self.found_ports.clone();
         self.start_task(
             TASK,
-            "Looking for ports on this PC",
+            "正在此电脑上查找移植版",
             None,
             RefreshKind::None,
             cx,
@@ -2444,8 +2444,8 @@ impl LauncherApp {
                     *slot = Some(found);
                 }
                 Ok(match count {
-                    0 => "No other ports were found on this PC.".to_owned(),
-                    count => format!("Found {}.", count_text(count, "port")),
+                    0 => "此电脑上未找到其他移植版。".to_owned(),
+                    count => format!("找到 {}。", count_text(count, "port")),
                 })
             },
         );
@@ -2458,8 +2458,8 @@ impl LauncherApp {
     ) {
         if found.is_empty() {
             self.show_info(
-                "No other ports found",
-                "The search knows a port by the name of its program, and some ports share one. If you have a port already, open it in the list and press \"I have it already\".",
+                "未找到其他移植版",
+                "启动器会根据程序文件名识别移植版，部分移植版使用相同的文件名。如果你已安装移植版，请在列表中打开对应条目，点击“已有此移植版”。",
             );
             cx.notify();
             return;
@@ -2475,14 +2475,14 @@ impl LauncherApp {
             })
             .collect();
         let mut dialog = DialogState::confirm(
-            "Ports found on this PC",
-            "Pick one to start it from where it is. Nothing is copied or moved.",
-            "Use it",
+            "在此电脑上找到的移植版",
+            "选择一个移植版，即可从原位置启动，无需复制或移动文件。",
+            "使用此副本",
             false,
             DialogAction::UseFound { found },
         )
         .with_choices(choices);
-        dialog.cancel_label = "Close".to_owned();
+        dialog.cancel_label = "关闭".to_owned();
         self.open_dialog_later(dialog, cx);
     }
 
@@ -2521,14 +2521,14 @@ impl LauncherApp {
                 let default_name = source
                     .file_stem()
                     .map(|stem| stem.to_string_lossy().to_string())
-                    .unwrap_or_else(|| "Imported save".to_owned());
+                    .unwrap_or_else(|| "导入的存档".to_owned());
                 self.open_dialog(
                     DialogState::prompt(
-                        "Import save",
-                        format!("Import {}", source.display()),
-                        &["Name", "Note"],
+                        "导入存档",
+                        format!("导入 {}", source.display()),
+                        &["名称", "备注"],
                         &[&default_name, ""],
-                        "Import",
+                        "导入",
                         DialogAction::ImportSave {
                             port_id,
                             source: source.clone(),
@@ -2542,11 +2542,11 @@ impl LauncherApp {
             if source.is_dir() {
                 self.open_dialog(
                     DialogState::prompt(
-                        "Import save folder",
-                        format!("Import {}", source.display()),
-                        &["Name", "Note"],
-                        &["Imported save", ""],
-                        "Import",
+                        "导入存档文件夹",
+                        format!("导入 {}", source.display()),
+                        &["名称", "备注"],
+                        &["导入的存档", ""],
+                        "导入",
                         DialogAction::ImportSave {
                             port_id,
                             source: source.clone(),
@@ -2561,8 +2561,8 @@ impl LauncherApp {
         if matches!(ext.as_str(), "zip" | "dll" | "asi" | "luau") || source.is_dir() {
             if super::pages::mods::installed_ports(self).is_empty() {
                 self.show_info(
-                    "No installed port",
-                    "Install a port first, then drop a mod zip or file onto the window.",
+                    "尚未安装移植版",
+                    "请先安装一个移植版，再将模组 ZIP 压缩包或文件拖到窗口中。",
                 );
                 cx.notify();
                 return;
@@ -2571,7 +2571,7 @@ impl LauncherApp {
             self.open_dialog(dialog, window, cx);
             return;
         }
-        self.set_status(format!("Dropped {}", source.display()), true, cx);
+        self.set_status(format!("已拖入 {}", source.display()), true, cx);
     }
 
     /// Asks which port a picked or dropped mod file is for.
@@ -2596,11 +2596,11 @@ impl LauncherApp {
             .map(|stem| stem.to_string_lossy().to_string())
             .unwrap_or_default();
         let mut dialog = DialogState::prompt(
-            "Add a mod file",
-            format!("Which port is {file} for?"),
-            &["Port", "Mod name"],
+            "添加模组文件",
+            format!("要将 {file} 添加到哪个移植版？"),
+            &["移植版", "模组名称"],
             &[&preferred, &name],
-            "Add mod",
+            "添加模组",
             DialogAction::CustomModPick { source },
         )
         .with_choices(
@@ -2630,8 +2630,8 @@ impl LauncherApp {
         }
         if !self.snapshot.settings.boolean("showConsole", true) {
             self.show_info(
-                "Console is disabled",
-                "Turn on Enable the console window on the General page of Settings to open it.",
+                "控制台已禁用",
+                "请在“设置”→“常规”中开启“启用控制台窗口”。",
             );
             cx.notify();
             return;
@@ -2663,7 +2663,7 @@ impl LauncherApp {
                 #[cfg(target_os = "linux")]
                 icon: window_icon,
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Console".into()),
+                    title: Some("控制台".into()),
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -2703,7 +2703,7 @@ impl LauncherApp {
         let task = format!("dep:{id}");
         self.start_task(
             &task,
-            format!("Installing {name}"),
+            format!("正在安装 {name}"),
             None,
             RefreshKind::Settings,
             cx,
@@ -2718,9 +2718,9 @@ impl LauncherApp {
         self.start_task(
             "bg:ports-refresh",
             if force {
-                "Refreshing ports"
+                "正在刷新移植版列表"
             } else {
-                "Loading ports"
+                "正在加载移植版列表"
             },
             None,
             RefreshKind::All,
@@ -2745,7 +2745,7 @@ impl LauncherApp {
         }
         self.start_task(
             "bg:play-refresh",
-            "Refreshing the board",
+            "正在刷新社区看板",
             None,
             RefreshKind::Play,
             cx,
@@ -2771,9 +2771,9 @@ impl LauncherApp {
         let assets = self.snapshot.assets.clone();
         let task = "bg:install-all";
         let label = if update_only {
-            "Updating all ports"
+            "正在更新所有移植版"
         } else {
-            "Installing all ports"
+            "正在安装所有移植版"
         };
         let paused = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let skip = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -2788,12 +2788,12 @@ impl LauncherApp {
             task.to_owned(),
             TaskView {
                 label: label.to_owned(),
-                detail: "Preparing the queue…".to_owned(),
+                detail: "正在准备安装队列…".to_owned(),
                 percent: None,
             },
         );
         let reporter = Reporter::new(self.tx.clone(), task, None);
-        reporter.progress(None, "Preparing the queue…");
+        reporter.progress(None, "正在准备安装队列…");
         cx.background_executor()
             .spawn(async move {
                 use std::sync::atomic::Ordering;
@@ -2808,7 +2808,7 @@ impl LauncherApp {
                     };
                     reporter.progress(
                         Some(index as f64 * 100.0 / total as f64),
-                        format!("{} ({} of {total})", row.name, index + 1),
+                        format!("{}（第 {} 个，共 {total} 个）", row.name, index + 1),
                     );
                     if update_only {
                         let info = vl_services::updater::check_port_update(
@@ -2873,27 +2873,27 @@ impl LauncherApp {
                 }
                 let mut parts = Vec::new();
                 if stop.load(Ordering::SeqCst) {
-                    parts.push("Stopped".to_owned());
+                    parts.push("已停止".to_owned());
                 }
                 if done_count > 0 {
-                    let done = if update_only { "updated" } else { "installed" };
-                    parts.push(format!("{} {done}", count_text(done_count, "port")));
+                    let done = if update_only { "已更新" } else { "已安装" };
+                    parts.push(format!("{}{done}", count_text(done_count, "port")));
                 }
                 if skipped > 0 {
-                    parts.push(format!("{skipped} skipped"));
+                    parts.push(format!("已跳过 {skipped} 个"));
                 }
                 if !failed.is_empty() {
-                    parts.push(format!("failed: {}", failed.join(", ")));
+                    parts.push(format!("失败：{}", failed.join(", ")));
                 }
                 if !unchecked.is_empty() {
-                    parts.push(format!("could not check: {}", unchecked.join(", ")));
+                    parts.push(format!("无法检查：{}", unchecked.join(", ")));
                 }
                 let message = if !parts.is_empty() {
                     parts.join(" · ")
                 } else if update_only {
-                    "Every installed port is up to date".to_owned()
+                    "所有已安装的移植版均为最新版本".to_owned()
                 } else {
-                    "Nothing to install".to_owned()
+                    "没有可安装的移植版".to_owned()
                 };
                 reporter.done(Ok(message), RefreshKind::All);
             })
@@ -2917,7 +2917,7 @@ impl LauncherApp {
                 cx.notify();
             }
             Err(error) => {
-                self.show_info("Could not dismiss the notice", error);
+                self.show_info("无法关闭通知", error);
                 cx.notify();
             }
         }
@@ -2932,16 +2932,16 @@ impl LauncherApp {
                 self.reload_ports();
                 self.set_status(
                     if tag.is_some() {
-                        "Port version pinned"
+                        "已锁定移植版版本"
                     } else {
-                        "Port version follows releases"
+                        "移植版将跟随最新发布版本更新"
                     },
                     true,
                     cx,
                 );
             }
             Err(error) => {
-                self.show_info("Could not pin the version", error);
+                self.show_info("无法锁定版本", error);
                 cx.notify();
             }
         }
@@ -3045,27 +3045,27 @@ impl LauncherApp {
         if vl_services::install::is_running(&row.id) || row.phase == "Running" {
             return PortPrimary {
                 does: PrimaryDoes::Stop,
-                ..button("Stop", "")
+                ..button("停止", "")
             };
         }
         if self.is_installing_port(&row.id) {
             return PortPrimary {
                 does: PrimaryDoes::Cancel,
-                ..button("Cancel", "")
+                ..button("取消", "")
             };
         }
         if self.tasks.contains_key(&format!("uninstall:{}", row.id)) {
             return PortPrimary {
                 enabled: false,
-                ..button("Uninstalling…", "")
+                ..button("正在卸载…", "")
             };
         }
         if cfg!(target_os = "windows") && row.platform.eq_ignore_ascii_case("linux") {
             return PortPrimary {
                 enabled: false,
                 ..button(
-                    "Linux only",
-                    "This is a native Linux build; install it on a Linux machine.",
+                    "仅限 Linux",
+                    "这是 Linux 原生版本，请在 Linux 设备上安装。",
                 )
             };
         }
@@ -3073,8 +3073,8 @@ impl LauncherApp {
             return PortPrimary {
                 does: PrimaryDoes::Cancel,
                 ..button(
-                    "Leave queue",
-                    "This port is waiting for its turn to install",
+                    "退出队列",
+                    "此移植版正在排队等待安装",
                 )
             };
         }
@@ -3083,7 +3083,7 @@ impl LauncherApp {
             if !pin.is_empty() && !pin.eq_ignore_ascii_case(row.installed_ref.trim()) {
                 return PortPrimary {
                     does: PrimaryDoes::Update,
-                    ..button("Update", "Installs the release you picked")
+                    ..button("更新", "安装你选择的发行版本")
                 };
             }
             let mods = self
@@ -3093,8 +3093,8 @@ impl LauncherApp {
                 .filter(|item| item.port_id.eq_ignore_ascii_case(&row.id))
                 .count();
             let label = match mods {
-                0 => "Launch".to_owned(),
-                count => format!("Launch ({})", count_text(count, "mod")),
+                0 => "开始游戏".to_owned(),
+                count => format!("开始游戏（{}）", count_text(count, "mod")),
             };
             return PortPrimary {
                 does: PrimaryDoes::Launch,
@@ -3115,16 +3115,16 @@ impl LauncherApp {
                 PortPrimary {
                     does: PrimaryDoes::OpenRepo,
                     ..button(
-                        "Open repository",
-                        "This port has no automatic install: build it with the project's own steps.",
+                        "打开仓库",
+                        "此移植版不支持自动安装，请按项目说明自行构建。",
                     )
                 }
             } else {
                 PortPrimary {
                     enabled: false,
                     ..button(
-                        "Not supported yet",
-                        "PortWatch lists this build, but it has no public repository or install recipe yet.",
+                        "暂不支持",
+                        "PortWatch 已收录此版本，但还没有公开的代码仓库或安装方案。",
                     )
                 }
             };
@@ -3132,13 +3132,13 @@ impl LauncherApp {
         if self.snapshot.settings.game_folder().is_none() {
             return PortPrimary {
                 enabled: false,
-                ..button("Install", "Pick your GTA VI game folder in Settings first.")
+                ..button("安装", "请先在“设置”中选择 GTA VI 游戏文件夹。")
             };
         }
         if matches!(row.phase.as_str(), "Failed" | "Cancelled") {
-            return button("Retry install", "");
+            return button("重试安装", "");
         }
-        button("Install", "")
+        button("安装", "")
     }
 
     pub fn option_value(&self, port_id: &str, key: &str, default: &str) -> String {
@@ -3172,11 +3172,11 @@ impl LauncherApp {
         options.insert(key.to_owned(), Value::String(value.to_owned()));
         match vl_services::store::save_options(&root, &settings, port_id, &options) {
             Ok(()) => {
-                self.set_status(format!("Option {key} saved"), true, cx);
+                self.set_status(format!("已保存选项 {key}"), true, cx);
                 cx.notify();
             }
             Err(error) => {
-                self.show_info("Could not save the option", error.to_string());
+                self.show_info("无法保存选项", error.to_string());
                 cx.notify();
             }
         }
@@ -3198,7 +3198,7 @@ impl LauncherApp {
             Value::String(if enabled { "1" } else { "0" }.to_owned()),
         );
         if let Err(error) = vl_services::store::save_options(&root, &settings, port_id, &options) {
-            self.show_info("Could not save the option", error.to_string());
+            self.show_info("无法保存选项", error.to_string());
         }
         self.clear_active_preset(port_id);
         cx.notify();
@@ -3223,7 +3223,7 @@ impl LauncherApp {
             Value::String(value.trim().to_owned()),
         );
         if let Err(error) = vl_services::store::save_options(&root, &settings, port_id, &options) {
-            self.show_info("Could not save the option", error.to_string());
+            self.show_info("无法保存选项", error.to_string());
         }
         self.clear_active_preset(port_id);
         cx.notify();
@@ -3238,7 +3238,7 @@ impl LauncherApp {
             !name.eq_ignore_ascii_case(key) && !name.eq_ignore_ascii_case(&value_key)
         });
         if let Err(error) = vl_services::store::save_options(&root, &settings, port_id, &options) {
-            self.show_info("Could not reset the option", error.to_string());
+            self.show_info("无法重置选项", error.to_string());
         }
         self.clear_active_preset(port_id);
         cx.notify();
@@ -3268,7 +3268,7 @@ impl LauncherApp {
             map.insert(key.clone(), Value::String(value.clone()));
         }
         if let Err(error) = vl_services::store::save_options(&root, &settings, port_id, &map) {
-            self.show_info("Could not save the options", error.to_string());
+            self.show_info("无法保存选项", error.to_string());
             cx.notify();
             return;
         }
@@ -3298,7 +3298,7 @@ impl LauncherApp {
     pub fn apply_recommended_options(&mut self, port_id: &str, cx: &mut Context<Self>) {
         let Some(recipe) = vl_services::store::recipe_for_id(&self.snapshot.catalog, port_id)
         else {
-            self.show_info("No recipe", "This port has no install recipe.");
+            self.show_info("缺少安装方案", "此移植版尚无安装方案。");
             cx.notify();
             return;
         };
@@ -3306,17 +3306,17 @@ impl LauncherApp {
         let recommendation = vl_services::option_menu::recommended_for(&recipe, &rig);
         self.save_launch_options(port_id, &recommendation.options, true, cx);
         let gpu = if rig.gpu_name.trim().is_empty() {
-            "your hardware".to_owned()
+            "你的硬件".to_owned()
         } else {
             rig.gpu_name.clone()
         };
-        self.set_status(format!("Recommended options applied for {gpu}."), true, cx);
+        self.set_status(format!("已应用适用于 {gpu} 的推荐选项。"), true, cx);
     }
 
     pub fn reset_launch_options(&mut self, port_id: &str, cx: &mut Context<Self>) {
         let empty = std::collections::BTreeMap::new();
         self.save_launch_options(port_id, &empty, true, cx);
-        self.set_status("Launch options reset to the recipe defaults.", true, cx);
+        self.set_status("启动选项已恢复为安装方案中的默认值。", true, cx);
     }
 
     pub fn activate_launch_preset(&mut self, port_id: &str, name: &str, cx: &mut Context<Self>) {
@@ -3358,16 +3358,16 @@ impl LauncherApp {
         }
         .and_then(|()| vl_services::store::save_prefs(&root, &settings, port_id, &prefs));
         if let Err(error) = saved {
-            self.show_info("Could not change the preset", error.to_string());
+            self.show_info("无法更改预设", error.to_string());
             cx.notify();
             return;
         }
         self.reload_tools();
         self.set_status(
             if next_active.is_empty() {
-                "Preset cleared.".to_owned()
+                "已清除预设。".to_owned()
             } else {
-                format!("Preset {next_active} active.")
+                format!("已启用预设“{next_active}”。")
             },
             true,
             cx,
@@ -3391,9 +3391,9 @@ impl LauncherApp {
             prefs.active_preset.clear();
         }
         match vl_services::store::save_prefs(&root, &settings, port_id, &prefs) {
-            Ok(()) => self.set_status(format!("Preset {name} deleted"), true, cx),
+            Ok(()) => self.set_status(format!("已删除预设“{name}”"), true, cx),
             Err(error) => {
-                self.show_info("Could not delete the preset", error.to_string());
+                self.show_info("无法删除预设", error.to_string());
                 cx.notify();
             }
         }
@@ -3417,7 +3417,7 @@ impl LauncherApp {
                 .map(|(_, path)| path)
         });
         let Some(path) = latest else {
-            self.show_info("No log yet", "This port has no log file yet.");
+            self.show_info("暂无日志", "此移植版尚未生成日志文件。");
             cx.notify();
             return;
         };
@@ -3434,7 +3434,7 @@ impl LauncherApp {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(tail));
                 self.set_status(
                     format!(
-                        "Copied the latest log to the clipboard ({})",
+                        "已将最新日志复制到剪贴板（{}）",
                         path.display()
                     ),
                     true,
@@ -3443,7 +3443,7 @@ impl LauncherApp {
                 cx.notify();
             }
             Err(error) => {
-                self.show_info("Could not read the log", error.to_string());
+                self.show_info("无法读取日志", error.to_string());
                 cx.notify();
             }
         }
@@ -3463,9 +3463,9 @@ impl LauncherApp {
         self.set_setting("favoritePort", value, cx);
         let name = port_name(self, port_id);
         let msg = if pinned {
-            format!("{name} unpinned")
+            format!("已取消置顶 {name}")
         } else {
-            format!("{name} pinned to Play")
+            format!("已将 {name} 置顶到“开始游戏”页")
         };
         self.set_status(msg, true, cx);
     }
@@ -3501,16 +3501,16 @@ impl LauncherApp {
             recipe_home
         } else {
             self.show_info(
-                "No repository link",
-                "This port has no repository link yet.",
+                "缺少仓库链接",
+                "此移植版暂无仓库链接。",
             );
             cx.notify();
             return;
         };
         match vl_platform::open_url(&url) {
-            Ok(()) => self.set_status(format!("Opened {url}"), true, cx),
+            Ok(()) => self.set_status(format!("已打开 {url}"), true, cx),
             Err(error) => {
-                self.show_info("Could not open the link", error);
+                self.show_info("无法打开链接", error);
                 cx.notify();
             }
         }
@@ -3522,16 +3522,16 @@ impl LauncherApp {
         };
         if !row.installed {
             self.show_info(
-                "Not installed yet",
-                "Install the port first; the shortcut starts it through ViceLauncher.",
+                "尚未安装",
+                "请先安装移植版。此快捷方式会通过 ViceLauncher 启动它。",
             );
             cx.notify();
             return;
         }
         match vl_services::ports::create_shortcut(&row.id, &row.name) {
-            Ok(path) => self.set_status(format!("Shortcut saved to {}", path.display()), true, cx),
+            Ok(path) => self.set_status(format!("快捷方式已保存到 {}", path.display()), true, cx),
             Err(error) => {
-                self.show_info("Could not create the shortcut", error);
+                self.show_info("无法创建快捷方式", error);
                 cx.notify();
             }
         }
@@ -3557,9 +3557,9 @@ impl LauncherApp {
         self.start_task(
             &format!("steam:{}", port_id.as_deref().unwrap_or("launcher")),
             if taking_out {
-                format!("Taking {name} out of Steam")
+                format!("正在从 Steam 移除 {name}")
             } else {
-                format!("Adding {name} to Steam")
+                format!("正在将 {name} 添加到 Steam")
             },
             None,
             RefreshKind::None,
@@ -3568,7 +3568,7 @@ impl LauncherApp {
                 if taking_out {
                     return vl_services::steam::remove(port_id.as_deref(), &name);
                 }
-                reporter.progress(None, "Drawing the artwork");
+                reporter.progress(None, "正在生成封面图片");
                 let mut art = super::art::steam_artwork(
                     port_id.as_deref().unwrap_or("vicelauncher"),
                     &name,
@@ -3599,9 +3599,9 @@ impl LauncherApp {
         let local_root = self.snapshot.local_root.clone();
         let settings = self.snapshot.settings.clone();
         match vl_services::install::open_port_folder(&local_root, &settings, port_id) {
-            Ok(path) => self.set_status(format!("Opened {path}"), true, cx),
+            Ok(path) => self.set_status(format!("已打开 {path}"), true, cx),
             Err(error) => {
-                self.show_info("Could not open the folder", error);
+                self.show_info("无法打开文件夹", error);
                 cx.notify();
             }
         }
@@ -3612,15 +3612,15 @@ impl LauncherApp {
         let settings = self.snapshot.settings.clone();
         let id = port_id.to_owned();
         let task = format!("scan:{port_id}");
-        self.start_task(&task, format!("Scanning {}", port_name(self, port_id)), None, RefreshKind::None, cx, move |reporter| {
+        self.start_task(&task, format!("正在扫描 {}", port_name(self, port_id)), None, RefreshKind::None, cx, move |reporter| {
             let dir = match vl_services::store::own_copy(&settings, &id) {
                 Some(own) if own.is_shared(&settings) && own.program.is_file() => own.program,
                 _ => vl_services::store::app_dir(&local_root, &settings, &id),
             };
             if !dir.exists() {
-                return Err("Install the port first.".to_owned());
+                return Err("请先安装此移植版。".to_owned());
             }
-            reporter.progress(None, "Checking the port's files for viruses");
+            reporter.progress(None, "正在对移植版文件进行病毒扫描");
             match vl_services::virus::scan(&dir) {
                 vl_services::virus::Verdict::Clean => {
                     let _ = vl_services::store::update_state(
@@ -3632,13 +3632,13 @@ impl LauncherApp {
                             ("scanNote", Value::Null),
                         ],
                     );
-                    Ok("The virus check found no threats.".to_owned())
+                    Ok("病毒扫描未发现威胁。".to_owned())
                 }
                 vl_services::virus::Verdict::Unchecked(why) => {
-                    Err(format!("The virus check could not run: {why}."))
+                    Err(format!("无法运行病毒扫描：{why}。"))
                 }
                 vl_services::virus::Verdict::Threat(found) => Err(format!(
-                    "{found} in this port. Nothing was removed. Uninstall the port, or ask its author if this is a mistake."
+                    "在此移植版中检测到 {found}。所有文件均已保留。请卸载此移植版，或联系作者确认是否为误报。"
                 )),
             }
         });
@@ -3658,12 +3658,12 @@ impl LauncherApp {
         let results = self.port_update_results.clone();
         self.start_task(
             &task,
-            format!("Checking releases for {}", port_name(self, port_id)),
+            format!("正在检查 {} 的发行版本", port_name(self, port_id)),
             None,
             RefreshKind::None,
             cx,
             move |reporter| {
-                reporter.progress(None, "Reading releases");
+                reporter.progress(None, "正在获取版本信息");
                 let info = vl_services::updater::check_port_update(
                     &local_root,
                     &settings,
@@ -3672,14 +3672,14 @@ impl LauncherApp {
                     &installed_ref,
                 )?;
                 let text = if info.update_available {
-                    format!("New release available: {}", info.latest)
+                    format!("有新版本可用：{}", info.latest)
                 } else if !info.latest.is_empty() {
                     format!(
-                        "Up to date ({}). Latest release: {}",
+                        "已是最新版本（{}）。最新发布版本：{}",
                         installed_ref, info.latest
                     )
                 } else {
-                    "No release information for this port.".to_owned()
+                    "此移植版暂无发布信息。".to_owned()
                 };
                 if let Ok(mut guard) = results.lock() {
                     guard.insert(id.clone(), info);
@@ -3701,7 +3701,7 @@ impl LauncherApp {
             } else {
                 "bg:mods-refresh"
             },
-            "Refreshing mods",
+            "正在刷新模组列表",
             None,
             RefreshKind::Mods,
             cx,
@@ -3726,7 +3726,7 @@ impl LauncherApp {
         let task = format!("mod-install:{mod_id}:{port_id}");
         self.start_task(
             &task,
-            format!("Adding mod to {}", port_name(self, &port_id)),
+            format!("正在为 {} 添加模组", port_name(self, &port_id)),
             None,
             RefreshKind::All,
             cx,
@@ -3751,7 +3751,7 @@ impl LauncherApp {
         let task = format!("mod-remove:{mod_id}:{port_id}");
         self.start_task(
             &task,
-            format!("Removing mod from {}", port_name(self, &port_id)),
+            format!("正在从 {} 移除模组", port_name(self, &port_id)),
             None,
             RefreshKind::All,
             cx,
@@ -3780,9 +3780,9 @@ impl LauncherApp {
         self.start_task(
             &format!("mod-switch:{mod_id}:{port_id}"),
             if on {
-                "Switching mod on"
+                "正在启用模组"
             } else {
-                "Switching mod off"
+                "正在停用模组"
             },
             None,
             RefreshKind::All,
@@ -3809,7 +3809,7 @@ impl LauncherApp {
                 .cloned(),
             None => Some(vl_services::mod_sets::ModSet {
                 port: port_id.to_owned(),
-                name: "No mods".to_owned(),
+                name: "不使用模组".to_owned(),
                 on: Vec::new(),
             }),
         };
@@ -3820,7 +3820,7 @@ impl LauncherApp {
         let settings = self.snapshot.settings.clone();
         self.start_task(
             &format!("mod-set:{port_id}"),
-            format!("Switching to {}", set.name),
+            format!("正在切换到 {}", set.name),
             None,
             RefreshKind::All,
             cx,
@@ -3835,7 +3835,7 @@ impl LauncherApp {
                 self.set_status(message, true, cx);
             }
             Err(error) => {
-                self.show_info("Could not delete the set", error);
+                self.show_info("无法删除模组组合", error);
                 cx.notify();
             }
         }
@@ -3849,11 +3849,11 @@ impl LauncherApp {
         match vl_services::mods_actions::verify(&root, &settings, &port_id, &mod_id) {
             Ok(message) => {
                 self.set_status(message.clone(), true, cx);
-                self.show_info(format!("Verify {mod_id} on {port_id}"), message);
+                self.show_info(format!("校验模组 {mod_id}（{port_id}）"), message);
                 cx.notify();
             }
             Err(error) => {
-                self.show_info("Mod check failed", error);
+                self.show_info("模组校验失败", error);
                 cx.notify();
             }
         }
@@ -3874,7 +3874,7 @@ impl LauncherApp {
         let task = format!("mod-custom:{port_id}");
         self.start_task(
             &task,
-            format!("Adding custom mod to {}", port_name(self, &port_id)),
+            format!("正在为 {} 添加自定义模组", port_name(self, &port_id)),
             None,
             RefreshKind::All,
             cx,
@@ -3899,14 +3899,14 @@ impl LauncherApp {
             return;
         };
         let port_id = view.data.port_id.clone();
-        let default_name = format!("Save {}", view.data.slots.len() + 1);
+        let default_name = format!("存档 {}", view.data.slots.len() + 1);
         self.open_dialog(
             DialogState::prompt(
-                "Save current",
-                "Give this save a name and an optional note. The port's save folder is zipped into your saves library.",
-                &["Name", "Note"],
+                "备份当前存档",
+                "请为存档命名，也可以添加备注。此移植版的存档文件夹会压缩后保存到存档库。",
+                &["名称", "备注"],
                 &[&default_name, ""],
-                "Save",
+                "保存",
                 DialogAction::CaptureSave { port_id },
             ),
             window,
@@ -3920,21 +3920,21 @@ impl LauncherApp {
         };
         let port_id = view.data.port_id.clone();
         self.pick_file_then(
-            "Import a save zip",
-            &[("Save zip", &["zip"])],
+            "导入存档压缩包",
+            &[("存档压缩包", &["zip"])],
             cx,
             move |this, source, cx| {
                 if source.is_file() {
                     this.open_dialog_later(
                         DialogState::prompt(
-                            "Import save",
+                            "导入存档",
                             format!(
-                                "Import {}",
+                                "导入 {}",
                                 source.file_name().unwrap_or_default().to_string_lossy()
                             ),
-                            &["Name", "Note"],
-                            &["Imported save", ""],
-                            "Import",
+                            &["名称", "备注"],
+                            &["导入的存档", ""],
+                            "导入",
                             DialogAction::ImportSave { port_id, source },
                         ),
                         cx,
@@ -3949,14 +3949,14 @@ impl LauncherApp {
             return;
         };
         let port_id = view.data.port_id.clone();
-        self.pick_folder_then("Import a save folder", None, cx, move |this, source, cx| {
+        self.pick_folder_then("导入存档文件夹", None, cx, move |this, source, cx| {
             this.open_dialog_later(
                 DialogState::prompt(
-                    "Import save folder",
-                    format!("Import {}", source.display()),
-                    &["Name", "Note"],
-                    &["Imported save", ""],
-                    "Import",
+                    "导入存档文件夹",
+                    format!("导入 {}", source.display()),
+                    &["名称", "备注"],
+                    &["导入的存档", ""],
+                    "导入",
                     DialogAction::ImportSave { port_id, source },
                 ),
                 cx,
@@ -3978,7 +3978,7 @@ impl LauncherApp {
         );
         let start = current.to_string_lossy().to_string();
         self.pick_folder_then(
-            "Choose the port's save folder",
+            "选择此移植版的存档文件夹",
             Some(start),
             cx,
             move |this, folder, cx| {
@@ -3993,13 +3993,13 @@ impl LauncherApp {
                         this.snapshot.settings = settings;
                         this.reload_save_manager();
                         this.set_status(
-                            format!("Save folder set to {}", folder.display()),
+                            format!("存档文件夹已设为 {}", folder.display()),
                             true,
                             cx,
                         );
                     }
                     Err(error) => {
-                        this.show_info("Could not change the save folder", error);
+                        this.show_info("无法更改存档文件夹", error);
                         cx.notify();
                     }
                 }
@@ -4018,10 +4018,10 @@ impl LauncherApp {
             Ok(settings) => {
                 self.snapshot.settings = settings;
                 self.reload_save_manager();
-                self.set_status("Using the recipe's save folder", true, cx);
+                self.set_status("已改用安装方案指定的存档文件夹", true, cx);
             }
             Err(error) => {
-                self.show_info("Could not reset the save folder", error);
+                self.show_info("无法重置存档文件夹", error);
                 cx.notify();
             }
         }
@@ -4043,7 +4043,7 @@ impl LauncherApp {
         let task = format!("save-apply:{port_id}");
         self.start_task(
             &task,
-            "Restoring save",
+            "正在恢复存档",
             None,
             RefreshKind::Saves,
             cx,
@@ -4096,24 +4096,24 @@ impl LauncherApp {
         })
         .collect();
         let from = if created.trim().is_empty() {
-            "this backup".to_owned()
+            "此备份".to_owned()
         } else {
-            format!("the backup from {}", created.trim())
+            format!("{} 的备份", created.trim())
         };
         let shared = if owners.is_empty() {
             String::new()
         } else {
             format!(
-                "\n\nThis save folder is also used by: {}. Restoring here replaces their saves too.",
+                "\n\n以下移植版也在使用此存档文件夹：{}。恢复后，它们的存档也会被覆盖。",
                 owners.join(", ")
             )
         };
         self.queue_dialog(DialogState::confirm(
-            "Restore this save?",
+            "要恢复此存档吗？",
             format!(
-                "Replace this port's saves with {from}? The saves in place now are kept as a backup first.{shared}"
+                "要用{from}替换此移植版的存档吗？替换前会先备份当前存档。{shared}"
             ),
-            "Restore",
+            "恢复",
             false,
             DialogAction::RestoreSave {
                 port_id: port_id.to_owned(),
@@ -4141,7 +4141,7 @@ impl LauncherApp {
         let root = self.snapshot.local_root.clone();
         let settings = self.snapshot.settings.clone();
         let catalog = self.snapshot.catalog.clone();
-        self.pick_save_file_then("Export save", default_name, cx, move |this, target, cx| {
+        self.pick_save_file_then("导出存档", default_name, cx, move |this, target, cx| {
             let result = if auto {
                 vl_services::saves_ops::export_auto(&root, &settings, &port_id, &slot, &target)
             } else {
@@ -4152,7 +4152,7 @@ impl LauncherApp {
             match result {
                 Ok(message) => this.set_status(message, true, cx),
                 Err(error) => {
-                    this.show_info("Could not export the save", error);
+                    this.show_info("无法导出存档", error);
                     cx.notify();
                 }
             }
@@ -4180,7 +4180,7 @@ impl LauncherApp {
                 self.set_status(message, true, cx);
             }
             Err(error) => {
-                self.show_info("Could not delete the save", error);
+                self.show_info("无法删除存档", error);
                 cx.notify();
             }
         }
@@ -4197,7 +4197,7 @@ impl LauncherApp {
         if self.tasks.contains_key(TASK) {
             return;
         }
-        let label = format!("Adding “{name}”…");
+        let label = format!("正在添加“{name}”…");
         self.tasks.insert(
             TASK.to_owned(),
             TaskView {
@@ -4229,7 +4229,7 @@ impl LauncherApp {
                         app.set_status(message, true, cx);
                     }
                     Err(error) => {
-                        app.show_info("Could not add the save", error);
+                        app.show_info("无法添加存档", error);
                         cx.notify();
                     }
                 }
@@ -4256,7 +4256,7 @@ impl LauncherApp {
                 self.set_status(message, true, cx);
             }
             Err(error) => {
-                self.show_info("Could not copy the save", error);
+                self.show_info("无法复制存档", error);
                 cx.notify();
             }
         }
@@ -4276,8 +4276,8 @@ impl LauncherApp {
             .collect();
         if enabled && choices.is_empty() {
             self.show_info(
-                "No saves to sync yet",
-                "Keep a port's current save first, then turn on Save sync.",
+                "暂无可同步的存档",
+                "请先备份某个移植版的当前存档，再开启存档同步。",
             );
             cx.notify();
             return;
@@ -4299,7 +4299,7 @@ impl LauncherApp {
                         )
                     })
                 }
-                None => Err("That save cannot be used for syncing.".to_owned()),
+                None => Err("此存档无法用于同步。".to_owned()),
             }
         } else {
             vl_services::saves_ops::set_save_sync_enabled(&root, enabled)
@@ -4309,7 +4309,7 @@ impl LauncherApp {
                 self.snapshot.settings = settings;
                 self.reload_save_manager();
                 if !enabled {
-                    self.set_status("Save sync is OFF.", true, cx);
+                    self.set_status("存档同步已关闭。", true, cx);
                     return;
                 }
                 let assigned: Vec<String> = self
@@ -4326,7 +4326,7 @@ impl LauncherApp {
                     .unwrap_or_default();
                 if assigned.is_empty() {
                     self.set_status(
-                        "Save sync is on. Choose which save each port should use.",
+                        "存档同步已开启。请选择各移植版要使用的存档。",
                         true,
                         cx,
                     );
@@ -4335,7 +4335,7 @@ impl LauncherApp {
                 }
             }
             Err(error) => {
-                self.show_info("Could not change save sync", error);
+                self.show_info("无法更改存档同步设置", error);
                 cx.notify();
             }
         }
@@ -4374,8 +4374,8 @@ impl LauncherApp {
             .collect();
         if choices.is_empty() {
             self.show_info(
-                "No saves to sync yet",
-                "Keep a port's current save first, then choose it here.",
+                "暂无可同步的存档",
+                "请先备份某个移植版的当前存档，再在这里选择。",
             );
             cx.notify();
             return;
@@ -4386,11 +4386,11 @@ impl LauncherApp {
             row.label.clone()
         };
         let dialog = DialogState::prompt(
-            format!("Choose save for {}", row.port_name),
-            "Pick which kept save this port should use. Its current save folder is backed up automatically before it is replaced.",
-            &["Save"],
+            format!("为 {} 选择存档", row.port_name),
+            "从存档库中选择此移植版要使用的存档。替换前会自动备份当前存档文件夹。",
+            &["存档"],
             &[&current],
-            "Use save",
+            "使用此存档",
             DialogAction::PickSyncSave {
                 port_id: row.port_id.clone(),
             },
@@ -4401,7 +4401,7 @@ impl LauncherApp {
 
     pub fn sync_save_ports_action(&mut self, ports: Vec<String>, cx: &mut Context<Self>) {
         if ports.is_empty() {
-            self.set_status("Choose a save for at least one port.", true, cx);
+            self.set_status("请至少为一个移植版选择存档。", true, cx);
             return;
         }
         let local_root = self.snapshot.local_root.clone();
@@ -4409,7 +4409,7 @@ impl LauncherApp {
         let catalog = self.snapshot.catalog.clone();
         self.start_task(
             "save-sync",
-            "Syncing saves",
+            "正在同步存档",
             None,
             RefreshKind::Saves,
             cx,
@@ -4430,9 +4430,9 @@ impl LauncherApp {
                 }
                 if errors.is_empty() {
                     Ok(if synced == 1 {
-                        "Synced 1 port.".to_owned()
+                        "已同步 1 个移植版。".to_owned()
                     } else {
-                        format!("Synced {synced} ports.")
+                        format!("已同步 {synced} 个移植版。")
                     })
                 } else {
                     Err(errors.join(" "))
@@ -4454,8 +4454,8 @@ impl LauncherApp {
         let Some(recipe) = vl_services::store::recipe_for_id(&self.snapshot.catalog, port_id)
         else {
             self.show_info(
-                "No install recipe",
-                "This port has no tools without a recipe.",
+                "缺少安装方案",
+                "此移植版缺少安装方案，无法使用工具。",
             );
             cx.notify();
             return;
@@ -4613,14 +4613,14 @@ impl LauncherApp {
         self.tasks.insert(
             "updates".to_owned(),
             TaskView {
-                label: "Checking for updates".to_owned(),
-                detail: "Checking launcher and ports…".to_owned(),
+                label: "正在检查更新".to_owned(),
+                detail: "正在检查启动器和移植版更新…".to_owned(),
                 percent: None,
             },
         );
-        self.activity_start("updates", "Checking for updates");
+        self.activity_start("updates", "正在检查更新");
         let reporter = Reporter::new(self.tx.clone(), "updates", None);
-        reporter.progress(None, "Checking launcher and ports…");
+        reporter.progress(None, "正在检查启动器和移植版更新…");
         let settings = self.snapshot.settings.clone();
         let catalog = self.snapshot.catalog.clone();
         let rows = self.ports.rows.clone();
@@ -4638,16 +4638,16 @@ impl LauncherApp {
                 let mut lines = Vec::new();
                 match app {
                     Ok(info) if info.available => {
-                        lines.push(format!("ViceLauncher {} is available.", info.version));
+                        lines.push(format!("ViceLauncher {} 已发布。", info.version));
                         if let Ok(mut guard) = update_result.lock() {
                             *guard = Some(info);
                         }
                     }
                     Ok(_) => {
-                        lines.push("ViceLauncher is up to date.".to_owned());
+                        lines.push("ViceLauncher 已是最新版本。".to_owned());
                     }
                     Err(error) => lines.push(format!(
-                        "App updates: {}",
+                        "启动器更新：{}",
                         vl_services::updater::unavailable_message(&error)
                     )),
                 }
@@ -4658,7 +4658,7 @@ impl LauncherApp {
                 for (index, row) in installed.iter().enumerate() {
                     reporter.progress(
                         Some((index + 1) as f64 * 100.0 / (installed.len() + 1) as f64),
-                        format!("Checking {}", row.name),
+                        format!("正在检查 {}", row.name),
                     );
                     match vl_services::updater::check_port_update(
                         &local_root,
@@ -4670,7 +4670,7 @@ impl LauncherApp {
                         Ok(info) => {
                             if info.update_available {
                                 updates += 1;
-                                lines.push(format!("{}: {} is available.", row.name, info.latest));
+                                lines.push(format!("{}：新版本 {} 已发布。", row.name, info.latest));
                             }
                             if let Ok(mut guard) = port_results.lock() {
                                 guard.insert(row.id.clone(), info);
@@ -4687,16 +4687,16 @@ impl LauncherApp {
                 }
                 if let Some(rate) = rate_error {
                     lines.push(format!(
-                        "Could not check {} · {rate}",
+                        "无法检查 {} · {rate}",
                         count_text(failed, "installed port")
                     ));
                 } else if failed > 0 {
                     lines.push(format!(
-                        "Could not check {}.",
+                        "无法检查 {}。",
                         count_text(failed, "installed port")
                     ));
                 } else if updates == 0 {
-                    lines.push("Installed ports are up to date.".to_owned());
+                    lines.push("所有已安装的移植版均为最新版本。".to_owned());
                 }
                 reporter.done(Ok(lines.join("\n")), RefreshKind::Settings);
             })
@@ -4958,7 +4958,7 @@ impl LauncherApp {
                 let name = value(0);
                 let note = value(1);
                 let name = if name.is_empty() {
-                    "Save".to_owned()
+                    "存档".to_owned()
                 } else {
                     name
                 };
@@ -4968,7 +4968,7 @@ impl LauncherApp {
                 let task = format!("save-capture:{port_id}");
                 self.start_task(
                     &task,
-                    "Saving current save",
+                    "正在备份当前存档",
                     None,
                     RefreshKind::Saves,
                     cx,
@@ -4983,7 +4983,7 @@ impl LauncherApp {
                 let name = value(0);
                 let note = value(1);
                 let name = if name.is_empty() {
-                    "Imported save".to_owned()
+                    "导入的存档".to_owned()
                 } else {
                     name
                 };
@@ -4993,7 +4993,7 @@ impl LauncherApp {
                 let task = format!("save-import:{port_id}");
                 self.start_task(
                     &task,
-                    "Importing save",
+                    "正在导入存档",
                     None,
                     RefreshKind::Saves,
                     cx,
@@ -5010,7 +5010,7 @@ impl LauncherApp {
                 match vl_services::saves_ops::set_asked_about_saves(&root, &port_id, false) {
                     Ok(settings) => self.snapshot.settings = settings,
                     Err(error) => {
-                        self.show_info("Could not save your settings", error);
+                        self.show_info("无法保存设置", error);
                         cx.notify();
                         return;
                     }
@@ -5020,7 +5020,7 @@ impl LauncherApp {
                 let task = format!("save-import:{port_id}");
                 self.start_task(
                     &task,
-                    "Copying saves",
+                    "正在复制存档",
                     None,
                     RefreshKind::Saves,
                     cx,
@@ -5028,7 +5028,7 @@ impl LauncherApp {
                         vl_services::saves_ops::import_saves(
                             &root, &settings, &catalog, &port_id, &source, reporter,
                         )
-                        .map(|_| "Saves copied. Press Play to start.".to_owned())
+                        .map(|_| "存档已复制。点击“开始游戏”即可启动。".to_owned())
                     },
                 );
             }
@@ -5046,7 +5046,7 @@ impl LauncherApp {
                         self.set_status(message, true, cx);
                     }
                     Err(error) => {
-                        self.show_info("Could not rename the save", error);
+                        self.show_info("无法重命名存档", error);
                         cx.notify();
                     }
                 }
@@ -5071,8 +5071,8 @@ impl LauncherApp {
                 });
                 let Some(key) = key else {
                     self.show_info(
-                        "Pick a save",
-                        "Choose one of the saves listed in the dialog.",
+                        "选择存档",
+                        "请在对话框中选择一个存档。",
                     );
                     cx.notify();
                     return;
@@ -5092,7 +5092,7 @@ impl LauncherApp {
                         self.sync_save_ports_action(vec![port_id], cx);
                     }
                     Err(error) => {
-                        self.show_info("Could not choose the save", error);
+                        self.show_info("无法选择存档", error);
                         cx.notify();
                     }
                 }
@@ -5107,8 +5107,8 @@ impl LauncherApp {
                     })
                 else {
                     self.show_info(
-                        "Pick a port",
-                        "Choose one of your installed ports for this mod.",
+                        "选择移植版",
+                        "请为此模组选择一个已安装的移植版。",
                     );
                     cx.notify();
                     return;
@@ -5117,7 +5117,7 @@ impl LauncherApp {
                     source
                         .file_stem()
                         .map(|stem| stem.to_string_lossy().to_string())
-                        .unwrap_or_else(|| "Custom mod".to_owned())
+                        .unwrap_or_else(|| "自定义模组".to_owned())
                 } else {
                     name
                 };
@@ -5133,7 +5133,7 @@ impl LauncherApp {
                 let task = format!("uninstall:{port_id}");
                 self.start_task(
                     &task,
-                    "Removing ViceLauncher's own copy",
+                    "正在移除由 ViceLauncher 安装的副本",
                     None,
                     RefreshKind::All,
                     cx,
@@ -5181,14 +5181,14 @@ impl LauncherApp {
                     && port.is_none_or(|port| !port.is_empty() && port.parse::<u16>().is_ok());
                 if !valid {
                     self.queue_dialog(DialogState::info(
-                        "That address is not supported",
-                        "Use http://host:port (for example http://127.0.0.1:8080). One HTTP proxy carries HTTPS sites too.",
+                        "不支持此地址",
+                        "请使用 http://host:port 格式（例如 http://127.0.0.1:8080）。同一个 HTTP 代理也可用于 HTTPS 网站。",
                     ));
                     cx.notify();
                     return;
                 }
                 self.set_setting("proxyUrl", Value::String(url), cx);
-                self.set_status("Proxy address saved", true, cx);
+                self.set_status("代理地址已保存", true, cx);
             }
             DialogAction::ShotMinutes => {
                 let raw = value(0);
@@ -5196,12 +5196,12 @@ impl LauncherApp {
                     Ok(minutes) if minutes.is_finite() && minutes > 0.0 => {
                         let minutes = (minutes.clamp(0.25, 120.0) * 100.0).round() / 100.0;
                         self.set_setting("sessionShotMinutes", json!(minutes), cx);
-                        self.set_status("Screenshot interval saved", true, cx);
+                        self.set_status("截图间隔已保存", true, cx);
                     }
                     _ => {
                         self.show_info(
-                            "Use a positive number",
-                            "Enter the minutes between screenshots, for example 12 or 0.5.",
+                            "请输入正数",
+                            "请输入两次截图之间的间隔（分钟），例如 12 或 0.5。",
                         );
                         cx.notify();
                     }
@@ -5212,12 +5212,12 @@ impl LauncherApp {
                 match raw.parse::<i64>() {
                     Ok(keep) if (1..=50).contains(&keep) => {
                         self.set_setting("autoSaveKeep", json!(keep), cx);
-                        self.set_status("Backup limit saved", true, cx);
+                        self.set_status("备份数量上限已保存", true, cx);
                     }
                     _ => {
                         self.show_info(
-                            "Use a whole number",
-                            "Enter how many automatic backups to keep per port (1 to 50).",
+                            "请输入整数",
+                            "请输入每个移植版要保留的自动备份数量（1 到 50）。",
                         );
                         cx.notify();
                     }
@@ -5232,7 +5232,7 @@ impl LauncherApp {
                 };
                 self.set_setting("gpuAdapter", value, cx);
                 self.reload_ports();
-                self.set_status("Graphics card preference saved", true, cx);
+                self.set_status("显卡偏好已保存", true, cx);
             }
             DialogAction::LaunchArgs { port_id } => {
                 let root = self.snapshot.local_root.clone();
@@ -5242,10 +5242,10 @@ impl LauncherApp {
                 match vl_services::store::save_prefs(&root, &settings, &port_id, &prefs) {
                     Ok(()) => {
                         self.reload_tools();
-                        self.set_status("Launch arguments saved", true, cx);
+                        self.set_status("启动参数已保存", true, cx);
                     }
                     Err(error) => {
-                        self.show_info("Could not save the arguments", error.to_string());
+                        self.show_info("无法保存启动参数", error.to_string());
                         cx.notify();
                     }
                 }
@@ -5257,7 +5257,7 @@ impl LauncherApp {
                         self.set_status(message, true, cx);
                     }
                     Err(error) => {
-                        self.show_info("Could not save the set", error);
+                        self.show_info("无法保存模组组合", error);
                         cx.notify();
                     }
                 }
@@ -5265,7 +5265,7 @@ impl LauncherApp {
             DialogAction::SavePreset { port_id } => {
                 let name = value(0);
                 if name.is_empty() {
-                    self.show_info("A preset needs a name", "Enter a name for this preset.");
+                    self.show_info("缺少预设名称", "请为此预设输入名称。");
                     cx.notify();
                     return;
                 }
@@ -5294,10 +5294,10 @@ impl LauncherApp {
                 match vl_services::store::save_prefs(&root, &settings, &port_id, &prefs) {
                     Ok(()) => {
                         self.reload_tools();
-                        self.set_status(format!("Preset {name} saved"), true, cx);
+                        self.set_status(format!("已保存预设“{name}”"), true, cx);
                     }
                     Err(error) => {
-                        self.show_info("Could not save the preset", error.to_string());
+                        self.show_info("无法保存预设", error.to_string());
                         cx.notify();
                     }
                 }
@@ -5324,10 +5324,10 @@ impl LauncherApp {
                         self.snapshot.settings = settings;
                         self.reload_tools();
                         self.reload_ports();
-                        self.set_status("Repository link saved", true, cx);
+                        self.set_status("仓库链接已保存", true, cx);
                     }
                     Err(error) => {
-                        self.show_info("Could not save the repository link", error.to_string());
+                        self.show_info("无法保存仓库链接", error.to_string());
                         cx.notify();
                     }
                 }
@@ -5355,7 +5355,7 @@ impl LauncherApp {
                         self.set_status(message, true, cx);
                     }
                     Err(error) => {
-                        self.show_info("Could not save the runner", error);
+                        self.show_info("无法保存运行器", error);
                         cx.notify();
                     }
                 }
@@ -5371,10 +5371,10 @@ impl LauncherApp {
                     Ok(settings) => {
                         self.snapshot.settings = settings;
                         self.reload_ports();
-                        self.set_status("Port asset preference saved", true, cx);
+                        self.set_status("已保存移植版下载文件偏好", true, cx);
                     }
                     Err(error) => {
-                        self.show_info("Could not save the asset", error);
+                        self.show_info("无法保存下载文件设置", error);
                         cx.notify();
                     }
                 }
@@ -5387,7 +5387,7 @@ impl LauncherApp {
                     .unwrap_or_default();
                 if raw.is_empty() {
                     self.clear_launch_option(&port_id, &key, cx);
-                    self.set_status(format!("{key} reset to default"), true, cx);
+                    self.set_status(format!("{key} 已恢复默认值"), true, cx);
                 } else {
                     self.set_launch_option_value(&port_id, &key, &raw, cx);
                     self.set_status(format!("{key} = {raw}"), true, cx);
@@ -5418,15 +5418,15 @@ impl LauncherApp {
                     Ok(()) => {
                         self.reload_tools();
                         if skipped == 0 {
-                            self.set_status("Environment variables saved", true, cx);
+                            self.set_status("环境变量已保存", true, cx);
                         } else {
                             self.set_status(
                                 format!(
-                                    "Saved, but {} left out: write each as NAME=value.",
+                                    "已保存，跳过了 {}。请按 NAME=value 格式逐行填写。",
                                     if skipped == 1 {
-                                        "1 line was".to_owned()
+                                        "1 行".to_owned()
                                     } else {
-                                        format!("{skipped} lines were")
+                                        format!("{skipped} 行")
                                     }
                                 ),
                                 false,
@@ -5435,7 +5435,7 @@ impl LauncherApp {
                         }
                     }
                     Err(error) => {
-                        self.show_info("Could not save the environment", error.to_string());
+                        self.show_info("无法保存环境变量", error.to_string());
                         cx.notify();
                     }
                 }
@@ -5455,10 +5455,10 @@ impl LauncherApp {
                 match vl_services::store::save_prefs(&root, &settings, &port_id, &prefs) {
                     Ok(()) => {
                         self.reload_tools();
-                        self.set_status("Shader warm-up command saved", true, cx);
+                        self.set_status("着色器预热命令已保存", true, cx);
                     }
                     Err(error) => {
-                        self.show_info("Could not save the shader command", error.to_string());
+                        self.show_info("无法保存着色器命令", error.to_string());
                         cx.notify();
                     }
                 }
@@ -5487,13 +5487,13 @@ impl LauncherApp {
             DialogAction::RevertToLegacy => self.revert_to_legacy(cx),
             DialogAction::OpenUrl { url } => {
                 if let Err(error) = vl_platform::open_url(&url) {
-                    self.show_info("Could not open the link", error);
+                    self.show_info("无法打开链接", error);
                 }
             }
             DialogAction::StarRepo => {
                 self.set_setting(super::lifecycle::STAR_NEVER, json!(true), cx);
                 if let Err(error) = vl_platform::open_url(REPO_URL) {
-                    self.show_info("Could not open the link", error);
+                    self.show_info("无法打开链接", error);
                 }
             }
             DialogAction::OpenReview { port_id } => {
@@ -5512,8 +5512,8 @@ impl LauncherApp {
                 if vl_services::install::any_installing() =>
             {
                 self.show_info(
-                    "An install is running",
-                    "Wait for it to finish before clearing caches.",
+                    "正在安装",
+                    "请等待安装完成后再清理缓存。",
                 );
             }
             DialogAction::ClearPortCache { port_id } => {
@@ -5527,9 +5527,9 @@ impl LauncherApp {
                     && (shared || port_id.eq_ignore_ascii_case(&running))
                 {
                     self.show_info(
-                        "A port is running",
+                        "有移植版正在运行",
                         format!(
-                            "Stop {} before clearing this cache.",
+                            "请先停止 {}，再清理此缓存。",
                             port_name(self, &running)
                         ),
                     );
@@ -5546,7 +5546,7 @@ impl LauncherApp {
                 let rows = self.ports.rows.clone();
                 self.start_task(
                     "cache-clear",
-                    format!("Clearing {name} cache"),
+                    format!("正在清理 {name} 缓存"),
                     None,
                     RefreshKind::None,
                     cx,
@@ -5554,7 +5554,7 @@ impl LauncherApp {
                         vl_services::cache::clear_entry(&root, &settings, &catalog, &rows, &id).map(
                             |freed| {
                                 format!(
-                                    "Cleared {} of {name} cache",
+                                    "已清理 {} 的 {name} 缓存",
                                     vl_services::cache::human_bytes(freed)
                                 )
                             },
@@ -5565,9 +5565,9 @@ impl LauncherApp {
             DialogAction::ResetCaches => {
                 if let Some(running) = self.running_port_id() {
                     self.show_info(
-                        "A port is running",
+                        "有移植版正在运行",
                         format!(
-                            "Stop {} before clearing port caches.",
+                            "请先停止 {}，再清理移植版缓存。",
                             port_name(self, &running)
                         ),
                     );
@@ -5580,7 +5580,7 @@ impl LauncherApp {
                 let rows = self.ports.rows.clone();
                 self.start_task(
                     "cache-reset",
-                    "Resetting port caches",
+                    "正在重置移植版缓存",
                     None,
                     RefreshKind::None,
                     cx,
@@ -5588,10 +5588,10 @@ impl LauncherApp {
                         vl_services::cache::reset_all(&root, &settings, &catalog, &rows).map(
                             |(freed, cleared)| {
                                 if cleared == 0 {
-                                    "No port caches left to clear.".to_owned()
+                                    "所有移植版缓存均已清空。".to_owned()
                                 } else {
                                     format!(
-                                        "Cleared {} of port caches across {}",
+                                        "已清理 {} 移植版缓存，涉及 {}",
                                         vl_services::cache::human_bytes(freed),
                                         count_text(cleared, "location")
                                     )
@@ -5754,7 +5754,7 @@ impl LauncherApp {
         self.controller_capturing = true;
         super::pad::arm_capture(&self.controllers_view);
         self.set_status(
-            "Press a controller button to hold for mouse control (B or Esc cancels).",
+            "按下一个手柄按键，以后按住该键即可控制鼠标（按 B 或 Esc 取消）。",
             true,
             cx,
         );
@@ -5786,7 +5786,7 @@ impl LauncherApp {
             .iter()
             .find(|device| device.id == id)
             .map(|device| device.name.clone())
-            .unwrap_or_else(|| "Controller".to_owned());
+            .unwrap_or_else(|| "手柄".to_owned());
         if id == vl_services::controllers::demo::DEMO_ID {
             self.set_controller_demo(false, cx);
             return;
@@ -5796,7 +5796,7 @@ impl LauncherApp {
             self.controllers_selected = None;
         }
         super::pad::reset_focus();
-        self.set_status(format!("{name} disconnected from the launcher."), true, cx);
+        self.set_status(format!("{name} 已与启动器断开连接。"), true, cx);
     }
 
     /// Claims the next Switch 2 controller in pairing mode for this PC.
@@ -5808,7 +5808,7 @@ impl LauncherApp {
     pub fn reconnect_controllers(&mut self, cx: &mut Context<Self>) {
         self.controllers.reconnect();
         super::pad::reset_focus();
-        self.set_status("Reconnecting controllers…", true, cx);
+        self.set_status("正在重新连接手柄…", true, cx);
     }
 
     pub fn set_controller_demo(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -5816,9 +5816,9 @@ impl LauncherApp {
         self.controllers.set_demo(on);
         self.set_status(
             if on {
-                "Demo controller on. Simulating a PS5 DualSense."
+                "已开启演示手柄，正在模拟 PS5 DualSense。"
             } else {
-                "Demo controller off."
+                "已关闭演示手柄。"
             },
             true,
             cx,
@@ -5829,8 +5829,8 @@ impl LauncherApp {
         let root = self.snapshot.local_root.clone();
         let Some(profile) = vl_services::controllers::profiles::find_profile(&root, name) else {
             self.show_info(
-                "Profile not found",
-                format!("No saved profile is called “{name}”."),
+                "找不到配置方案",
+                format!("未找到名为“{name}”的配置方案。"),
             );
             cx.notify();
             return;
@@ -5838,7 +5838,7 @@ impl LauncherApp {
         match vl_services::controllers::profiles::set_active(&root, &profile.name) {
             Ok(settings) => self.snapshot.settings = settings,
             Err(error) => {
-                self.show_info("Could not remember the loaded profile", error);
+                self.show_info("无法记录当前加载的配置方案", error);
                 cx.notify();
                 return;
             }
@@ -5849,7 +5849,7 @@ impl LauncherApp {
         self.controller_picker = None;
         self.controller_capturing = false;
         self.controller_profiles = vl_services::controllers::profiles::list_profiles(&root);
-        self.set_status(format!("Loaded profile · {}", profile.name), true, cx);
+        self.set_status(format!("已加载配置方案 · {}", profile.name), true, cx);
     }
 
     pub fn open_controller_save_dialog(&mut self, prefill: String) {
@@ -5859,22 +5859,22 @@ impl LauncherApp {
             prefill.trim().to_owned()
         };
         self.queue_dialog(DialogState::prompt(
-            "Save controller profile",
-            "Name this remapping layout. It is saved with your other profiles, loaded right away, and can be loaded again any time.",
-            &["Profile name"],
+            "保存手柄配置方案",
+            "请为这套按键映射命名。保存后会立即加载，以后也可以随时从配置方案列表中重新加载。",
+            &["配置方案名称"],
             &[prefill.as_str()],
-            "Save & load",
+            "保存并加载",
             DialogAction::SaveControllerProfile,
         ));
     }
 
     pub fn open_controller_new_dialog(&mut self) {
         self.queue_dialog(DialogState::prompt(
-            "New controller profile",
-            "Give the new profile a name. It starts with every button doing its usual job, and opens on the Buttons page.",
-            &["Profile name"],
+            "新建手柄配置方案",
+            "请为新配置方案命名。所有按键初始均使用默认功能，创建后将打开“按键”页。",
+            &["配置方案名称"],
             &[""],
-            "Create profile",
+            "创建配置方案",
             DialogAction::NewControllerProfile,
         ));
     }
@@ -5890,9 +5890,9 @@ impl LauncherApp {
                 .eq_ignore_ascii_case(&self.controller_loaded.name)
         {
             self.queue_dialog(DialogState::confirm(
-                format!("Replace “{}”?", existing.name),
-                "A saved profile with this name already exists. Replacing it overwrites its mappings.",
-                "Replace profile",
+                format!("要替换“{}”吗？", existing.name),
+                "已有同名配置方案。替换后会覆盖其中的按键映射。",
+                "替换配置方案",
                 true,
                 DialogAction::OverwriteControllerProfile {
                     name: existing.name,
@@ -5913,7 +5913,7 @@ impl LauncherApp {
                 match vl_services::controllers::profiles::set_active(&root, &saved.name) {
                     Ok(settings) => self.snapshot.settings = settings,
                     Err(error) => {
-                        self.show_info("Could not remember the loaded profile", error);
+                        self.show_info("无法记录当前加载的配置方案", error);
                         cx.notify();
                         return;
                     }
@@ -5924,16 +5924,16 @@ impl LauncherApp {
                 self.controller_picker = None;
                 self.controller_capturing = false;
                 self.controller_profiles = vl_services::controllers::profiles::list_profiles(&root);
-                self.set_status(format!("Saved & loaded profile · {}", saved.name), true, cx);
+                self.set_status(format!("已保存并加载配置方案 · {}", saved.name), true, cx);
             }
             Err(error) => {
                 let prefill = name.trim().to_owned();
                 self.queue_dialog(DialogState::prompt(
-                    "Save controller profile",
-                    format!("Could not save “{prefill}”: {error}"),
-                    &["Profile name"],
+                    "保存手柄配置方案",
+                    format!("无法保存“{prefill}”：{error}"),
+                    &["配置方案名称"],
                     &[prefill.as_str()],
-                    "Save & load",
+                    "保存并加载",
                     DialogAction::SaveControllerProfile,
                 ));
                 cx.notify();
@@ -5943,11 +5943,11 @@ impl LauncherApp {
 
     fn reopen_controller_new_dialog(&mut self, prefill: &str, error: String) {
         self.queue_dialog(DialogState::prompt(
-            "New controller profile",
+            "新建手柄配置方案",
             error,
-            &["Profile name"],
+            &["配置方案名称"],
             &[prefill],
-            "Create profile",
+            "创建配置方案",
             DialogAction::NewControllerProfile,
         ));
     }
@@ -5963,7 +5963,7 @@ impl LauncherApp {
         if vl_services::controllers::profiles::find_profile(&root, trimmed).is_some() {
             self.reopen_controller_new_dialog(
                 trimmed,
-                format!("A saved profile named “{trimmed}” already exists. Pick another name."),
+                format!("已有名为“{trimmed}”的配置方案，请换一个名称。"),
             );
             cx.notify();
             return;
@@ -5976,7 +5976,7 @@ impl LauncherApp {
                 match vl_services::controllers::profiles::set_active(&root, &saved.name) {
                     Ok(settings) => self.snapshot.settings = settings,
                     Err(error) => {
-                        self.show_info("Could not remember the loaded profile", error);
+                        self.show_info("无法记录当前加载的配置方案", error);
                         cx.notify();
                         return;
                     }
@@ -5989,13 +5989,13 @@ impl LauncherApp {
                 self.controllers_page = ControllersPage::Buttons;
                 self.controller_profiles = vl_services::controllers::profiles::list_profiles(&root);
                 self.set_status(
-                    format!("Created & loaded profile · {}", saved.name),
+                    format!("已创建并加载配置方案 · {}", saved.name),
                     true,
                     cx,
                 );
             }
             Err(error) => {
-                self.show_info("Could not create the profile", error);
+                self.show_info("无法创建配置方案", error);
                 cx.notify();
             }
         }
@@ -6003,9 +6003,9 @@ impl LauncherApp {
 
     pub fn prompt_delete_controller_profile(&mut self, name: &str) {
         self.queue_dialog(DialogState::confirm(
-            format!("Delete “{name}”?"),
-            "The saved remapping profile is removed from disk.",
-            "Delete profile",
+            format!("要删除“{name}”吗？"),
+            "将从磁盘中删除已保存的按键映射配置方案。",
+            "删除配置方案",
             true,
             DialogAction::DeleteControllerProfile {
                 name: name.to_owned(),
@@ -6031,10 +6031,10 @@ impl LauncherApp {
                         cx,
                     );
                 }
-                self.set_status(format!("Deleted profile “{name}”."), true, cx);
+                self.set_status(format!("已删除配置方案“{name}”。"), true, cx);
             }
             Err(error) => {
-                self.show_info("Could not delete the profile", error);
+                self.show_info("无法删除配置方案", error);
                 cx.notify();
             }
         }
@@ -6094,7 +6094,7 @@ impl LauncherApp {
                 self.snapshot.settings = settings;
                 self.push_controller_profile();
             }
-            Err(error) => self.show_info("Could not save", error),
+            Err(error) => self.show_info("无法保存", error),
         }
         cx.notify();
     }
@@ -6121,7 +6121,7 @@ impl LauncherApp {
         let right = state.right_x.hypot(state.right_y);
         if left > 0.4 || right > 0.4 {
             self.set_status(
-                "A stick is being pushed. Let go of both and try again.",
+                "检测到摇杆偏移。请松开两个摇杆后重试。",
                 false,
                 cx,
             );
@@ -6132,7 +6132,7 @@ impl LauncherApp {
         self.controller_draft.sticks.right_dead = zone(right);
         self.set_status(
             format!(
-                "Dead zones set to {:.0}% left and {:.0}% right.",
+                "左摇杆死区已设为 {:.0}%，右摇杆死区已设为 {:.0}%。",
                 zone(left) * 100.0,
                 zone(right) * 100.0
             ),
@@ -6169,9 +6169,9 @@ impl LauncherApp {
     ) {
         if !self.controller_draft.same_mappings(&self.controller_loaded) {
             self.queue_dialog(DialogState::confirm(
-                "Discard unsaved mappings?",
-                "Your edits to this profile have not been saved. Leaving now reloads the saved profile.",
-                "Discard changes",
+                "要放弃未保存的按键映射吗？",
+                "此配置方案的改动尚未保存。现在离开会重新加载已保存的配置。",
+                "放弃更改",
                 true,
                 DialogAction::DiscardControllerDraft { next_tab },
             ));
@@ -6211,7 +6211,7 @@ impl LauncherApp {
         self.controller_draft = self.controller_loaded.clone();
         self.controller_picker = None;
         self.controller_capturing = false;
-        self.set_status("Reverted unsaved mapping changes.", true, cx);
+        self.set_status("已撤销未保存的按键映射更改。", true, cx);
     }
 
     pub fn install_controller_driver(
@@ -6223,7 +6223,7 @@ impl LauncherApp {
         let id = id.to_owned();
         self.start_task(
             "controller-driver",
-            format!("Setting up {label}"),
+            format!("正在配置 {label}"),
             None,
             RefreshKind::Controllers,
             cx,
@@ -6234,7 +6234,7 @@ impl LauncherApp {
     pub fn fix_controller_permissions(&mut self, cx: &mut Context<Self>) {
         self.start_task(
             "controller-permissions",
-            "Fixing controller permissions",
+            "正在修复手柄权限",
             None,
             RefreshKind::Controllers,
             cx,
@@ -6249,7 +6249,7 @@ impl LauncherApp {
         }
         self.start_task(
             "controller-autosetup",
-            "Setting up controller drivers",
+            "正在配置手柄驱动",
             None,
             RefreshKind::Controllers,
             cx,
@@ -6326,7 +6326,7 @@ pub fn save_user_runner(
     let repo = repo.trim();
     let exe = exe.trim();
     if name.is_empty() || repo.is_empty() || exe.is_empty() {
-        return Err("A name, a repository and an executable are required.".to_owned());
+        return Err("请填写名称、代码仓库和可执行文件。".to_owned());
     }
     let slug: String = {
         let mut slug = String::new();
@@ -6343,10 +6343,10 @@ pub fn save_user_runner(
         slug.trim_matches('-').to_owned()
     };
     if slug.is_empty() {
-        return Err("That name has no letters or digits to make an id from.".to_owned());
+        return Err("名称中需要包含英文字母或数字，以便生成 ID。".to_owned());
     }
     let dir = local_root.join("runners");
-    std::fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    std::fs::create_dir_all(&dir).map_err(|error| format!("{}：{error}", dir.display()))?;
     let entry = json!({
         "id": slug,
         "name": name,
@@ -6368,12 +6368,12 @@ pub fn save_user_runner(
     let mut list: Vec<Value> = match std::fs::read_to_string(&index) {
         Ok(raw) => serde_json::from_str(raw.trim_start_matches('\u{feff}')).map_err(|error| {
             format!(
-                "{} is damaged ({error}). Fix or delete it first, so your other runners are not lost.",
+                "{} 已损坏（{error}）。请先修复或删除此文件，以免丢失其他运行器。",
                 index.display()
             )
         })?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(error) => return Err(format!("{}: {error}", index.display())),
+        Err(error) => return Err(format!("{}：{error}", index.display())),
     };
     list.retain(|item| {
         item.get("id")
@@ -6393,7 +6393,7 @@ pub fn save_user_runner(
     if legacy.is_file() {
         let _ = std::fs::remove_file(legacy);
     }
-    Ok(format!("Runner {slug} saved"))
+    Ok(format!("已保存运行器 {slug}"))
 }
 
 #[derive(Debug, Clone)]

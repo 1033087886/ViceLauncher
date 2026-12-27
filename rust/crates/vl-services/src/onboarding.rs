@@ -12,7 +12,7 @@ use vl_core::settings::Settings;
 const KNOWN_GAME_EXES_LOWER: [&str; 3] = ["game_scarlett_master.exe", "gta6.exe", "default.exe"];
 const MAX_FIND_VISITED: usize = 20_000;
 const FIND_MAX_DEPTH: usize = 3;
-const READY_PORTS: &str = "Ready. Ports will be installed in subfolders here.";
+const READY_PORTS: &str = "已就绪。移植版将安装在此目录的子文件夹中。";
 
 /// Raise it when an update should walk everyone through setup once more.
 pub const SETUP_VERSION: i64 = 1;
@@ -61,7 +61,7 @@ impl GameScan {
     /// Matches WPF/GTK `GameFolderScan.Summary`: exe, `.rpf` count, files and GB.
     pub fn summary(&self) -> String {
         if !self.looks_like_game() {
-            return "No GTA VI files found in this folder.".to_owned();
+            return "此文件夹中没有 GTA VI 游戏文件。".to_owned();
         }
         let mut parts = Vec::new();
         if let Some(exe) = &self.exe
@@ -70,9 +70,9 @@ impl GameScan {
             parts.push(name.to_owned());
         }
         if self.rpf_count > 0 {
-            parts.push(format!("{} .rpf", self.rpf_count));
+            parts.push(format!("{} 个 .rpf 文件", self.rpf_count));
         }
-        parts.push(format!("{} files", self.file_count));
+        parts.push(format!("共 {} 个文件", self.file_count));
         parts.push(format!(
             "{:.1} GB",
             self.total_bytes as f64 / 1024.0 / 1024.0 / 1024.0
@@ -93,11 +93,11 @@ pub enum GameFolderCheck {
 impl GameFolderCheck {
     pub fn reason(&self) -> Option<&'static str> {
         match self {
-            Self::Empty => Some("Pick the folder that holds GTA VI to continue."),
-            Self::Missing => Some("That folder does not exist."),
-            Self::NotAFolder => Some("That path is not a folder."),
+            Self::Empty => Some("请选择 GTA VI 的安装文件夹以继续。"),
+            Self::Missing => Some("该文件夹不存在。"),
+            Self::NotAFolder => Some("此路径并非文件夹。"),
             Self::Root => {
-                Some("Pick the folder that holds the game files, not the root of the system.")
+                Some("请选择存放游戏文件的文件夹，不能选择系统根目录。")
             }
             Self::Ready(_) => None,
         }
@@ -385,21 +385,21 @@ pub fn check_ports_folder(game_raw: &str, ports_raw: &str) -> Result<String, Str
     let game_clean = clean_folder_input(game_raw);
     let ports_clean = clean_folder_input(ports_raw);
     if ports_clean.is_empty() {
-        return Err("Pick a folder for ports.".to_owned());
+        return Err("请选择移植版文件夹。".to_owned());
     }
     if game_clean.is_empty() || !Path::new(&game_clean).is_dir() {
-        return Err("Pick a valid game folder first.".to_owned());
+        return Err("请先选择有效的游戏文件夹。".to_owned());
     }
     let game = absolute_lexical(Path::new(&game_clean));
     let ports = absolute_lexical(Path::new(&ports_clean));
     if !has_normal_component(&ports) {
-        return Err("Pick a folder for ports, not a whole drive.".to_owned());
+        return Err("请选择用于安装移植版的文件夹，不能直接选择驱动器根目录。".to_owned());
     }
     let root = volume_root(&ports);
     if let Err(error) = validate_workspace(&ports, Some(&game), &root) {
         return Err(match error {
             WorkspaceError::ContainsGame => {
-                "That folder contains your game folder. Choose a folder beside it instead."
+                "此文件夹包含游戏文件夹。请改选与游戏文件夹同级的其他文件夹。"
                     .to_owned()
             }
             other => other.to_string(),
@@ -407,14 +407,14 @@ pub fn check_ports_folder(game_raw: &str, ports_raw: &str) -> Result<String, Str
     }
     if ports.starts_with(&game) {
         return Err(
-            "This folder is inside your game folder. Choose a folder beside it instead.".to_owned(),
+            "此文件夹位于游戏文件夹内。请改选与游戏文件夹同级的其他文件夹。".to_owned(),
         );
     }
     if !same_filesystem(&game, &ports) {
         #[cfg(windows)]
-        let message = "This folder is on another drive. Pick one on the game's drive. Hardlinks cannot cross drives.";
+        let message = "此文件夹位于其他驱动器上。硬链接不能跨驱动器创建，请选择游戏所在驱动器上的文件夹。";
         #[cfg(not(windows))]
-        let message = "This folder is on another filesystem. Pick one on the game's filesystem. Hardlinks cannot cross filesystems.";
+        let message = "此文件夹位于其他文件系统上。硬链接不能跨文件系统创建，请选择游戏所在文件系统上的文件夹。";
         return Err(message.to_owned());
     }
     Ok(READY_PORTS.to_owned())
@@ -472,7 +472,7 @@ pub fn save_folders(
     if !check.ready() {
         return Err(check
             .reason()
-            .unwrap_or("Pick the folder that holds GTA VI to continue.")
+            .unwrap_or("请选择 GTA VI 的安装文件夹以继续。")
             .to_owned());
     }
     check_ports_folder(&game_clean, &ports_clean)?;
@@ -480,7 +480,7 @@ pub fn save_folders(
     let game_abs = absolute_lexical(Path::new(&game_clean));
     let ports_abs = absolute_lexical(Path::new(&ports_clean));
     fs::create_dir_all(&ports_abs)
-        .map_err(|error| format!("Could not create the ports folder: {error}"))?;
+        .map_err(|error| format!("无法创建移植版文件夹。{error}"))?;
 
     let suggested = suggest_ports_folder(local_root, &game_clean);
     let suggested_abs = absolute_lexical(Path::new(&suggested));

@@ -25,6 +25,9 @@ fn mono(text: impl Into<SharedString>, size: f32, color: u32) -> Div {
 }
 
 fn build_text(report: &SessionReport) -> String {
+    if report.build == "unknown" {
+        return "未知".to_owned();
+    }
     vl_services::updater::short(&report.build)
 }
 
@@ -69,7 +72,7 @@ fn big(text: impl Into<SharedString>, p: &Palette) -> Div {
 
 fn fps_text(value: f64) -> String {
     if value > 0.0 {
-        format!("{value:.0} fps")
+        format!("{value:.0} FPS")
     } else {
         "\u{2014}".to_owned()
     }
@@ -112,18 +115,13 @@ pub(super) fn play_bars(buckets: &[PlayBucket], height: f32, p: &Palette) -> Div
         let played = bucket.runs > 0;
         let text = if played {
             format!(
-                "{}: {} in {} {}",
+                "{}：共 {}，游戏 {} 次",
                 bucket.label,
                 sessions::duration_text(bucket.seconds),
-                bucket.runs,
-                if bucket.runs == 1 {
-                    "session"
-                } else {
-                    "sessions"
-                }
+                bucket.runs
             )
         } else {
-            format!("{}: nothing played", bucket.label)
+            format!("{}：没有游戏记录", bucket.label)
         };
         bars = bars.child(
             div()
@@ -175,10 +173,10 @@ pub(super) fn play_bars(buckets: &[PlayBucket], height: f32, p: &Palette) -> Div
 fn play_time(app: &LauncherApp, reports: &[SessionReport], p: &Palette) -> Div {
     let now = vl_services::store::now_unix();
     let (days, step, period) = match app.sessions_filter_range {
-        1 => (7, 1, "IN THE LAST 7 DAYS"),
-        2 => (30, 1, "IN THE LAST 30 DAYS"),
-        3 => (91, 7, "IN THE LAST 13 WEEKS"),
-        _ => (182, 7, "IN TOTAL"),
+        1 => (7, 1, "近 7 天"),
+        2 => (30, 1, "近 30 天"),
+        3 => (91, 7, "近 13 周"),
+        _ => (182, 7, "累计"),
     };
     let total: f64 = reports.iter().map(|report| report.seconds.max(0.0)).sum();
     let same_port = |report: &&SessionReport| match app.sessions_filter_port.as_deref() {
@@ -203,12 +201,12 @@ fn play_time(app: &LauncherApp, reports: &[SessionReport], p: &Palette) -> Div {
         String::new()
     } else if total >= before {
         format!(
-            "{} more than the time before",
+            "比上一时段多玩了 {}",
             sessions::duration_text(total - before)
         )
     } else {
         format!(
-            "{} less than the time before",
+            "比上一时段少玩了 {}",
             sessions::duration_text(before - total)
         )
     };
@@ -235,7 +233,7 @@ fn play_time(app: &LauncherApp, reports: &[SessionReport], p: &Palette) -> Div {
                 .w(px(250.0))
                 .flex()
                 .flex_col()
-                .child(widgets::eyebrow(format!("PLAYED {period}"), p))
+                .child(widgets::eyebrow(format!("{period}游戏时长"), p))
                 .child(big(sessions::duration_text(total), p).mt(px(4.0)))
                 .when(!change.is_empty(), |this| {
                     this.child(widgets::meta_text(change, p))
@@ -245,22 +243,8 @@ fn play_time(app: &LauncherApp, reports: &[SessionReport], p: &Palette) -> Div {
                     div()
                         .flex()
                         .gap(px(24.0))
-                        .child(fact(
-                            reports.len().to_string(),
-                            if reports.len() == 1 {
-                                "session"
-                            } else {
-                                "sessions"
-                            },
-                        ))
-                        .child(fact(
-                            streak.to_string(),
-                            if streak == 1 {
-                                "day in a row"
-                            } else {
-                                "days in a row"
-                            },
-                        )),
+                        .child(fact(reports.len().to_string(), "游戏次数"))
+                        .child(fact(streak.to_string(), "连续游戏天数")),
                 ),
         )
         .child(div().flex_1().min_w(px(0.0)).child(play_bars(
@@ -284,7 +268,7 @@ fn record_tile(
         .id(id)
         .role(Role::Button)
         .aria_label(SharedString::from(format!(
-            "{heading}: {value} on {}",
+            "{heading}：{value}（{}）",
             report.port_name
         )))
         .cursor_pointer()
@@ -328,7 +312,7 @@ fn records(reports: &[SessionReport], p: &Palette, cx: &mut Context<LauncherApp>
     let longest = best(|report| report.seconds)?;
     let mut row = div().flex().flex_wrap().gap(px(12.0)).child(record_tile(
         "record-longest",
-        "LONGEST SESSION",
+        "单次时长最长",
         sessions::duration_text(longest.seconds),
         longest,
         p,
@@ -337,7 +321,7 @@ fn records(reports: &[SessionReport], p: &Palette, cx: &mut Context<LauncherApp>
     if let Some(report) = best(|report| report.avg_fps) {
         row = row.child(record_tile(
             "record-fastest",
-            "BEST AVERAGE",
+            "平均帧率最高",
             fps_text(report.avg_fps),
             report,
             p,
@@ -347,7 +331,7 @@ fn records(reports: &[SessionReport], p: &Palette, cx: &mut Context<LauncherApp>
     if let Some(report) = best(evenness) {
         row = row.child(record_tile(
             "record-smoothest",
-            "SMOOTHEST",
+            "最流畅",
             fps_text(report.low1_fps),
             report,
             p,
@@ -375,7 +359,7 @@ fn port_bars(
         .flex()
         .flex_col()
         .gap(px(4.0))
-        .child(widgets::eyebrow("TIME ON EACH PORT", p));
+        .child(widgets::eyebrow("各移植版游戏时长", p));
     for group in groups.iter().take(6) {
         let id = group.port_id.clone();
         let on = app.sessions_filter_port.is_some();
@@ -383,7 +367,7 @@ fn port_bars(
             div()
                 .id(SharedString::from(format!("sessions-port-{id}")))
                 .role(Role::Button)
-                .aria_label(SharedString::from(format!("Show only {}", group.name)))
+                .aria_label(SharedString::from(format!("仅显示 {}", group.name)))
                 .cursor_pointer()
                 // The bars start under the heading; only the hover reaches further out.
                 .p(px(8.0))
@@ -469,7 +453,7 @@ fn fps_trend(
     });
     let names = runs
         .iter()
-        .map(|run| format!("{}: {:.0} fps on average", run.started_short, run.avg_fps))
+        .map(|run| format!("{}：平均 {:.0} FPS", run.started_short, run.avg_fps))
         .collect();
     Some(
         widgets::panel_card(p, 16.0)
@@ -479,7 +463,7 @@ fn fps_trend(
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .child(widgets::eyebrow("AVERAGE FPS, RUN BY RUN", p))
+            .child(widgets::eyebrow("每次游戏的平均帧率", p))
             .child(
                 div()
                     .flex()
@@ -494,7 +478,7 @@ fn fps_trend(
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(group.name.clone()),
                     )
-                    .child(format!("latest {}", fps_text(runs[last].avg_fps))),
+                    .child(format!("最近一次 {}", fps_text(runs[last].avg_fps))),
             )
             .child(hoverable("fps-trend", chart, names, p))
             .child(
@@ -563,7 +547,7 @@ fn session_row(
     } else {
         line.flex()
             .items_center()
-            .child(widgets::meta_text("No FPS data", p))
+            .child(widgets::meta_text("暂无帧率数据", p))
     };
     let number = |value: String, label: &'static str| {
         div()
@@ -582,14 +566,14 @@ fn session_row(
     let pick = report.key.clone();
     let shots = match report.shots.len() {
         0 => String::new(),
-        1 => "  \u{00b7}  1 screenshot".to_owned(),
-        count => format!("  \u{00b7}  {count} screenshots"),
+        1 => "  \u{00b7}  1 张截图".to_owned(),
+        count => format!("  \u{00b7}  {count} 张截图"),
     };
     div()
         .id(SharedString::from(format!("session-{}", report.key)))
         .role(Role::Button)
         .aria_label(SharedString::from(format!(
-            "{}, {}, {}. Open the report.",
+            "{}，{}，{}。打开报告。",
             report.port_name,
             report.started_text,
             fps_text(report.avg_fps)
@@ -620,7 +604,7 @@ fn session_row(
                 .child(
                     widgets::meta_text(
                         format!(
-                            "{}  \u{00b7}  build {}{shots}",
+                            "{}  \u{00b7}  版本 {}{shots}",
                             report.started_text,
                             build_text(report)
                         ),
@@ -635,13 +619,13 @@ fn session_row(
                 .w(px(80.0))
                 .children(steadiness_tag(report, p)),
         )
-        .child(number(fps_text(report.avg_fps), "average"))
-        .child(number(fps_text(report.low1_fps), "slowest 1%"))
-        .child(number(report.duration_text.clone(), "played"))
+        .child(number(fps_text(report.avg_fps), "平均帧率"))
+        .child(number(fps_text(report.low1_fps), "1% 低帧"))
+        .child(number(report.duration_text.clone(), "游戏时长"))
         .child(
             widgets::ghost_button_sized(
                 SharedString::from(format!("session-pick-{}", report.key)),
-                if picked { "Picked" } else { "Compare" },
+                if picked { "已选择" } else { "对比" },
                 p,
                 13.0,
                 12.0,
@@ -669,8 +653,8 @@ fn port_filter(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) ->
     let label = ports
         .iter()
         .find(|(id, _)| is(id))
-        .map_or("All ports".to_owned(), |(_, name)| name.clone());
-    let options = std::iter::once(("All ports".to_owned(), app.sessions_filter_port.is_none()))
+        .map_or("全部移植版".to_owned(), |(_, name)| name.clone());
+    let options = std::iter::once(("全部移植版".to_owned(), app.sessions_filter_port.is_none()))
         .chain(ports.iter().map(|(id, name)| (name.clone(), is(id))))
         .collect();
     let ids: Vec<String> = ports.into_iter().map(|(id, _)| id).collect();
@@ -679,7 +663,7 @@ fn port_filter(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) ->
         "sessions-filter-port",
         190.0,
         label,
-        "Filter by port",
+        "按移植版筛选",
         options,
         p,
         cx,
@@ -693,11 +677,11 @@ fn port_filter(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) ->
 
 fn sort_menu(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
     const SORTS: [&str; 5] = [
-        "Newest first",
-        "Oldest first",
-        "Best average",
-        "Longest first",
-        "Smoothest first",
+        "最新优先",
+        "最早优先",
+        "平均帧率最高优先",
+        "时长最长优先",
+        "最流畅优先",
     ];
     let chosen = usize::from(app.sessions_sort).min(SORTS.len() - 1);
     dropdown::choice(
@@ -705,7 +689,7 @@ fn sort_menu(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> D
         "sessions-sort",
         150.0,
         SORTS[chosen],
-        "Sort sessions",
+        "游戏记录排序",
         SORTS
             .iter()
             .enumerate()
@@ -735,20 +719,20 @@ fn render_home(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) ->
                         .text_size(px(24.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
-                        .child("Statistics"),
+                        .child("统计"),
                 )
                 .child(widgets::meta_text(
-                    "Counts the last 20 sessions of each port.",
+                    "每个移植版仅统计最近 20 次游戏记录。",
                     p,
                 )),
         )
         .child(super::segments(
             "sessions-range",
             &[
-                ("7 days", range == 1),
-                ("30 days", range == 2),
-                ("13 weeks", range == 3),
-                ("All", range == 0),
+                ("7 天", range == 1),
+                ("30 天", range == 2),
+                ("13 周", range == 3),
+                ("全部", range == 0),
             ],
             p,
             cx,
@@ -767,13 +751,13 @@ fn render_home(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) ->
         content = content.child(
             widgets::empty_state(
                 "icons/chart.svg",
-                "Play a port and your first session shows up here.",
+                "首次运行移植版后，游戏记录会显示在这里。",
                 "",
                 p,
             )
             .child(
                 div().mt(px(16.0)).child(
-                    widgets::secondary_button("sessions-open-ports", "Open Ports", p)
+                    widgets::secondary_button("sessions-open-ports", "打开移植版列表", p)
                         .on_click(cx.listener(|this, _, _, cx| this.select_app_tab(Tab::Ports, cx)))
                         .pad_focus(),
                 ),
@@ -783,9 +767,9 @@ fn render_home(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) ->
     }
     if reports.is_empty() {
         content = content.child(
-            widgets::empty_state("icons/chart.svg", "Nothing played in this time.", "", p).child(
+            widgets::empty_state("icons/chart.svg", "此时段内没有游戏记录。", "", p).child(
                 div().mt(px(16.0)).child(
-                    widgets::secondary_button("sessions-clear-filters", "Show everything", p)
+                    widgets::secondary_button("sessions-clear-filters", "显示全部", p)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.sessions_filter_port = None;
                             this.sessions_filter_range = 0;
@@ -832,7 +816,7 @@ fn render_home(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) ->
                         .text_size(px(16.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
-                        .child("Sessions"),
+                        .child("游戏记录"),
                 )
                 .child(
                     div()
@@ -840,7 +824,7 @@ fn render_home(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) ->
                         .items_center()
                         .gap(px(12.0))
                         .when(app.sessions_compare.len() == 1, |row| {
-                            row.child(widgets::meta_text("Pick a second one to compare", p))
+                            row.child(widgets::meta_text("再选一条记录进行对比", p))
                         })
                         .child(sort_menu(app, p, cx)),
                 ),
@@ -944,7 +928,7 @@ fn render_compare(
             .child(
                 widgets::meta_text(
                     format!(
-                        "{}  \u{00b7}  build {}",
+                        "{}  \u{00b7}  版本 {}",
                         report.started_text,
                         build_text(report)
                     ),
@@ -1037,37 +1021,37 @@ fn render_compare(
                 .child(head(second, dashed)),
         )
         .child(line(
-            "Average",
+            "平均帧率",
             fps_text(first.avg_fps),
             fps_text(second.avg_fps),
             more(first.avg_fps, second.avg_fps),
         ))
         .child(line(
-            "Slowest 1%",
+            "1% 低帧",
             fps_text(first.low1_fps),
             fps_text(second.low1_fps),
             more(first.low1_fps, second.low1_fps),
         ))
         .child(line(
-            "Feel",
+            "流畅度",
             word(first).to_owned(),
             word(second).to_owned(),
             None,
         ))
         .child(line(
-            "Played",
+            "游戏时长",
             first.duration_text.clone(),
             second.duration_text.clone(),
             None,
         ))
         .child(line(
-            "Most memory used",
+            "内存占用峰值",
             memory(first),
             memory(second),
             less(gb(first), gb(second)),
         ))
         .child(line(
-            "Processor",
+            "CPU 平均占用率",
             share(first.avg_cpu_percent),
             share(second.avg_cpu_percent),
             less(first.avg_cpu_percent, second.avg_cpu_percent),
@@ -1077,12 +1061,12 @@ fn render_compare(
         .flex()
         .flex_col()
         .gap(px(8.0))
-        .child(widgets::eyebrow("FPS OVER TIME", p))
+        .child(widgets::eyebrow("帧率变化", p))
         .child(
             if frame_points(first).len() >= 2 || frame_points(second).len() >= 2 {
                 overlay(first, second, colors, p)
             } else {
-                widgets::meta_text("Neither session has FPS data.", p).into_any_element()
+                widgets::meta_text("两次游戏均无帧率数据。", p).into_any_element()
             },
         );
     page_root(
@@ -1099,7 +1083,7 @@ fn render_compare(
                     widgets::secondary_icon_button(
                         "sessions-compare-back",
                         "icons/arrow-left.svg",
-                        "All sessions",
+                        "全部游戏记录",
                         p,
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1115,7 +1099,7 @@ fn render_compare(
                     .text_size(px(24.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(p.text))
-                    .child("Two sessions, side by side"),
+                    .child("两次游戏记录对比"),
             )
             .child(table)
             .child(chart),
@@ -1137,7 +1121,7 @@ fn chart_block(report: &SessionReport, p: &Palette) -> Div {
             .flex()
             .items_center()
             .justify_center()
-            .child(widgets::meta_text("No FPS data in this session", p));
+            .child(widgets::meta_text("本次游戏没有帧率数据", p));
     }
     let peak = points.iter().map(|&(_, fps)| fps).fold(0.0, f64::max);
     let end = points.last().map_or(0.0, |&(at, _)| at);
@@ -1150,7 +1134,7 @@ fn chart_block(report: &SessionReport, p: &Palette) -> Div {
             points
                 .iter()
                 .min_by(|a, b| (a.0 - middle).abs().total_cmp(&(b.0 - middle).abs()))
-                .map(|&(at, fps)| format!("{}: {fps:.0} fps", sessions::clock_text(at)))
+                .map(|&(at, fps)| format!("{}：{fps:.0} FPS", sessions::clock_text(at)))
         })
         .collect();
     let chart = chart_element(ChartSpec {
@@ -1167,8 +1151,8 @@ fn chart_block(report: &SessionReport, p: &Palette) -> Div {
     });
     let marks = match report.shot_seconds.len() {
         0 => String::new(),
-        1 => "1 screenshot, marked at the bottom".to_owned(),
-        count => format!("{count} screenshots, marked at the bottom"),
+        1 => "1 张截图，已在图表底部标记".to_owned(),
+        count => format!("{count} 张截图，已在图表底部标记"),
     };
     div()
         .w_full()
@@ -1179,10 +1163,10 @@ fn chart_block(report: &SessionReport, p: &Palette) -> Div {
             div()
                 .flex()
                 .justify_between()
-                .child(mono(format!("peak {} fps", peak_text(peak)), 11.0, p.muted))
+                .child(mono(format!("峰值 {} FPS", peak_text(peak)), 11.0, p.muted))
                 .child(mono(
                     format!(
-                        "dashed: average {:.0}, middle {:.0}, slowest 1% {:.0} in red",
+                        "虚线：平均帧率 {:.0}，中位帧率 {:.0}，1% 低帧 {:.0}（红色）",
                         report.avg_fps, report.median_fps, report.low1_fps
                     ),
                     11.0,
@@ -1206,33 +1190,33 @@ fn chart_block(report: &SessionReport, p: &Palette) -> Div {
 fn report_top(report: &SessionReport, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
     let some = |shown: bool, text: String| if shown { text } else { "\u{2014}".to_owned() };
     let facts = [
-        ("Middle", fps_text(report.median_fps)),
-        ("Slowest 5%", fps_text(report.low5_fps)),
-        ("Slowest 1%", fps_text(report.low1_fps)),
-        ("Played", report.duration_text.clone()),
+        ("中位帧率", fps_text(report.median_fps)),
+        ("5% 低帧", fps_text(report.low5_fps)),
+        ("1% 低帧", fps_text(report.low1_fps)),
+        ("游戏时长", report.duration_text.clone()),
         (
-            "Most memory",
+            "内存占用峰值",
             some(
                 report.peak_working_set > 0,
                 sessions::bytes_text(report.peak_working_set),
             ),
         ),
         (
-            "PC memory full",
+            "系统内存占用峰值",
             some(
                 report.peak_ram_percent > 0.0,
                 format!("{:.0}%", report.peak_ram_percent),
             ),
         ),
         (
-            "Video memory",
+            "显存占用峰值",
             some(
                 report.peak_vram_gb > 0.0,
                 format!("{:.1} GB", report.peak_vram_gb),
             ),
         ),
         (
-            "Processor",
+            "CPU 平均占用率",
             some(
                 report.avg_cpu_percent > 0.0,
                 format!("{:.0}%", report.avg_cpu_percent),
@@ -1285,7 +1269,7 @@ fn report_top(report: &SessionReport, p: &Palette, cx: &mut Context<LauncherApp>
                         )
                         .child(widgets::meta_text(
                             format!(
-                                "{}  \u{00b7}  build {}",
+                                "{}  \u{00b7}  版本 {}",
                                 report.started_text,
                                 build_text(report)
                             ),
@@ -1299,7 +1283,7 @@ fn report_top(report: &SessionReport, p: &Palette, cx: &mut Context<LauncherApp>
                     widgets::secondary_icon_button(
                         "session-share",
                         "icons/arrow-up-right.svg",
-                        "Share to the Vice Board",
+                        "分享到 Vice Board",
                         p,
                     )
                     .flex_none()
@@ -1318,7 +1302,7 @@ fn report_top(report: &SessionReport, p: &Palette, cx: &mut Context<LauncherApp>
                     div()
                         .flex_none()
                         .w(px(170.0))
-                        .child(widgets::eyebrow("AVERAGE", p))
+                        .child(widgets::eyebrow("平均帧率", p))
                         .child(big(fps_text(report.avg_fps), p))
                         .children(steadiness_tag(report, p)),
                 )
@@ -1340,7 +1324,7 @@ fn compare_cell(label: &'static str, run: f64, base: f64, delta: f64, p: &Palett
                 .text_ellipsis(),
         )
         .child(widgets::eyebrow(label, p).mt(px(4.0)))
-        .child(widgets::meta_text(format!("run {run:.1} · port {base:.1}"), p).mt(px(4.0)))
+        .child(widgets::meta_text(format!("本次 {run:.1} · 移植版 {base:.1}"), p).mt(px(4.0)))
 }
 
 fn compare_card(report: &SessionReport, compare: sessions::CompareBand, p: &Palette) -> Div {
@@ -1353,14 +1337,14 @@ fn compare_card(report: &SessionReport, compare: sessions::CompareBand, p: &Pale
         .py(px(12.0))
         .child(widgets::eyebrow(
             format!(
-                "THIS RUN VS {} · {} RUNS",
+                "本次游戏与 {} 的 {} 次记录对比",
                 report.port_name.to_uppercase(),
                 compare.runs
             ),
             p,
         ))
         .child(
-            widgets::meta_text("The port's own runs, weighted by how long each lasted.", p)
+            widgets::meta_text("仅统计此移植版的游戏记录，按每次游戏的时长加权。", p)
                 .mt(px(4.0)),
         )
         .child(
@@ -1370,21 +1354,21 @@ fn compare_card(report: &SessionReport, compare: sessions::CompareBand, p: &Pale
                 .w_full()
                 .mt(px(8.0))
                 .child(compare_cell(
-                    "AVERAGE",
+                    "平均帧率",
                     report.avg_fps,
                     compare.avg_fps,
                     compare.avg_delta,
                     p,
                 ))
                 .child(compare_cell(
-                    "SLOWEST 1%",
+                    "1% 低帧",
                     report.low1_fps,
                     compare.low1_fps,
                     compare.low1_delta,
                     p,
                 ))
                 .child(compare_cell(
-                    "MIDDLE",
+                    "中位帧率",
                     report.median_fps,
                     compare.median_fps,
                     compare.median_delta,
@@ -1474,7 +1458,7 @@ fn metric_card(
                     .child(widgets::eyebrow(title, p))
                     .child(
                         mono(
-                            format!("peak {} · avg {}", format(peak), format(average)),
+                            format!("峰值 {} · 平均 {}", format(peak), format(average)),
                             11.0,
                             p.muted,
                         )
@@ -1528,11 +1512,11 @@ fn band_section(bands: &[&SessionBand], p: &Palette) -> Div {
                         .bg(rgb(color))
                         .mr(px(8.0)),
                 )
-                .child(mono(format!("{} fps", band.label), 11.0, p.text).whitespace_nowrap())
+                .child(mono(format!("{} FPS", band.label), 11.0, p.text).whitespace_nowrap())
                 .child(
                     mono(
                         format!(
-                            "{} s · {}%",
+                            "{} 秒 · {}%",
                             sessions::optional_decimal_text(band.seconds),
                             sessions::optional_decimal_text(band.percent)
                         ),
@@ -1554,10 +1538,10 @@ fn band_section(bands: &[&SessionBand], p: &Palette) -> Div {
         .child(legend);
     let measured: f64 = bands.iter().map(|band| band.seconds.max(0.0)).sum();
     let sub = format!(
-        "{} measured · a reading stands for the time until the next one.",
+        "共测量 {} · 每次采样代表从该时刻到下一次采样之间的时间。",
         sessions::duration_text(measured)
     );
-    section("TIME IN EACH FRAME-RATE BAND", Some(sub), card, p)
+    section("各帧率区间的时长", Some(sub), card, p)
 }
 
 fn render_detail(
@@ -1577,7 +1561,7 @@ fn render_detail(
         .pb(px(24.0));
 
     let back =
-        widgets::secondary_icon_button("session-back", "icons/arrow-left.svg", "All sessions", p)
+        widgets::secondary_icon_button("session-back", "icons/arrow-left.svg", "全部游戏记录", p)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.sessions_detail = None;
                 super::super::pad::reset_focus();
@@ -1591,19 +1575,19 @@ fn render_detail(
     let mut caveats: Vec<String> = Vec::new();
     if report.whole_session {
         caveats.push(
-            "This session ended before the minutes that are normally left out, so every reading counts."
+            "本次游戏时长未达到通常跳过的时长，所有采样均已计入统计。"
                 .to_owned(),
         );
     } else if report.skip_seconds > 0.0 {
         caveats.push(format!(
-            "The first {} minutes are left out of every figure here: {:.1} minutes were measured.",
+            "所有指标均已排除前 {} 分钟的数据，实际计入统计的时长为 {:.1} 分钟。",
             sessions::optional_decimal_text((report.skip_seconds / 60.0).floor()),
             report.measured_seconds / 60.0
         ));
     }
     if !report.has_frames() {
         caveats.push(
-            "The launcher could not read the frames and this build did not print frame times, so only the time, memory and notes are here."
+            "启动器无法读取帧数据，此版本也未输出帧时间，因此仅显示时长、内存和备注。"
                 .to_owned(),
         );
     }
@@ -1626,11 +1610,11 @@ fn render_detail(
         .child(chart_block(report, p));
     let fps_sub = report.has_frames().then(|| {
         format!(
-            "average {:.1} fps · the slowest 1% ran at {:.1} fps",
+            "平均 {:.1} FPS · 1% 低帧 {:.1} FPS",
             report.avg_fps, report.low1_fps
         )
     });
-    content = content.child(section("FRAME RATE OVER THE SESSION", fps_sub, fps_card, p));
+    content = content.child(section("本次游戏的帧率变化", fps_sub, fps_card, p));
 
     if let Some(compare) = sessions::compare_band(&app.sessions.reports, report) {
         content = content.child(compare_card(report, compare, p));
@@ -1649,11 +1633,11 @@ fn render_detail(
             cards.push(card);
         }
         let ram_points: Vec<(f64, f64)> = systems.iter().map(|s| (s.at, s.ram)).collect();
-        if let Some(card) = metric_card("MEMORY", ex.chart2, ram_points, span, fmt_percent, p) {
+        if let Some(card) = metric_card("内存", ex.chart2, ram_points, span, fmt_percent, p) {
             cards.push(card);
         }
         let vram_points: Vec<(f64, f64)> = systems.iter().map(|s| (s.at, s.vram)).collect();
-        if let Some(card) = metric_card("GPU MEMORY", ex.chart4, vram_points, span, fmt_gb, p) {
+        if let Some(card) = metric_card("显存", ex.chart4, vram_points, span, fmt_gb, p) {
             cards.push(card);
         }
         if !cards.is_empty() {
@@ -1673,9 +1657,9 @@ fn render_detail(
                 .py(px(8.0))
                 .child(row);
             content = content.child(section(
-                "MACHINE OVER THE SESSION",
+                "本次游戏的硬件使用情况",
                 Some(
-                    "Every five seconds while the port ran, each with its peak and average."
+                    "移植版运行期间每 5 秒采样一次，显示各项指标的峰值和平均值。"
                         .to_owned(),
                 ),
                 card,
@@ -1710,7 +1694,7 @@ fn render_detail(
             .px(px(16.0))
             .py(px(8.0))
             .child(notes);
-        content = content.child(section("WHAT THE RUN REPORTED", None, card, p));
+        content = content.child(section("本次运行日志摘要", None, card, p));
     }
 
     if !report.shots.is_empty() {
@@ -1735,21 +1719,21 @@ fn render_detail(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(widgets::meta_text("This picture is gone", p))
+                    .child(widgets::meta_text("此截图已不存在", p))
                     .into_any_element(),
             };
             flow = flow.child(
                 div()
                     .id(SharedString::from(format!("session-shot-{index}")))
                     .role(Role::Button)
-                    .aria_label(format!("Open {caption}"))
+                    .aria_label(format!("打开{caption}"))
                     .when(file.is_some(), |this| {
                         this.cursor_pointer()
                             .hover(|style| style.border_color(rgb(p.muted)))
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(Err(error)) = file.as_deref().map(vl_platform::open_path) {
-                            this.show_info("Could not open the screenshot", error);
+                            this.show_info("无法打开截图", error);
                             cx.notify();
                         }
                     }))
@@ -1781,8 +1765,8 @@ fn render_detail(
             .py(px(8.0))
             .child(flow);
         let count = report.shots.len();
-        let sub = format!("{count} kept · marked on the frame-rate graph");
-        content = content.child(section("SCREENSHOTS", Some(sub), card, p));
+        let sub = format!("已保存 {count} 张 · 已在帧率图上标记");
+        content = content.child(section("截图", Some(sub), card, p));
     }
 
     page_root(

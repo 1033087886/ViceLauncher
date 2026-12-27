@@ -110,11 +110,11 @@ fn step_metadata_is_ordered_complete_and_round_trips() {
         ]
     );
     assert_eq!(OnboardingStep::Features.next(), None);
-    assert_eq!(OnboardingStep::Welcome.skip_label(), "Skip setup");
-    assert_eq!(OnboardingStep::Features.skip_label(), "Skip setup");
-    assert_eq!(OnboardingStep::Runtime.skip_label(), "Skip for now");
-    assert_eq!(OnboardingStep::Accessibility.skip_label(), "Skip for now");
-    assert_eq!(OnboardingStep::Theme.skip_label(), "Skip setup");
+    assert_eq!(OnboardingStep::Welcome.skip_label(), "跳过设置");
+    assert_eq!(OnboardingStep::Features.skip_label(), "跳过设置");
+    assert_eq!(OnboardingStep::Runtime.skip_label(), "暂时跳过");
+    assert_eq!(OnboardingStep::Accessibility.skip_label(), "暂时跳过");
+    assert_eq!(OnboardingStep::Theme.skip_label(), "跳过设置");
     assert_eq!(OnboardingStep::Welcome.next(), Some(OnboardingStep::Tour));
     assert_eq!(
         OnboardingStep::Folders.next(),
@@ -402,7 +402,7 @@ fn an_updated_launcher_goes_through_setup_with_its_old_choices_filled_in() {
     let mut state = OnboardingState::new(&root, &settings, &deps, &drivers);
 
     assert!(state.updated);
-    assert_eq!(state.title(), "Welcome back");
+    assert_eq!(state.title(), "欢迎回来");
     assert_eq!(state.game_folder, game);
     assert_eq!(state.ports_folder, ports);
     assert!(state.privacy_answer.is_some());
@@ -427,7 +427,7 @@ fn an_updated_launcher_goes_through_setup_with_its_old_choices_filled_in() {
 fn a_new_launcher_keeps_the_first_run_words_and_checks() {
     let (state, root) = new_state();
     assert!(!state.updated);
-    assert_eq!(state.title(), "Welcome to ViceLauncher");
+    assert_eq!(state.title(), "欢迎使用 ViceLauncher");
     assert!(state.folders_problem().is_some());
     let _ = fs::remove_dir_all(root);
 }

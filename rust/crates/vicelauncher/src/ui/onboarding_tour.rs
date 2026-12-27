@@ -14,97 +14,97 @@ const STAGE: f32 = 112.0;
 pub(super) fn render(updated: bool, p: &Palette) -> AnyElement {
     let new = vec![
         card(
-            "Any controller, by itself",
-            "PS5, Xbox and Switch 2 controllers are found, paired and ready to use.",
+            "自动连接手柄",
+            "自动发现并配对 PS5、Xbox 和 Switch 2 手柄，连接后即可使用。",
             pad(p),
             p,
         ),
         card(
-            "Buttons your way",
-            "Any button can be another button, a key or the mouse. Each port can have its own set.",
+            "自定义按键",
+            "手柄按键可映射为其他按键、键盘或鼠标操作。每个移植版可使用独立配置。",
             remap(p),
             p,
         ),
         card(
-            "One save, every port",
-            "Play on in another port where you stopped. Each save is backed up first.",
+            "存档跨版本通用",
+            "换个移植版也能接着玩。迁移前会先备份存档。",
             sync(p),
             p,
         ),
         card(
-            "See how far you are",
-            "Your story progress is read straight from the save.",
+            "查看剧情进度",
+            "直接从存档读取剧情进度。",
             story(p),
             p,
         ),
         card(
-            "Mods with a switch",
-            "Turn a mod on or off for each port. It is put back after an update.",
+            "一键开关模组",
+            "可为各移植版单独启用或停用模组，更新后自动恢复。",
             mods(p),
             p,
         ),
         card(
-            "Two ports side by side",
-            "Compare score, progress and what players say before you choose.",
+            "对比两个移植版",
+            "对比评分、进度和玩家评价，再决定用哪个版本。",
             compare(p),
             p,
         ),
         card(
-            "Find anything",
-            "Press Ctrl and K to jump to a port, a page or a setting.",
+            "快速查找",
+            "按 Ctrl+K 可直接跳转到移植版、页面或设置项。",
             find(p),
             p,
         ),
         card(
-            "Your look",
-            "Fourteen themes, bigger text, high contrast and less motion.",
+            "个性化外观",
+            "提供 14 款主题，支持大号文字、高对比度和减少动态效果。",
             look(p),
             p,
         ),
     ];
     let known = vec![
         card(
-            "Finds the best port for your PC",
-            "Every port gets a score for your graphics card, processor and memory.",
+            "找到最适合这台电脑的移植版",
+            "根据显卡、处理器和内存，为每个移植版计算适配评分。",
             fit(p),
             p,
         ),
         card(
-            "Install and update in one press",
-            "Downloads, builds and keeps your settings. What changed is shown after each update.",
+            "一键安装和更新",
+            "自动下载、构建并保留设置。每次更新后都能查看变更内容。",
             install(p),
             p,
         ),
         card(
-            "Knows which ports move forward",
-            "PortWatch checks each port every day. An arrow shows what got better.",
+            "跟踪开发进度",
+            "PortWatch 每天检查各移植版，用箭头标出有改进的项目。",
             watch(p),
             p,
         ),
         card(
-            "How it really ran",
-            "Frame rate, time played and memory for every session you play.",
+            "查看实际运行表现",
+            "每次游戏都会记录帧率、时长和内存占用。",
             stats(p),
             p,
         ),
         card(
-            "Tells you what went wrong",
-            "When a port closes by itself, you get the likely reason and the fix.",
+            "排查运行问题",
+            "移植版意外退出时，显示可能的原因和解决方法。",
             failure(p),
             p,
         ),
         card(
-            "What other players say",
-            "Live player numbers and reviews from people with a PC like yours.",
+            "查看玩家反馈",
+            "查看实时在线人数和配置相近的玩家评价。",
             players(p),
             p,
         ),
     ];
     // Someone new sees the basics first; someone who updated sees what they do not know yet.
     let groups = if updated {
-        [("NEW IN THIS VERSION", new), ("STILL HERE", known)]
+        [("本版新增", new), ("原有功能", known)]
     } else {
-        [("PICK, INSTALL AND PLAY", known), ("MAKE IT YOURS", new)]
+        [("选择、安装和启动游戏", known), ("个性化设置", new)]
     };
     div()
         .w_full()
@@ -257,9 +257,9 @@ fn fit(p: &Palette) -> Div {
         )
         .child(
             column()
-                .child(line("Graphics", 0.94))
-                .child(line("Processor", 0.86))
-                .child(line("Memory", 0.72)),
+                .child(line("显卡", 0.94))
+                .child(line("处理器", 0.86))
+                .child(line("内存", 0.72)),
         )
 }
 
@@ -284,13 +284,13 @@ fn install(p: &Palette) -> Div {
         .child(
             row()
                 .child(icon("icons/download.svg", 16.0, chart_ink(p)))
-                .child(text("Installing", 13.0, p.text).font_weight(FontWeight::SEMIBOLD))
+                .child(text("正在安装", 13.0, p.text).font_weight(FontWeight::SEMIBOLD))
                 .child(div().flex_1())
                 .child(text("64%", 13.0, p.text)),
         )
         .child(row().child(bar(0.64, 8.0, p)))
         .child(text(
-            "Your game files are only read, never changed.",
+            "仅读取游戏文件，不会修改。",
             11.0,
             p.muted,
         ))
@@ -305,15 +305,15 @@ fn sync(p: &Palette) -> Div {
             .gap(px(4.0))
             .child(icon("icons/save.svg", 24.0, chart_ink(p)))
             .child(text(name, 13.0, p.text).font_weight(FontWeight::SEMIBOLD))
-            .child(text("Mission 14", 11.0, p.muted))
+            .child(text("任务 14", 11.0, p.muted))
     };
     row()
         .gap(px(16.0))
-        .child(port("One port"))
+        .child(port("移植版 A"))
         .child(gradient_bar(extra(p.id).rail, p).w(px(56.0)).h(px(3.0)))
         .child(icon("icons/refresh.svg", 16.0, p.success))
         .child(gradient_bar(extra(p.id).rail, p).w(px(56.0)).h(px(3.0)))
-        .child(port("Another"))
+        .child(port("移植版 B"))
 }
 
 fn story(p: &Palette) -> Div {
@@ -322,7 +322,7 @@ fn story(p: &Palette) -> Div {
             row()
                 .items_end()
                 .child(text("38%", 32.0, p.text).font_weight(FontWeight::BOLD))
-                .child(text("of the story", 13.0, p.muted).pb(px(4.0))),
+                .child(text("剧情进度", 13.0, p.muted).pb(px(4.0))),
         )
         .child(row().child(bar(0.38, 8.0, p)))
 }
@@ -335,9 +335,9 @@ fn watch(p: &Palette) -> Div {
             .child(text(if better { "▲" } else { "" }, 11.0, p.success).w(px(12.0)))
     };
     column()
-        .child(line("Graphics", 0.82, true))
-        .child(line("Missions", 0.55, true))
-        .child(line("Sound", 0.68, false))
+        .child(line("显卡", 0.82, true))
+        .child(line("任务", 0.55, true))
+        .child(line("声音", 0.68, false))
 }
 
 fn mods(p: &Palette) -> Div {
@@ -349,8 +349,8 @@ fn mods(p: &Palette) -> Div {
             .child(widgets::switch(id, on, p))
     };
     column()
-        .child(line("tour-mod-one", "Sharper roads", true))
-        .child(line("tour-mod-two", "More traffic", false))
+        .child(line("tour-mod-one", "高清路面", true))
+        .child(line("tour-mod-two", "增加车流量", false))
 }
 
 fn stats(p: &Palette) -> Div {
@@ -363,7 +363,7 @@ fn stats(p: &Palette) -> Div {
         .child(
             div()
                 .child(text("58", 32.0, p.text).font_weight(FontWeight::BOLD))
-                .child(text("frames a second", 11.0, p.muted)),
+                .child(text("帧/秒", 11.0, p.muted)),
         )
         .child(
             div()
@@ -393,7 +393,7 @@ fn remap(p: &Palette) -> Div {
     row()
         .gap(px(24.0))
         .child(line("L3", "Shift"))
-        .child(line("R1", "Mouse"))
+        .child(line("R1", "鼠标"))
 }
 
 fn compare(p: &Palette) -> Div {
@@ -424,23 +424,23 @@ fn compare(p: &Palette) -> Div {
             )
     };
     column()
-        .child(line("Score", 0.92, 0.7))
-        .child(line("Progress", 0.6, 0.85))
-        .child(line("Players", 0.75, 0.4))
+        .child(line("评分", 0.92, 0.7))
+        .child(line("进度", 0.6, 0.85))
+        .child(line("玩家", 0.75, 0.4))
 }
 
 fn failure(p: &Palette) -> Div {
     column()
         .child(
             row().child(icon("icons/alert.svg", 16.0, p.warn)).child(
-                text("A game file is missing", 13.0, p.text).font_weight(FontWeight::SEMIBOLD),
+                text("缺少游戏文件", 13.0, p.text).font_weight(FontWeight::SEMIBOLD),
             ),
         )
         .child(
             row()
                 .child(icon("icons/wrench.svg", 16.0, chart_ink(p)))
                 .child(text(
-                    "Check your game folder, then try again.",
+                    "请检查游戏文件夹后重试。",
                     13.0,
                     p.muted,
                 )),
@@ -456,11 +456,11 @@ fn players(p: &Palette) -> Div {
                 .gap(px(4.0))
                 .children([true, true, true, true, false].map(star)),
         )
-        .child(text("4 of 5 from players with your card", 13.0, p.text))
+        .child(text("使用相同显卡的玩家给出 4/5 分", 13.0, p.text))
         .child(
             row()
                 .child(div().size(px(8.0)).rounded(px(4.0)).bg(rgb(p.success)))
-                .child(text("People playing right now", 11.0, p.muted)),
+                .child(text("当前在线人数", 11.0, p.muted)),
         )
 }
 
@@ -476,10 +476,10 @@ fn find(p: &Palette) -> Div {
                 .border_1()
                 .border_color(rgb(p.line))
                 .child(icon("icons/search.svg", 16.0, p.muted))
-                .child(text("saves", 13.0, p.text)),
+                .child(text("存档", 13.0, p.text)),
         )
         .child(row().child(key("Ctrl", p)).child(key("K", p)).child(text(
-            "opens it anywhere",
+            "在任意页面打开搜索",
             11.0,
             p.muted,
         )))

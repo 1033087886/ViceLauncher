@@ -10,12 +10,12 @@ use std::path::Path;
 use serde_json::{Map, Value};
 
 const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月",
 ];
 
 /// Initial hint before any report has been kept, and the empty-state wording.
-pub const DEFAULT_HINT: &str = "Every play is kept here: frame times, the time in each band, memory and what the build reported.";
-pub const EMPTY_HINT: &str = "Nothing kept yet. Play a port and its report lands here.";
+pub const DEFAULT_HINT: &str = "这里会记录每次游戏的帧时间、各帧率区间的时长、内存占用和移植版输出的运行信息。";
+pub const EMPTY_HINT: &str = "暂无游戏记录。运行移植版后，报告会显示在这里。";
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SessionBand {
@@ -466,14 +466,14 @@ fn parse_iso_prefix(text: &str) -> Option<(i64, u32, u32, u32, u32)> {
 
 fn format_started(year: i64, month: u32, day: u32, hour: u32, minute: u32) -> String {
     format!(
-        "{day} {} {year}, {hour:02}:{minute:02}",
+        "{year}年{}{day}日 {hour:02}:{minute:02}",
         MONTHS[(month.saturating_sub(1) as usize).min(11)]
     )
 }
 
 fn format_short(month: u32, day: u32) -> String {
     format!(
-        "{day} {}",
+        "{}{day}日",
         MONTHS[(month.saturating_sub(1) as usize).min(11)]
     )
 }
@@ -555,11 +555,11 @@ pub fn duration_text(seconds: f64) -> String {
         0
     };
     if span >= 3600 {
-        format!("{} h {:02} min", span / 3600, (span % 3600) / 60)
+        format!("{} 小时 {:02} 分钟", span / 3600, (span % 3600) / 60)
     } else if span >= 60 {
-        format!("{} min {:02} s", span / 60, span % 60)
+        format!("{} 分 {:02} 秒", span / 60, span % 60)
     } else {
-        format!("{span} s")
+        format!("{span} 秒")
     }
 }
 
@@ -619,7 +619,7 @@ pub fn delta_text(delta: f64) -> String {
         return "—".to_owned();
     }
     let value = if delta.abs() < 0.05 { 0.0 } else { delta };
-    format!("{value:+.1} fps")
+    format!("{value:+.1} FPS")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -819,7 +819,7 @@ pub fn play_buckets(rows: &[SessionReport], now: i64, days: i64, step: i64) -> V
                 label: if step == 1 {
                     day_text(last)
                 } else {
-                    format!("{} to {}", day_text(last - step + 1), day_text(last))
+                    format!("{} 至 {}", day_text(last - step + 1), day_text(last))
                 },
                 ..PlayBucket::default()
             }
@@ -871,9 +871,9 @@ pub enum Steadiness {
 impl Steadiness {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Smooth => "Smooth",
-            Self::Dips => "Some dips",
-            Self::Stutters => "Stutters",
+            Self::Smooth => "流畅",
+            Self::Dips => "偶有掉帧",
+            Self::Stutters => "卡顿",
         }
     }
 }
@@ -897,13 +897,8 @@ pub fn home_hint(rows: &[SessionReport]) -> String {
     let total_seconds: f64 = rows.iter().map(|row| row.seconds.max(0.0)).sum();
     let framed = rows.iter().filter(|row| row.has_frames()).count();
     format!(
-        "{} {} · {} played · {} with frame times · the last 20 per port. Open a card for the full report.",
+        "{} 条游戏记录 · 累计游戏 {} · 其中 {} 条包含帧时间数据。每个移植版保留最近 20 条，点击记录可查看完整报告。",
         rows.len(),
-        if rows.len() == 1 {
-            "session"
-        } else {
-            "sessions"
-        },
         duration_text(total_seconds),
         framed
     )
@@ -959,8 +954,8 @@ mod tests {
             port_name: port_name.to_owned(),
             build: "v1".to_owned(),
             started,
-            started_text: "1 Jan 2026, 00:00".to_owned(),
-            started_short: "1 Jan".to_owned(),
+            started_text: "2026年1月1日 00:00".to_owned(),
+            started_short: "1月1日".to_owned(),
             seconds,
             measured_seconds,
             skip_seconds: 120.0,
@@ -1073,9 +1068,9 @@ mod tests {
             .expect("camel report");
         assert_eq!(camel.port_name, "Alpha Port");
         assert_eq!(camel.build, "v1.3.1");
-        assert_eq!(camel.started_text, "19 Dec 2026, 21:00");
-        assert_eq!(camel.started_short, "19 Dec");
-        assert_eq!(camel.duration_text, "11 min 45 s");
+        assert_eq!(camel.started_text, "2026年12月19日 21:00");
+        assert_eq!(camel.started_short, "12月19日");
+        assert_eq!(camel.duration_text, "11 分 45 秒");
         assert_eq!(camel.peak_memory_text, "9.0 GB");
         assert_eq!(camel.avg_fps, 61.6);
         assert_eq!(camel.median_fps, 62.0);
@@ -1102,7 +1097,7 @@ mod tests {
             .expect("snake report");
         assert_eq!(snake.port_name, "Beta");
         assert_eq!(snake.started_text, started_from_epoch(0.0).1);
-        assert_eq!(snake.duration_text, "55 s");
+        assert_eq!(snake.duration_text, "55 秒");
         assert_eq!(snake.peak_memory_text, "1.5 MB");
         assert_eq!(snake.avg_fps, 59.3);
         assert_eq!(snake.frames, 0);
@@ -1125,7 +1120,7 @@ mod tests {
         assert_eq!(bare.skip_seconds, 120.0);
         assert_eq!(bare.started_text, started_from_epoch(1_766_084_400.0).1);
         assert!(!bare.has_frames());
-        assert_eq!(bare.duration_text, "0 s");
+        assert_eq!(bare.duration_text, "0 秒");
 
         let ordered: Vec<&str> = snapshot.reports.iter().map(|r| r.key.as_str()).collect();
         assert_eq!(
@@ -1152,12 +1147,12 @@ mod tests {
         assert_eq!(
             text,
             format!(
-                "{} Dec 2026, {}",
+                "2026年12月{}日 {}",
                 local[8..10].trim_start_matches('0'),
                 &local[11..16]
             )
         );
-        assert!(short.ends_with(" Dec"));
+        assert_eq!(short, format!("12月{}日", local[8..10].trim_start_matches('0')));
         assert_eq!(started_from_string("").1, "—");
         assert_eq!(
             started_from_string("2026-02-31T10:00").1,
@@ -1167,14 +1162,14 @@ mod tests {
 
     #[test]
     fn duration_bytes_clock_count_and_delta_formatting() {
-        assert_eq!(duration_text(55.0), "55 s");
-        assert_eq!(duration_text(59.9), "59 s");
-        assert_eq!(duration_text(68.0), "1 min 08 s");
-        assert_eq!(duration_text(119.0), "1 min 59 s");
-        assert_eq!(duration_text(3600.0), "1 h 00 min");
-        assert_eq!(duration_text(7500.0), "2 h 05 min");
-        assert_eq!(duration_text(-4.0), "0 s");
-        assert_eq!(duration_text(f64::NAN), "0 s");
+        assert_eq!(duration_text(55.0), "55 秒");
+        assert_eq!(duration_text(59.9), "59 秒");
+        assert_eq!(duration_text(68.0), "1 分 08 秒");
+        assert_eq!(duration_text(119.0), "1 分 59 秒");
+        assert_eq!(duration_text(3600.0), "1 小时 00 分钟");
+        assert_eq!(duration_text(7500.0), "2 小时 05 分钟");
+        assert_eq!(duration_text(-4.0), "0 秒");
+        assert_eq!(duration_text(f64::NAN), "0 秒");
 
         assert_eq!(clock_text(59.0), "0:59");
         assert_eq!(clock_text(68.0), "1:08");
@@ -1190,9 +1185,9 @@ mod tests {
         assert_eq!(count_text(999), "999");
         assert_eq!(count_text(1_234_567), "1,234,567");
 
-        assert_eq!(delta_text(44.84), "+44.8 fps");
-        assert_eq!(delta_text(-673.61), "-673.6 fps");
-        assert_eq!(delta_text(-0.01), "+0.0 fps");
+        assert_eq!(delta_text(44.84), "+44.8 FPS");
+        assert_eq!(delta_text(-673.61), "-673.6 FPS");
+        assert_eq!(delta_text(-0.01), "+0.0 FPS");
         assert_eq!(delta_text(f64::NAN), "—");
 
         assert_eq!(optional_decimal_text(60.0), "60");
@@ -1240,7 +1235,7 @@ mod tests {
         assert_close(groups[0].avg_fps, (60.0 * 100.0 + 90.0 * 50.0) / 150.0);
         assert_close(groups[0].low1_fps, (40.0 * 100.0 + 20.0 * 50.0) / 150.0);
         assert_close(groups[0].played_seconds, 1150.0);
-        assert_eq!(groups[0].last_short, "1 Jan");
+        assert_eq!(groups[0].last_short, "1月1日");
         assert_eq!(groups[1].port_id, "beta");
         assert_eq!(groups[1].name, "Beta");
         assert_eq!(groups[1].runs, 1);
@@ -1278,12 +1273,12 @@ mod tests {
         let one = report("a", "A", 55.0, 55.0, 60.0, 60.0, 50.0, 100, 1.0);
         assert_eq!(
             home_hint(std::slice::from_ref(&one)),
-            "1 session · 55 s played · 1 with frame times · the last 20 per port. Open a card for the full report."
+            "1 条游戏记录 · 累计游戏 55 秒 · 其中 1 条包含帧时间数据。每个移植版保留最近 20 条，点击记录可查看完整报告。"
         );
         let no_frames = report("b", "B", 65.0, 0.0, 0.0, 0.0, 0.0, 0, 0.0);
         assert_eq!(
             home_hint(&[one, no_frames]),
-            "2 sessions · 2 min 00 s played · 1 with frame times · the last 20 per port. Open a card for the full report."
+            "2 条游戏记录 · 累计游戏 2 分 00 秒 · 其中 1 条包含帧时间数据。每个移植版保留最近 20 条，点击记录可查看完整报告。"
         );
     }
 }

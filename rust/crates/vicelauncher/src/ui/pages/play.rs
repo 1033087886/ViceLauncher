@@ -160,7 +160,7 @@ fn activity_chart(activity: &BoardActivity, p: &Palette) -> AnyElement {
                 .h_full()
                 .hover(|style| style.bg(widgets::with_alpha(p.text, 0x18)))
                 .tooltip(super::ports::tip(
-                    &format!("{ago}: {online:.0} online, {playing:.0} playing"),
+                    &format!("{ago}：{online:.0} 人在线，{playing:.0} 人在玩"),
                     p,
                 )),
         );
@@ -169,7 +169,7 @@ fn activity_chart(activity: &BoardActivity, p: &Palette) -> AnyElement {
         .mt(px(4.0))
         .flex()
         .justify_between()
-        .children(["48 h ago", "36 h", "24 h", "12 h", "now"].map(|text| meta(text, 11.0, p)));
+        .children(["48 小时前", "36 小时", "24 小时", "12 小时", "现在"].map(|text| meta(text, 11.0, p)));
     div()
         .w_full()
         .child(
@@ -189,9 +189,9 @@ fn hours_ago(index: usize, count: usize) -> String {
     let left = count.saturating_sub(index + 1) as f64;
     let hours = (48.0 * left / count.saturating_sub(1).max(1) as f64).round();
     if hours < 1.0 {
-        "Now".to_owned()
+        "现在".to_owned()
     } else {
-        format!("{hours:.0} h ago")
+        format!("{hours:.0} 小时前")
     }
 }
 
@@ -313,13 +313,13 @@ fn suggestions<'a>(
             picks.push((reason, row));
         }
     };
-    add("Fits your PC best", &|row| {
+    add("最适合本机", &|row| {
         f64::from(row.score.unwrap_or(0))
     });
-    add("Rated highest by players", &|row| {
+    add("玩家评分最高", &|row| {
         verdict(&row.id).unwrap_or(0.0)
     });
-    add("Furthest along", &|row| row.percent);
+    add("完成度最高", &|row| row.percent);
     picks
 }
 
@@ -331,17 +331,14 @@ fn week_card(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> D
     let runs: usize = days.iter().map(|day| day.runs).sum();
     let streak = sessions::streak_days(&app.sessions.reports, now);
     let line = match (runs, streak) {
-        (0, _) => "Play a port and your week shows up here.".to_owned(),
-        (runs, 0 | 1) => format!("{runs} session{}", if runs == 1 { "" } else { "s" }),
-        (runs, streak) => format!(
-            "{runs} session{}, {streak} days in a row",
-            if runs == 1 { "" } else { "s" }
-        ),
+        (0, _) => "运行移植版后，即可在这里查看近一周的游戏记录。".to_owned(),
+        (runs, 0 | 1) => format!("玩了 {runs} 次"),
+        (runs, streak) => format!("玩了 {runs} 次，连续 {streak} 天"),
     };
     side_card(p)
         .child(section_head(
-            "YOUR WEEK",
-            small_ghost("play-week-more", "Statistics", 11.0, p)
+            "最近一周",
+            small_ghost("play-week-more", "统计", 11.0, p)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.request_select_tab(Tab::Statistics, cx);
                 }))
@@ -357,7 +354,7 @@ fn week_card(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> D
                 .child(if total > 0.0 {
                     sessions::duration_text(total)
                 } else {
-                    "0 min".to_owned()
+                    "0 分钟".to_owned()
                 }),
         )
         .child(widgets::meta_text(line, p))
@@ -415,7 +412,7 @@ fn list_row(
             div()
                 .id(id)
                 .role(Role::Button)
-                .aria_label(format!("Open {} in Ports", row.name))
+                .aria_label(format!("在移植版中打开 {}", row.name))
                 .cursor_pointer()
                 .flex_1()
                 .min_w(px(0.0))
@@ -456,18 +453,18 @@ fn ports_card(
                 .map(ports::ago_text)
                 .filter(|text| !text.is_empty())
                 .map_or_else(
-                    || "Not played yet".to_owned(),
-                    |ago| format!("Played {ago}"),
+                    || "尚未游玩".to_owned(),
+                    |ago| format!("上次游玩于{ago}"),
                 ),
         ];
         if row.playtime_seconds >= 60.0 {
             facts.push(format!(
-                "{} in total",
+                "累计 {}",
                 sessions::duration_text(row.playtime_seconds)
             ));
         }
         if let Some(live) = app.play.board_port(&row.id).filter(|port| port.playing > 0) {
-            facts.push(format!("{} playing now", live.playing));
+            facts.push(format!("{} 人在玩", live.playing));
         }
         let button =
             super::ports::primary_for(app, button_id, row, None, (13.0, 16.0, 6.0, 116.0), p, cx);
@@ -482,9 +479,9 @@ fn ports_card(
     }
     let left = mine.len().saturating_sub(PORT_BUTTONS.len());
     let more = if left > 0 {
-        format!("All ports, {left} more installed")
+        format!("全部移植版，另有 {left} 个已安装")
     } else {
-        "All ports".to_owned()
+        "全部移植版".to_owned()
     };
     let card = widgets::panel_card(p, 16.0)
         .flex_1()
@@ -493,7 +490,7 @@ fn ports_card(
         .flex()
         .flex_col()
         .child(section_head(
-            "YOUR PORTS",
+            "我的移植版",
             small_ghost("play-all-ports", more, 11.0, p)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.request_select_tab(Tab::Ports, cx);
@@ -504,7 +501,7 @@ fn ports_card(
     if mine.is_empty() {
         card.child(div().mt(px(8.0)).child(widgets::empty_note(
             "icons/ports.svg",
-            "Other ports you install show up here, ready to start.",
+            "其他移植版安装完成后，也可以从这里启动。",
             p,
         )))
     } else {
@@ -518,13 +515,13 @@ fn try_card(
     p: &Palette,
     cx: &mut Context<LauncherApp>,
 ) -> Div {
-    let card = side_card(p).child(widgets::eyebrow("WORTH TRYING", p));
+    let card = side_card(p).child(widgets::eyebrow("值得一试", p));
     if picks.is_empty() {
         return card.child(div().mt(px(8.0)).child(meta(
             if waiting {
-                "Suggestions appear once the list of ports arrives."
+                "移植版列表加载完成后，这里会显示推荐内容。"
             } else {
-                "You have every port that can be installed from here."
+                "这里可安装的移植版你都已经装好了。"
             },
             11.0,
             p,
@@ -533,7 +530,7 @@ fn try_card(
     let mut list = div().w_full().mt(px(8.0)).flex().flex_col().gap(px(4.0));
     for (reason, row) in picks {
         let line = match row.score {
-            Some(score) if score > 0 => format!("{reason}   ·   fit {score}"),
+            Some(score) if score > 0 => format!("{reason}   ·   适配度 {score}"),
             _ => (*reason).to_owned(),
         };
         list = list.child(list_row(
@@ -605,43 +602,43 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 .first()
                 .is_some_and(|first| first.eq_ignore_ascii_case(&row.id));
             let eyebrow = if is_recent {
-                "LAST PLAYED"
+                "最近游玩"
             } else if row.installed {
-                "READY TO PLAY"
+                "可以开始游戏"
             } else {
-                "RECOMMENDED FOR YOUR PC"
+                "为本机推荐"
             };
             let mut facts = vec![
                 if row.installed {
-                    "Installed"
+                    "已安装"
                 } else {
-                    "Not installed"
+                    "未安装"
                 }
                 .to_owned(),
             ];
             if row.percent > 0.0 {
-                facts.push(format!("{:.0}% built", row.percent));
+                facts.push(format!("完成度 {:.0}%", row.percent));
             }
             if row.has_build() && row.score.unwrap_or(0) > 0 {
-                facts.push(format!("{} / 100 fit", row.score.unwrap_or(0)));
+                facts.push(format!("适配度 {} / 100", row.score.unwrap_or(0)));
             }
             let status = facts.join("   ·   ");
             let hint = if row.installed {
-                "Starts with the flags the port's own documentation gives. Settings and saves stay put."
+                "使用移植版文档中指定的参数启动，保留原有设置和存档。"
             } else {
-                "Installs into your ports folder and links the game files, never copies them."
+                "安装到移植版文件夹，游戏文件通过链接引用，无需复制。"
             };
             let button = if row.installed {
-                format!("Play {title}")
+                format!("启动 {title}")
             } else {
-                format!("Install {title}")
+                format!("安装 {title}")
             };
             let last = row
                 .last_run_utc
                 .as_deref()
                 .map(ports::ago_text)
                 .filter(|text| !text.is_empty())
-                .unwrap_or_else(|| "never".to_owned());
+                .unwrap_or_else(|| "从未游玩".to_owned());
             let time = if row.playtime_seconds >= 60.0 {
                 sessions::duration_text(row.playtime_seconds)
             } else {
@@ -664,11 +661,11 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             )
         } else {
             (
-                "NO PORTS YET".to_owned(),
-                "Reading the trackers".to_owned(),
-                "The list appears here as soon as it arrives.".to_owned(),
+                "暂无移植版".to_owned(),
+                "正在读取移植版数据".to_owned(),
+                "列表加载后会显示在这里。".to_owned(),
                 String::new(),
-                "Play".to_owned(),
+                "开始游戏".to_owned(),
                 "—".to_owned(),
                 "—".to_owned(),
                 "—".to_owned(),
@@ -685,7 +682,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         (Some(row), Some(state)) => {
             // Play and Install name the port here; every other state speaks for itself.
             let named = state.enabled
-                && (can_launch || state.label == "Install" && state.does == PrimaryDoes::Install);
+                && (can_launch || state.label == "安装" && state.does == PrimaryDoes::Install);
             super::ports::primary_for(
                 app,
                 "play-now",
@@ -698,7 +695,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         }
         _ => app.primary_button_ext(
             "play-now",
-            "Open Ports",
+            "打开移植版",
             Some("icons/ports.svg"),
             p,
             15.0,
@@ -721,7 +718,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             div()
                 .id("play-launch-menu")
                 .role(Role::Button)
-                .aria_label("Launch menu")
+                .aria_label("启动菜单")
                 .cursor_pointer()
                 .flex_none()
                 .flex()
@@ -776,7 +773,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         let options_id = row.id.clone();
         button_row = button_row.child(
             div().ml(px(8.0)).child(
-                widgets::secondary_icon_button("play-options", "icons/sliders.svg", "Options", p)
+                widgets::secondary_icon_button("play-options", "icons/sliders.svg", "选项", p)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.launch_menu = None;
                         this.search_target = None;
@@ -818,9 +815,9 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
     if let Some(row) = play_row {
         eyebrow_row = eyebrow_row.child(widgets::status_chip(
             if row.installed {
-                "Installed"
+                "已安装"
             } else {
-                "Not installed"
+                "未安装"
             },
             if row.installed {
                 widgets::Tone::Success
@@ -892,14 +889,14 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .children(
             play_row
                 .and_then(|row| row.save_story.as_ref())
-                .map(|(text, _, _)| stat_value(text.clone(), "YOUR STORY", p)),
+                .map(|(text, _, _)| stat_value(text.clone(), "剧情进度", p)),
         )
         .children(
             [
-                (last, "LAST PLAYED"),
-                (time, "TIME PLAYED"),
-                (live, "PLAYING NOW"),
-                (board, "BOARD RATING"),
+                (last, "最近游玩"),
+                (time, "游戏时长"),
+                (live, "正在游玩"),
+                (board, "社区评分"),
             ]
             .map(|(value, label)| stat_value(value, label, p)),
         );
@@ -961,7 +958,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
     let (activity_line, chart) = if let Some(activity) = &app.play.activity {
         (
             format!(
-                "{} online   ·   {} playing   ·   peak {}",
+                "{} 人在线   ·   {} 人在玩   ·   峰值 {} 人",
                 activity.online_now, activity.playing_now, activity.peak
             ),
             activity_chart(activity, p),
@@ -971,7 +968,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             if app.tasks.contains_key("bg:play-refresh") {
                 String::new()
             } else {
-                "The board cannot be reached right now".to_owned()
+                "暂时无法连接 Vice Board".to_owned()
             },
             div()
                 .w_full()
@@ -999,7 +996,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         widgets::secondary_icon_button(
                             "play-board-retry",
                             "icons/refresh.svg",
-                            "Try again",
+                            "重试",
                             p,
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.refresh_play_live(cx)))
@@ -1013,7 +1010,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .flex()
         .items_center()
         .justify_between()
-        .child(widgets::eyebrow("VICE BOARD · LAST 48 HOURS", p))
+        .child(widgets::eyebrow("Vice Board · 过去 48 小时", p))
         .child(
             div()
                 .flex()
@@ -1024,7 +1021,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         small_ghost("play-board-link", "Vice Board ↗", 11.0, p)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Err(error) = vl_platform::open_url(BOARD_SITE) {
-                                    this.show_info("Could not open the link", error);
+                                    this.show_info("无法打开链接", error);
                                     cx.notify();
                                 }
                             }))
@@ -1048,7 +1045,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         .bg(rgb(widgets::chart_ink(p)))
                         .mr(px(4.0)),
                 )
-                .child(meta("Online", 11.0, p))
+                .child(meta("在线", 11.0, p))
                 .child(
                     div()
                         .w(px(14.0))
@@ -1057,7 +1054,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         .mr(px(4.0))
                         .bg(rgb(p.chart_pink)),
                 )
-                .child(meta("Playing", 11.0, p)),
+                .child(meta("正在游玩", 11.0, p)),
         );
     let board_card = entrance(
         widgets::card(p)
@@ -1080,7 +1077,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         trend_rows = trend_rows.child(widgets::skeleton_rows("trend-loading", 3, 24.0, p));
     } else if app.play.trending.is_empty() {
         trend_rows = trend_rows.child(meta(
-            "No port is gaining players over the last day.",
+            "过去一天没有移植版的游玩人数上升。",
             11.0,
             p,
         ));
@@ -1104,7 +1101,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 div()
                     .id(SharedString::from(format!("trend-{}", trend.id)))
                     .role(Role::Button)
-                    .aria_label(format!("Open {name} in Ports"))
+                    .aria_label(format!("在移植版中打开 {name}"))
                     .cursor_pointer()
                     .flex()
                     .items_center()
@@ -1128,7 +1125,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                             .text_size(px(11.0))
                             .text_color(rgb(p.success))
                             .child(format!(
-                                "+{} playing  ·  {} now",
+                                "新增 {} 人  ·  当前 {} 人",
                                 trend.delta, trend.playing
                             )),
                     )
@@ -1150,7 +1147,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             .py(px(12.0))
             .flex()
             .flex_col()
-            .child(widgets::eyebrow("TRENDING · LAST 24 HOURS", p))
+            .child(widgets::eyebrow("热度上升 · 过去 24 小时", p))
             .child(trend_rows),
         page_seq,
         slot,
@@ -1174,12 +1171,12 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(widgets::eyebrow("WHAT'S NEW", p))
+                .child(widgets::eyebrow("更新动态", p))
                 .child(
                     div()
                         .id("all-releases")
                         .role(Role::Button)
-                        .aria_label("All releases")
+                        .aria_label("全部版本")
                         .cursor_pointer()
                         .flex()
                         .items_center()
@@ -1192,11 +1189,11 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.muted))
                         .hover(|style| style.bg(rgb(p.panel2)).opacity(0.86))
-                        .child("All releases ↗")
+                        .child("全部版本 ↗")
                         .on_click(cx.listener(|this, _, _, cx| {
                             let url = format!("{REPO_URL}/releases");
                             if let Err(error) = vl_platform::open_url(&url) {
-                                this.show_info("Could not open the releases page", error);
+                                this.show_info("无法打开版本发布页", error);
                                 cx.notify();
                             }
                         }))
@@ -1219,7 +1216,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             let head = div()
                 .id(SharedString::from(format!("release-head-{}", index)))
                 .role(Role::Button)
-                .aria_label(format!("Toggle release notes for {name}"))
+                .aria_label(format!("展开或收起 {name} 的更新说明"))
                 .cursor_pointer()
                 .flex()
                 .items_center()
@@ -1293,7 +1290,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     div()
                         .id(SharedString::from(format!("release-open-{index}")))
                         .role(Role::Button)
-                        .aria_label("Open release on GitHub")
+                        .aria_label("在 GitHub 上打开发行版")
                         .cursor_pointer()
                         .mx(px(4.0))
                         .mb(px(4.0))
@@ -1301,10 +1298,10 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
                         .hover(|style| style.opacity(0.8))
-                        .child("Open on GitHub ↗")
+                        .child("在 GitHub 上打开 ↗")
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Err(error) = vl_platform::open_url(&release_url) {
-                                this.show_info("Could not open the release", error);
+                                this.show_info("无法打开此版本的发布页", error);
                                 cx.notify();
                             }
                         }))

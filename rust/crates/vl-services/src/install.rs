@@ -8185,7 +8185,7 @@ mod tests {
         assert!(!snap.running);
         assert!(!snap.stopped);
         assert_eq!(snap.exit_code, 0, "exit code");
-        assert_eq!(snap.status, "Process exited.");
+        assert_eq!(snap.status, "进程已退出。");
         assert!(
             snap.elapsed_seconds >= 1.5,
             "elapsed {}",

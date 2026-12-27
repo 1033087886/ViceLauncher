@@ -74,10 +74,10 @@ impl LauncherApp {
     /// Why the launcher cannot restart right now.
     fn restart_blocked(&self) -> Option<&'static str> {
         if self.running_port_id().is_some() || vl_services::install::session_open() {
-            Some("A game is running. Close it first, because the update restarts ViceLauncher.")
+            Some("更新会重启 ViceLauncher。请先关闭正在运行的游戏。")
         } else if self.is_install_busy() || vl_services::install::any_installing() {
             Some(
-                "An install is running. Let it finish first, because the update restarts ViceLauncher.",
+                "更新会重启 ViceLauncher。请等待当前安装完成。",
             )
         } else {
             None
@@ -105,7 +105,7 @@ impl LauncherApp {
     fn open_release_page(&mut self, url: &str, cx: &mut Context<Self>) {
         self.update_screen.error = vl_platform::open_url(url)
             .err()
-            .map(|error| format!("The page did not open: {error}"));
+            .map(|error| format!("无法打开页面：{error}"));
         cx.notify();
     }
 
@@ -126,7 +126,7 @@ impl LauncherApp {
         });
         self.start_task(
             "app-update",
-            format!("Downloading ViceLauncher {}", info.version),
+            format!("正在下载 ViceLauncher {}", info.version),
             None,
             vl_services::progress::RefreshKind::None,
             cx,
@@ -152,15 +152,15 @@ impl LauncherApp {
                 self.apply_app_update(cx);
             } else if !self.update_screen.open {
                 self.toast(
-                    "The ViceLauncher update is ready. Restart from the top bar when it suits you.",
+                    "ViceLauncher 更新已就绪。可随时从顶部栏重启以完成更新。",
                     None,
                     cx,
                 );
             }
         } else {
-            self.update_screen.error = Some(format!("The download did not work: {message}"));
+            self.update_screen.error = Some(format!("下载失败：{message}"));
             if !self.update_screen.open {
-                self.toast("The ViceLauncher update could not be downloaded.", None, cx);
+                self.toast("无法下载 ViceLauncher 更新。", None, cx);
             }
         }
         cx.notify();
@@ -185,13 +185,13 @@ impl LauncherApp {
                 self.app_update = None;
                 self.update_screen.open = false;
                 self.show_info(
-                    "Update installed",
-                    "Close ViceLauncher and open it again to use the new version.",
+                    "更新已安装",
+                    "关闭并重新打开 ViceLauncher 即可使用新版本。",
                 );
             }
             Err(error) => {
                 self.update_screen.open = true;
-                self.update_screen.error = Some(format!("The update could not start: {error}"));
+                self.update_screen.error = Some(format!("无法启动更新：{error}"));
             }
         }
         cx.notify();
@@ -201,16 +201,16 @@ impl LauncherApp {
     pub(super) fn ask_revert_to_legacy(&mut self, cx: &mut Context<Self>) {
         let old = updater::LEGACY_VERSION;
         let how = if updater::can_update_itself() {
-            "It is downloaded, checked and installed, and then opens by itself."
+            "启动器将自动下载、校验并安装旧版，随后自动打开。"
         } else {
-            "Its download page opens, because this copy cannot replace itself."
+            "当前副本无法自动替换自身，将打开旧版下载页面。"
         };
         self.queue_dialog(super::actions::DialogState::confirm(
-            "Revert to legacy?",
+            "确定要回退到旧版吗？",
             format!(
-                "ViceLauncher {old} is the version from before the rewrite in Rust. {how}\n\nYour ports, saves, mods and main settings stay. What only this version has, such as controller profiles, graphics presets and save sync, does not work there.\n\nTo come back, install the newest version from {old}. Updating the launcher by itself is switched off, so that this does not happen on its own."
+                "ViceLauncher {old} 是使用 Rust 重写前的版本。{how}\n\n回退后会保留移植版、存档、模组和主要设置。旧版不支持手柄配置、画质预设和存档同步等新版功能。\n\n如需恢复，请在 {old} 中手动安装最新版本。回退后会关闭启动器自动更新，以免自动升回新版。"
             ),
-            "Revert to legacy",
+            "回退到旧版",
             true,
             super::actions::DialogAction::RevertToLegacy,
         ));
@@ -220,7 +220,7 @@ impl LauncherApp {
     pub(super) fn revert_to_legacy(&mut self, cx: &mut Context<Self>) {
         if !updater::can_update_itself() {
             if let Err(error) = vl_platform::open_url(&updater::legacy_page()) {
-                self.show_info("The page did not open", error);
+                self.show_info("无法打开页面", error);
             }
             return;
         }
@@ -234,7 +234,7 @@ impl LauncherApp {
         let settings = self.snapshot.settings.clone();
         self.start_task(
             LEGACY_TASK,
-            format!("Downloading ViceLauncher {}", updater::LEGACY_VERSION),
+            format!("正在下载 ViceLauncher {}", updater::LEGACY_VERSION),
             None,
             vl_services::progress::RefreshKind::None,
             cx,
@@ -249,15 +249,15 @@ impl LauncherApp {
 
     fn legacy_blocked(&mut self) {
         self.show_info(
-            "Not right now",
-            "A game or an install is running. Let it finish, then press Revert to legacy again.",
+            "暂时无法回退",
+            "游戏或安装任务正在运行。请等待任务结束，再点击“回退到旧版”。",
         );
     }
 
     /// The older client is here, or `message` says why not.
     pub(super) fn legacy_downloaded(&mut self, ok: bool, message: String, cx: &mut Context<Self>) {
         if !ok {
-            self.show_info("ViceLauncher was not changed", message);
+            self.show_info("未能更改 ViceLauncher 版本", message);
         } else if self.restart_blocked().is_some() {
             self.legacy_blocked();
         } else {
@@ -267,12 +267,12 @@ impl LauncherApp {
             match updater::apply_and_restart(std::path::Path::new(&message)) {
                 Ok(updater::Applied::Restarting) => self.quit(cx),
                 Ok(updater::Applied::NextStart) => self.show_info(
-                    "The legacy version is installed",
-                    "Close ViceLauncher and open it again to use it.",
+                    "已安装旧版",
+                    "关闭并重新打开 ViceLauncher 即可使用旧版。",
                 ),
                 Err(error) => {
                     self.set_setting("autoUpdateApp", json!(auto), cx);
-                    self.show_info("ViceLauncher was not changed", error);
+                    self.show_info("未能更改 ViceLauncher 版本", error);
                 }
             }
         }
@@ -294,14 +294,14 @@ impl LauncherApp {
             if self.snapshot.settings.string("updateFailed") != Some(tried.as_str()) {
                 self.set_setting("updateFailed", json!(tried), cx);
                 self.toast(
-                    format!("The update to {tried} did not finish, so this is still {VERSION}. You can try again from the top bar."),
+                    format!("更新到 {tried} 的操作未完成，当前版本仍为 {VERSION}。可以从顶部栏重试。"),
                     None,
                     cx,
                 );
             }
         } else if !tried.is_empty() {
             self.set_setting("updateTried", json!(""), cx);
-            self.toast(format!("ViceLauncher is now version {VERSION}."), None, cx);
+            self.toast(format!("ViceLauncher 已更新至 {VERSION}。"), None, cx);
         }
     }
 
@@ -324,15 +324,15 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
 
     let (kind, icon, about) = if major {
         (
-            "Major update",
+            "重大更新",
             "icons/star.svg",
-            "New features and bigger changes. Your ports, saves, mods and settings stay as they are.",
+            "包含新功能和较大改动。移植版、存档、模组和设置都会保留。",
         )
     } else {
         (
-            "Bug fix update",
+            "修复更新",
             "icons/wrench.svg",
-            "Fixes and small improvements. Your ports, saves, mods and settings stay as they are.",
+            "包含问题修复和小幅改进。移植版、存档、模组和设置都会保留。",
         )
     };
     let label = |text: String| {
@@ -386,7 +386,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     info.version.trim_start_matches(['v', 'V'])
                 )),
         )
-        .child(label(format!("You have {VERSION}.")))
+        .child(label(format!("当前版本为 {VERSION}。")))
         .child(
             div()
                 .text_size(px(13.0))
@@ -396,7 +396,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         );
     if itself && info.size > 0 && task.is_none() && !ready {
         side = side.child(label(format!(
-            "{:.0} MB to download, checked before it is installed.",
+            "需下载 {:.0} MB，安装前将校验文件。",
             info.size as f64 / 1_048_576.0
         )));
     }
@@ -415,7 +415,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 ))
                 .child(label(task.detail.clone()))
                 .child(label(
-                    "ViceLauncher restarts by itself when the download is done.".to_owned(),
+                    "下载完成后 ViceLauncher 将自动重启。".to_owned(),
                 )),
         );
     } else if let Some(why) = blocked.filter(|_| itself) {
@@ -450,13 +450,13 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .map(|row| if major { row.flex_col() } else { row });
     if task.is_none() {
         let text = if !itself {
-            "Open the download page"
+            "打开下载页面"
         } else if ready {
-            "Restart and update"
+            "重启并更新"
         } else if app.update_screen.error.is_some() {
-            "Try again"
+            "重试"
         } else {
-            "Update now"
+            "立即更新"
         };
         let button = widgets::action_button("update-go", Some("icons/download.svg"), text, true, p);
         buttons = buttons.child(if itself && blocked.is_some() {
@@ -473,9 +473,9 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             "update-later",
             None,
             if task.is_some() {
-                "Keep using ViceLauncher"
+                "继续使用 ViceLauncher"
             } else {
-                "Later"
+                "稍后"
             },
             false,
             p,
@@ -485,7 +485,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
     );
 
     let notes = if info.notes.trim().is_empty() {
-        "This release came without patch notes."
+        "此版本未提供更新说明。"
     } else {
         info.notes.as_str()
     };
@@ -547,13 +547,13 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         .text_size(px(24.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
-                        .child("What changed"),
+                        .child("更新内容"),
                 )
                 .when(!page_url.is_empty(), |row| {
                     row.child(
                         widgets::ghost_button_sized(
                             "update-page",
-                            "Release page",
+                            "发布页面",
                             p,
                             12.5,
                             12.0,

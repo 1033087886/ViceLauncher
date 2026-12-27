@@ -38,18 +38,18 @@ mod platform {
         let ok = vigem_installed();
         DriverStatus {
             id: "vigem",
-            title: "ViGEmBus virtual gamepad".to_owned(),
+            title: "ViGEmBus 虚拟手柄".to_owned(),
             ok,
             installable: !ok,
             detail: if ok {
-                "Installed. Remapped buttons and Switch 2 controllers reach games as an Xbox pad."
+                "已安装。游戏会将映射后的按键和 Switch 2 手柄识别为 Xbox 手柄输入。"
                     .to_owned()
             } else {
-                "Not installed. Needed so games see remapped buttons (and Switch 2 controllers)."
+                "未安装。安装后游戏才能识别映射后的按键和 Switch 2 手柄。"
                     .to_owned()
             },
-            action: (!ok).then(|| "Install ViGEmBus".to_owned()),
-            note: "PS5 and Xbox controllers use Windows' built-in drivers. Switch 2 controllers connect over Bluetooth LE (via switch2controllerpc's protocol).".to_owned(),
+            action: (!ok).then(|| "安装 ViGEmBus".to_owned()),
+            note: "PS5 和 Xbox 手柄使用 Windows 内置驱动程序。Switch 2 手柄通过低功耗蓝牙连接，使用 switch2controllerpc 的协议。".to_owned(),
         }
     }
 
@@ -57,18 +57,18 @@ mod platform {
         let ok = hidhide::installed();
         DriverStatus {
             id: "hidhide",
-            title: "HidHide (hide physical pad)".to_owned(),
+            title: "HidHide（隐藏实体手柄）".to_owned(),
             ok,
             installable: !ok,
             detail: if ok {
-                "Installed. While remaps are loaded the physical pad is hidden from games, so a swapped button replaces the original instead of sending both."
+                "已安装。按键映射生效时会对游戏隐藏实体手柄，避免同时发送映射前后的两组按键。"
                     .to_owned()
             } else {
-                "Not installed. Games still see the physical pad while remaps run, so a swapped button sends both buttons. Install HidHide to replace them."
+                "未安装。映射生效时游戏仍能检测到实体手柄，导致映射前后的按键同时触发。安装 HidHide 后可避免重复输入。"
                     .to_owned()
             },
-            action: (!ok).then(|| "Install HidHide".to_owned()),
-            note: "HidHide is a signed filter driver from Nefarius. A reboot may be needed after installing.".to_owned(),
+            action: (!ok).then(|| "安装 HidHide".to_owned()),
+            note: "HidHide 是 Nefarius 提供的已签名筛选驱动程序。安装后可能需要重启。".to_owned(),
         }
     }
 
@@ -93,7 +93,7 @@ mod platform {
     }
 
     fn winget_install(package: &str, progress: &Reporter) -> Result<(), String> {
-        progress.progress(None, format!("Installing {package} with winget…"));
+        progress.progress(None, format!("正在使用 winget 安装 {package}…"));
         let output = vl_platform::command("winget")
             .args([
                 "install",
@@ -106,7 +106,7 @@ mod platform {
                 "--disable-interactivity",
             ])
             .output()
-            .map_err(|error| format!("could not run winget: {error}"))?;
+            .map_err(|error| format!("无法运行 winget。{error}"))?;
         let text = format!(
             "{}{}",
             String::from_utf8_lossy(&output.stdout),
@@ -118,7 +118,7 @@ mod platform {
         if output.status.success() {
             Ok(())
         } else {
-            Err(format!("winget exited with {}", output.status))
+            Err(format!("winget 已退出，状态为 {}", output.status))
         }
     }
 
@@ -142,49 +142,49 @@ mod platform {
                         .map(str::to_owned)
                 })
             })
-            .ok_or_else(|| format!("no matching installer asset was listed for {repo}"))
+            .ok_or_else(|| format!("未在 {repo} 发布页中找到匹配的安装包"))
     }
 
     fn download(url: &str, file_name: &str, progress: &Reporter) -> Result<PathBuf, String> {
         let target = std::env::temp_dir().join(file_name);
-        progress.progress(None, format!("Downloading {file_name}…"));
+        progress.progress(None, format!("正在下载 {file_name}…"));
         crate::net::download_to(url, &target, None, &mut |done, total| {
             let percent = total
                 .filter(|total| *total > 0)
                 .map(|total| done as f64 / total as f64 * 100.0);
-            progress.progress(percent, format!("Downloading {file_name}…"));
+            progress.progress(percent, format!("正在下载 {file_name}…"));
         })?;
         Ok(target)
     }
 
     fn run_elevated(script: &str, progress: &Reporter) -> Result<(), String> {
-        progress.progress(None, "Waiting for the Windows administrator prompt…");
+        progress.progress(None, "正在等待 Windows 管理员授权…");
         let status = vl_platform::command("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", script])
             .status()
-            .map_err(|error| format!("could not start the installer: {error}"))?;
+            .map_err(|error| format!("无法启动安装程序。{error}"))?;
         if status.success() {
             Ok(())
         } else {
-            Err("the installer did not finish".to_owned())
+            Err("安装程序未能完成安装".to_owned())
         }
     }
 
     fn install_vigem(progress: &Reporter) -> Result<String, String> {
         if vigem_installed() {
-            return Ok("ViGEmBus is already installed.".to_owned());
+            return Ok("ViGEmBus 已安装。".to_owned());
         }
         let mut last_error = String::new();
         if has_winget() {
             match winget_install("ViGEm.ViGEmBus", progress) {
                 Ok(()) => {}
                 Err(error) => {
-                    progress.log(format!("winget could not install ViGEmBus: {error}"));
+                    progress.log(format!("winget 未能安装 ViGEmBus。{error}"));
                     last_error = error;
                 }
             }
         } else {
-            last_error = "winget is not available".to_owned();
+            last_error = "无法使用 winget".to_owned();
         }
         if !vigem_installed() {
             let url = latest_asset("nefarius/ViGEmBus", |name| {
@@ -198,32 +198,32 @@ mod platform {
             );
             run_elevated(&script, progress).map_err(|error| {
                 format!(
-                    "{error} ({last_error}). Install ViGEmBus manually from https://github.com/nefarius/ViGEmBus/releases, then check again."
+                    "{error}（{last_error}）。请从 https://github.com/nefarius/ViGEmBus/releases 手动安装 ViGEmBus，然后重新检查。"
                 )
             })?;
         }
         if vigem_installed() {
-            Ok("ViGEmBus installed. The virtual controller is ready.".to_owned())
+            Ok("ViGEmBus 已安装。虚拟手柄已就绪。".to_owned())
         } else {
-            Err("The installer finished but ViGEmBus is still not detected. Restart Windows or reinstall it from https://github.com/nefarius/ViGEmBus/releases.".to_owned())
+            Err("安装程序已结束，但仍未检测到 ViGEmBus。请重启 Windows，或从 https://github.com/nefarius/ViGEmBus/releases 重新安装。".to_owned())
         }
     }
 
     fn install_hidhide(progress: &Reporter) -> Result<String, String> {
         if hidhide::installed() {
-            return Ok("HidHide is already installed.".to_owned());
+            return Ok("HidHide 已安装。".to_owned());
         }
         let mut last_error = String::new();
         if has_winget() {
             match winget_install("Nefarius.HidHide", progress) {
                 Ok(()) => {}
                 Err(error) => {
-                    progress.log(format!("winget could not install HidHide: {error}"));
+                    progress.log(format!("winget 未能安装 HidHide。{error}"));
                     last_error = error;
                 }
             }
         } else {
-            last_error = "winget is not available".to_owned();
+            last_error = "无法使用 winget".to_owned();
         }
         if !hidhide::installed() {
             let url = latest_asset("nefarius/HidHide", |name| {
@@ -237,14 +237,14 @@ mod platform {
             );
             run_elevated(&script, progress).map_err(|error| {
                 format!(
-                    "{error} ({last_error}). Install HidHide manually from https://github.com/nefarius/HidHide/releases, then check again."
+                    "{error}（{last_error}）。请从 https://github.com/nefarius/HidHide/releases 手动安装 HidHide，然后重新检查。"
                 )
             })?;
         }
         if hidhide::installed() {
-            Ok("HidHide installed. Reboot Windows if asked, then remaps replace the physical buttons.".to_owned())
+            Ok("HidHide 已安装。如有提示，请重启 Windows，之后映射的按键会替代实体按键。".to_owned())
         } else {
-            Err("The installer finished but HidHide is still not detected. Restart Windows or install it from https://github.com/nefarius/HidHide/releases.".to_owned())
+            Err("安装程序已结束，但仍未检测到 HidHide。请重启 Windows，或从 https://github.com/nefarius/HidHide/releases 安装。".to_owned())
         }
     }
 
@@ -252,7 +252,7 @@ mod platform {
         match id {
             "vigem" => install_vigem(progress),
             "hidhide" => install_hidhide(progress),
-            other => Err(format!("Unknown driver: {other}")),
+            other => Err(format!("未知驱动程序：{other}")),
         }
     }
 }
@@ -286,7 +286,7 @@ mod platform {
     }
 
     fn switch2_note() -> String {
-        "Switch 2 Pro connects over Bluetooth LE directly from ViceLauncher. Put it in pairing mode to pair."
+        "ViceLauncher 通过低功耗蓝牙直接连接 Switch 2 Pro 手柄。请让手柄进入配对模式。"
             .to_owned()
     }
 
@@ -295,34 +295,34 @@ mod platform {
         let (ok, detail, action) = if installed("uinput") {
             (
                 true,
-                "uinput is ready. Virtual gamepad and keyboard output are available.".to_owned(),
+                "uinput 已就绪，可以使用虚拟手柄和键盘输出。".to_owned(),
                 None,
             )
         } else if path.exists() {
             (
                 false,
-                "uinput exists but this user cannot write to /dev/uinput. Install the udev rule to allow virtual input."
+                "uinput 已存在，但当前用户无法写入 /dev/uinput。请安装 udev 规则以允许虚拟输入。"
                     .to_owned(),
-                Some("Fix uinput access".to_owned()),
+                Some("修复 uinput 访问权限".to_owned()),
             )
         } else if module_loaded() {
             (
                 false,
-                "/dev/uinput is missing even though the module is loaded. Install the udev rule and reload udev."
+                "内核模块已加载，但缺少 /dev/uinput。请安装 udev 规则并重新加载 udev。"
                     .to_owned(),
-                Some("Fix uinput access".to_owned()),
+                Some("修复 uinput 访问权限".to_owned()),
             )
         } else {
             (
                 false,
-                "The uinput kernel module is not loaded. Install loads it and adds the udev rule."
+                "uinput 内核模块尚未加载。安装时将加载该模块并添加 udev 规则。"
                     .to_owned(),
-                Some("Enable uinput".to_owned()),
+                Some("启用 uinput".to_owned()),
             )
         };
         vec![DriverStatus {
             id: "uinput",
-            title: "uinput virtual gamepad".to_owned(),
+            title: "uinput 虚拟手柄".to_owned(),
             ok,
             installable: !ok,
             detail,
@@ -333,7 +333,7 @@ mod platform {
 
     pub fn install(id: &str, progress: &Reporter) -> Result<String, String> {
         if id != "uinput" {
-            return Err(format!("Unknown driver: {id}"));
+            return Err(format!("未知驱动程序：{id}"));
         }
         super::super::linux::enable_uinput(progress)
     }
@@ -347,10 +347,10 @@ mod platform {
     pub fn statuses() -> Vec<DriverStatus> {
         vec![DriverStatus {
             id: "virtual",
-            title: "Virtual gamepad".to_owned(),
+            title: "虚拟手柄".to_owned(),
             ok: false,
             installable: false,
-            detail: "Virtual controllers are only supported on Windows and Linux.".to_owned(),
+            detail: "仅 Windows 和 Linux 支持虚拟手柄。".to_owned(),
             action: None,
             note: String::new(),
         }]
@@ -361,7 +361,7 @@ mod platform {
     }
 
     pub fn install(_id: &str, _progress: &Reporter) -> Result<String, String> {
-        Err("Virtual controllers are only supported on Windows and Linux.".to_owned())
+        Err("仅 Windows 和 Linux 支持虚拟手柄。".to_owned())
     }
 }
 

@@ -78,53 +78,53 @@ impl OnboardingStep {
     /// The name in the list of steps.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Welcome => "Welcome",
-            Self::Tour => "What is inside",
-            Self::Folders => "Your game",
-            Self::Runtime => "What ports need",
-            Self::Controller => "Controller",
-            Self::Privacy => "Anonymous stats",
-            Self::Theme => "Look",
-            Self::Accessibility => "Comfort",
-            Self::Features => "Ready",
+            Self::Welcome => "欢迎",
+            Self::Tour => "功能概览",
+            Self::Folders => "游戏目录",
+            Self::Runtime => "运行组件",
+            Self::Controller => "手柄",
+            Self::Privacy => "匿名统计",
+            Self::Theme => "外观",
+            Self::Accessibility => "辅助功能",
+            Self::Features => "已就绪",
         }
     }
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::Welcome => "Welcome to ViceLauncher",
-            Self::Tour => "Everything it can do",
-            Self::Folders => "Where is your game?",
-            Self::Runtime => "What ports need to run",
-            Self::Controller => "Turn on your controller",
-            Self::Privacy => "Share how ports run?",
-            Self::Theme => "Choose your look",
-            Self::Accessibility => "Make it comfortable",
-            Self::Features => "You are ready to play",
+            Self::Welcome => "欢迎使用 ViceLauncher",
+            Self::Tour => "功能一览",
+            Self::Folders => "游戏安装在哪里？",
+            Self::Runtime => "安装移植版所需的组件",
+            Self::Controller => "打开手柄电源",
+            Self::Privacy => "分享移植版运行数据吗？",
+            Self::Theme => "选择喜欢的外观",
+            Self::Accessibility => "调整显示与动效",
+            Self::Features => "可以开始游戏了",
         }
     }
 
     pub fn subtitle(self) -> &'static str {
         match self {
             Self::Welcome => {
-                "Every port, mod, save and controller in one place. Setup takes about two minutes."
+                "在这里管理移植版、模组、存档和手柄。首次设置约需两分钟。"
             }
-            Self::Tour => "A look around before you start. All of it is ready once setup is done.",
+            Self::Tour => "开始前先了解一下各项功能。完成设置后即可使用。",
             Self::Folders => {
-                "Ports read the game files from your own copy. Nothing in that folder is ever changed."
+                "移植版会从你提供的游戏副本中读取文件，不会修改该文件夹中的内容。"
             }
             Self::Runtime => {
-                "Tick what you want. Without the recommended parts some ports do not start."
+                "请勾选需要的组件。缺少推荐组件时，部分移植版可能无法启动。"
             }
             Self::Controller => {
-                "The launcher keeps looking and connects it by itself. No controller? Just continue."
+                "启动器会持续搜索并自动连接手柄。没有手柄也可以继续。"
             }
             Self::Privacy => {
-                "It helps everyone pick a port that runs well on their PC. No report is sent unless you say yes."
+                "这些数据能帮助玩家选择适合自己电脑的移植版。只有你同意后才会发送报告。"
             }
-            Self::Theme => "It changes right away. There is more in Settings later.",
-            Self::Accessibility => "Everything here is optional and can be changed at any time.",
-            Self::Features => "This is what you chose. You can still change any of it.",
+            Self::Theme => "选择后立即生效。稍后可在“设置”中调整更多选项。",
+            Self::Accessibility => "这里的选项都可以按需开启，之后也能随时调整。",
+            Self::Features => "请确认以下设置。需要时可以随时修改。",
         }
     }
 
@@ -132,39 +132,39 @@ impl OnboardingStep {
     fn updated_text(self) -> Option<(&'static str, &'static str, &'static str)> {
         Some(match self {
             Self::Welcome => (
-                "Welcome",
-                "Welcome back",
-                "ViceLauncher has been rebuilt from the ground up. Your ports, saves and settings came along. Have a quick look through them, then play.",
+                "欢迎",
+                "欢迎回来",
+                "ViceLauncher 已全面重写，并沿用了你的移植版、存档和设置。确认一下就可以开始游戏了。",
             ),
             Self::Tour => (
-                "What is new",
-                "What is new",
-                "The new things come first. What you already knew is still here below.",
+                "新功能",
+                "新功能",
+                "先看看新功能，熟悉的功能也列在下方。",
             ),
             Self::Folders => (
-                "Your folders",
-                "Are these still right?",
-                "Filled in from your old version. If nothing has moved, just continue.",
+                "文件夹",
+                "这些路径还正确吗？",
+                "已从旧版读取路径。如果文件夹没有移动，直接继续即可。",
             ),
             Self::Runtime => (
-                "What ports need",
-                "What ports need to run",
-                "Anything you already have is left alone. Only missing parts are ticked.",
+                "运行组件",
+                "安装移植版所需的组件",
+                "只勾选了缺少的组件，已安装的组件会保留。",
             ),
             Self::Privacy => (
-                "Anonymous stats",
-                "Share how ports run?",
-                "The answer you gave before is still chosen. Keep it, or pick the other one.",
+                "匿名统计",
+                "分享移植版运行数据吗？",
+                "已沿用你上次的选择，也可以在这里修改。",
             ),
             Self::Theme => (
-                "Look",
-                "Your look came along",
-                "The theme you had is chosen. Try another one, it changes right away.",
+                "外观",
+                "已沿用原来的外观",
+                "当前选中的是你之前的主题。选择其他主题即可立即预览。",
             ),
             Self::Features => (
-                "Ready",
-                "You are up to date",
-                "Your ports, saves and play time are right where you left them.",
+                "已就绪",
+                "已更新到最新版本",
+                "你的移植版、存档和游戏时长都已保留。",
             ),
             Self::Controller | Self::Accessibility => return None,
         })
@@ -172,8 +172,8 @@ impl OnboardingStep {
 
     pub fn skip_label(self) -> &'static str {
         match self {
-            Self::Runtime | Self::Controller | Self::Accessibility => "Skip for now",
-            _ => "Skip setup",
+            Self::Runtime | Self::Controller | Self::Accessibility => "暂时跳过",
+            _ => "跳过设置",
         }
     }
 }
@@ -381,7 +381,7 @@ impl OnboardingState {
 
     pub fn title(&self) -> &'static str {
         if self.privacy_ask {
-            return "Your numbers matter to everyone here";
+            return "你的数据能帮助其他玩家";
         }
         match self.step.updated_text() {
             Some((_, title, _)) if self.updated => title,
@@ -391,7 +391,7 @@ impl OnboardingState {
 
     pub fn subtitle(&self) -> &'static str {
         if self.privacy_ask {
-            return "Sharing is off, as you chose. Before you go on, this is what it would be used for.";
+            return "已按你的选择关闭分享。继续前，可以了解一下这些数据的用途。";
         }
         match self.step.updated_text() {
             // Someone who was never asked has no earlier answer to keep.
@@ -433,20 +433,20 @@ impl OnboardingState {
             return None;
         }
         if self.scanning {
-            return Some("Checking your game folder…".to_owned());
+            return Some("正在检查游戏文件夹…".to_owned());
         }
         if !self.game_check.ready() {
             return Some(
                 self.game_check
                     .reason()
-                    .unwrap_or("Pick a valid game folder.")
+                    .unwrap_or("请选择有效的游戏文件夹。")
                     .to_owned(),
             );
         }
         match &self.ports_check {
             Some(Ok(_)) => None,
             Some(Err(error)) => Some(error.clone()),
-            None => Some("Pick a folder for ports.".to_owned()),
+            None => Some("请选择移植版文件夹。".to_owned()),
         }
     }
 
@@ -717,9 +717,9 @@ fn rail(
                 .gap(px(8.0))
                 .child(widgets::meta_text(
                     match left {
-                        0 => "Last step".to_owned(),
-                        1 => "One more step after this".to_owned(),
-                        left => format!("{left} more steps after this"),
+                        0 => "最后一步".to_owned(),
+                        1 => "之后还有 1 步".to_owned(),
+                        left => format!("之后还有 {left} 步"),
                     },
                     p,
                 ))
@@ -793,7 +793,7 @@ fn rail_step(
     if done {
         row.role(Role::Button)
             .aria_label(SharedString::from(format!(
-                "Back to {}",
+                "返回“{}”",
                 state.label_of(step)
             )))
             .cursor_pointer()
@@ -854,36 +854,36 @@ fn enter(index: usize, id: &str, part: Div) -> AnyElement {
 const HIGHLIGHTS: [(&str, &str, &str); 3] = [
     (
         "icons/ports.svg",
-        "Every port",
-        "Install, update and play with one click. The launcher tells you which one suits your PC.",
+        "管理移植版",
+        "一键安装、更新和启动游戏。启动器还会推荐适合这台电脑的移植版。",
     ),
     (
         "icons/save.svg",
-        "Your progress",
-        "Saves are backed up and can move with you from one port to the next.",
+        "保存游戏进度",
+        "自动备份存档，还可以在不同移植版之间迁移进度。",
     ),
     (
         "icons/controller.svg",
-        "Your controller",
-        "PS5, Xbox and Switch 2 connect by themselves, with every button yours to change.",
+        "连接手柄",
+        "自动连接 PS5、Xbox 和 Switch 2 手柄，支持自定义所有按键。",
     ),
 ];
 
 const UPDATE_HIGHLIGHTS: [(&str, &str, &str); 3] = [
     (
         "icons/controller.svg",
-        "Controllers",
-        "PS5, Xbox and Switch 2 connect by themselves, with every button yours to change.",
+        "手柄",
+        "自动连接 PS5、Xbox 和 Switch 2 手柄，支持自定义所有按键。",
     ),
     (
         "icons/save.svg",
-        "Saves that travel",
-        "Play on in another port where you stopped, and see how far the story is.",
+        "跨版本存档",
+        "换个移植版也能接着玩，还可以查看剧情进度。",
     ),
     (
         "icons/search.svg",
-        "Find anything",
-        "Ctrl and K jumps to any port, page or setting.",
+        "快速查找",
+        "按 Ctrl+K 直接跳转到任意移植版、页面或设置项。",
     ),
 ];
 
@@ -897,33 +897,33 @@ fn kept_card(app: &LauncherApp, state: &OnboardingState, p: &Palette) -> Div {
         .map(|row| row.name.as_str())
         .collect();
     let ports = match installed.as_slice() {
-        [] => "None installed".to_owned(),
+        [] => "暂未安装".to_owned(),
         [one] => (*one).to_owned(),
-        [first, second] => format!("{first} and {second}"),
-        [first, second, rest @ ..] => format!("{first}, {second} and {} more", rest.len()),
+        [first, second] => format!("{first}、{second}"),
+        [first, second, rest @ ..] => format!("{first}、{second}，另有 {} 个", rest.len()),
     };
     let played: f64 = app.ports.rows.iter().map(|row| row.playtime_seconds).sum();
-    let mut list = card(p).child(widgets::eyebrow("KEPT FROM YOUR OLD VERSION", p));
+    let mut list = card(p).child(widgets::eyebrow("从旧版保留的内容", p));
     for (icon, label, value) in [
-        ("icons/folder.svg", "Game", state.game_folder.clone()),
+        ("icons/folder.svg", "游戏", state.game_folder.clone()),
         (
             "icons/package.svg",
-            "Ports folder",
+            "移植版文件夹",
             state.ports_folder.clone(),
         ),
-        ("icons/ports.svg", "Installed ports", ports),
+        ("icons/ports.svg", "已安装的移植版", ports),
         (
             "icons/play.svg",
-            "Time played",
+            "游戏时长",
             if played >= 60.0 {
                 vl_services::sessions::duration_text(played)
             } else {
-                "Nothing yet".to_owned()
+                "暂无".to_owned()
             },
         ),
         (
             "icons/palette.svg",
-            "Look",
+            "外观",
             theme_name(&app.shell.theme_pref).to_owned(),
         ),
     ] {
@@ -937,7 +937,7 @@ fn theme_name(pref: &str) -> &'static str {
     THEME_OPTIONS
         .iter()
         .find(|(id, _)| *id == theme)
-        .map_or("System", |(_, name)| *name)
+        .map_or("跟随系统", |(_, name)| *name)
 }
 
 fn welcome_page(
@@ -964,7 +964,7 @@ fn welcome_page(
                     .text_size(px(11.0))
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgb(p.text))
-                    .child("NEW VERSION"),
+                    .child("新版本"),
             )
         })
         .child(
@@ -1034,9 +1034,9 @@ fn welcome_page(
         .child(app.primary_button_ext(
             "onboarding-get-started",
             if state.updated {
-                "See what is new"
+                "查看新功能"
             } else {
-                "Get started"
+                "开始设置"
             },
             None,
             p,
@@ -1051,7 +1051,7 @@ fn welcome_page(
             widgets::ghost_button(
                 "onboarding-skip-setup",
                 if state.updated {
-                    "Not now, ask me next time"
+                    "暂不设置，下次再提醒我"
                 } else {
                     state.step.skip_label()
                 },
@@ -1223,7 +1223,7 @@ fn controller_step(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>
                         .text_size(px(16.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
-                        .child("Looking for controllers"),
+                        .child("正在搜索手柄"),
                 )
                 .child(
                     div()
@@ -1239,7 +1239,7 @@ fn controller_step(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>
                         )),
                 )
                 .child(widgets::meta_text(
-                    "Plug it in, or put it in pairing mode:",
+                    "请用线缆连接手柄，或让手柄进入配对模式。",
                     p,
                 ))
                 .child(super::pages::controllers::pair_steps(p)),
@@ -1269,11 +1269,11 @@ fn controller_step(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>
                         .text_size(px(16.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
-                        .child(format!("{} is connected", device.name)),
+                        .child(format!("{} 已连接", device.name)),
                 ),
         )
         .child(widgets::meta_text(
-            "Move the sticks to see it follow. You can change every button in the Input tab.",
+            "拨动摇杆即可查看实时反馈。可以在“手柄”页调整每个按键。",
             p,
         )),
     )
@@ -1336,7 +1336,7 @@ fn summary_row(
     fact_row(icon, label, value, p).child(
         widgets::ghost_button_sized(
             SharedString::from(format!("onboarding-change-{}", step.index())),
-            "Change",
+            "更改",
             p,
             13.0,
             12.0,
@@ -1350,18 +1350,18 @@ fn summary_row(
 const FIRST_STEPS: [(&str, &str, &str); 3] = [
     (
         "icons/star.svg",
-        "Pick a port",
-        "Ports shows what fits your PC best. Install it and press Play.",
+        "选择移植版",
+        "“移植版”页会推荐最适合这台电脑的版本。安装后点击“开始游戏”即可。",
     ),
     (
         "icons/save.svg",
-        "Bring your progress",
-        "Open Saves on a port to copy saves you already have.",
+        "导入游戏进度",
+        "在移植版页面打开“存档”，即可复制已有存档。",
     ),
     (
         "icons/search.svg",
-        "Find anything",
-        "Press Ctrl+K and type a port, a setting or something to do.",
+        "快速查找",
+        "按 Ctrl+K，输入移植版名称、设置项或要执行的操作。",
     ),
 ];
 
@@ -1374,7 +1374,7 @@ fn ready_step(
     let theme = theme_name(&app.shell.theme_pref);
     let or_missing = |text: &str| {
         if text.trim().is_empty() {
-            "Not chosen yet".to_owned()
+            "尚未选择".to_owned()
         } else {
             text.to_owned()
         }
@@ -1383,11 +1383,11 @@ fn ready_step(
         .controllers_view
         .devices
         .first()
-        .map_or_else(|| "None yet".to_owned(), |device| device.name.clone());
+        .map_or_else(|| "暂未连接".to_owned(), |device| device.name.clone());
     let chosen = card(p)
         .child(summary_row(
             "icons/folder.svg",
-            "Game",
+            "游戏",
             or_missing(&state.game_folder),
             OnboardingStep::Folders,
             p,
@@ -1395,7 +1395,7 @@ fn ready_step(
         ))
         .child(summary_row(
             "icons/controller.svg",
-            "Controller",
+            "手柄",
             controller,
             OnboardingStep::Controller,
             p,
@@ -1403,11 +1403,11 @@ fn ready_step(
         ))
         .child(summary_row(
             "icons/chart.svg",
-            "Anonymous stats",
+            "匿名统计",
             if state.privacy_answer == Some(PrivacyAnswer::Share) {
-                "Shared".to_owned()
+                "已分享".to_owned()
             } else {
-                "Not shared".to_owned()
+                "未分享".to_owned()
             },
             OnboardingStep::Privacy,
             p,
@@ -1415,7 +1415,7 @@ fn ready_step(
         ))
         .child(summary_row(
             "icons/palette.svg",
-            "Look",
+            "外观",
             theme.to_owned(),
             OnboardingStep::Theme,
             p,
@@ -1464,7 +1464,7 @@ fn ready_step(
                 .flex()
                 .flex_col()
                 .gap(px(12.0))
-                .child(widgets::eyebrow("GOOD FIRST STEPS", p))
+                .child(widgets::eyebrow("新手入门", p))
                 .child(next),
         )
         .into_any_element()
@@ -1525,8 +1525,8 @@ fn path_field(
         .id(id)
         .role(Role::Button)
         .aria_label(match field {
-            OnboardingField::GameFolder => "Game folder path",
-            OnboardingField::PortsFolder => "Ports folder path",
+            OnboardingField::GameFolder => "游戏文件夹路径",
+            OnboardingField::PortsFolder => "移植版文件夹路径",
         })
         .flex_1()
         .min_w(px(0.0))
@@ -1620,7 +1620,7 @@ fn game_status_line(state: &OnboardingState, p: &Palette) -> Div {
                 div()
                     .text_size(px(11.0))
                     .text_color(rgb(p.muted))
-                    .child("Looking for GTA VI…"),
+                    .child("正在查找 GTA VI…"),
             );
     }
     if state.scanning {
@@ -1645,7 +1645,7 @@ fn game_status_line(state: &OnboardingState, p: &Palette) -> Div {
                 div()
                     .text_size(px(11.0))
                     .text_color(rgb(p.muted))
-                    .child("Checking game files…"),
+                    .child("正在检查游戏文件…"),
             );
     }
     if state.keeps_folders()
@@ -1655,12 +1655,12 @@ fn game_status_line(state: &OnboardingState, p: &Palette) -> Div {
         return status_line(
             "icons/alert.svg",
             Tone::Warning,
-            format!("{reason} You can continue and connect that drive later."),
+            format!("{reason} 可以先继续，稍后再连接该驱动器。"),
             p,
         );
     }
     match &state.game_check {
-        GameFolderCheck::Empty => status_line("", Tone::Neutral, "Choose your GTA VI folder.", p),
+        GameFolderCheck::Empty => status_line("", Tone::Neutral, "请选择 GTA VI 文件夹。", p),
         GameFolderCheck::Missing | GameFolderCheck::NotAFolder | GameFolderCheck::Root => {
             status_line(
                 "icons/alert.svg",
@@ -1668,7 +1668,7 @@ fn game_status_line(state: &OnboardingState, p: &Palette) -> Div {
                 state
                     .game_check
                     .reason()
-                    .unwrap_or("Pick a valid game folder."),
+                    .unwrap_or("请选择有效的游戏文件夹。"),
                 p,
             )
         }
@@ -1680,7 +1680,7 @@ fn game_status_line(state: &OnboardingState, p: &Palette) -> Div {
                     "icons/alert.svg",
                     Tone::Warning,
                     format!(
-                        "{} You can continue, but installs need the real game folder.",
+                        "{} 可以先继续，安装移植版时需要指定实际的游戏文件夹。",
                         scan.summary()
                     ),
                     p,
@@ -1693,9 +1693,9 @@ fn game_status_line(state: &OnboardingState, p: &Palette) -> Div {
 fn ports_status_line(state: &OnboardingState, p: &Palette) -> Div {
     if state.ports_folder.trim().is_empty() {
         let text = if state.game_folder.trim().is_empty() {
-            "Suggested after you pick your game."
+            "选择游戏文件夹后会推荐安装位置。"
         } else {
-            "Suggested beside your game."
+            "建议与游戏文件夹放在同一目录下。"
         };
         return status_line("", Tone::Neutral, text, p);
     }
@@ -1703,7 +1703,7 @@ fn ports_status_line(state: &OnboardingState, p: &Palette) -> Div {
         return status_line(
             "icons/check.svg",
             Tone::Success,
-            "The folder you already use. Your installed ports stay in it.",
+            "这是之前使用的文件夹。已安装的移植版会保留在这里。",
             p,
         );
     }
@@ -1711,12 +1711,12 @@ fn ports_status_line(state: &OnboardingState, p: &Palette) -> Div {
         Some(Ok(_)) if state.ports_moved() => status_line(
             "icons/alert.svg",
             Tone::Warning,
-            "A new folder. Ports you already installed stay in the old one and will not show here.",
+            "这是新文件夹。之前安装的移植版仍在原文件夹中，不会在这里显示。",
             p,
         ),
         Some(Ok(message)) => status_line("icons/check.svg", Tone::Success, message.clone(), p),
         Some(Err(error)) => status_line("icons/alert.svg", Tone::Danger, error.clone(), p),
-        None => status_line("", Tone::Neutral, "Pick a folder for ports.", p),
+        None => status_line("", Tone::Neutral, "请选择移植版文件夹。", p),
     }
 }
 
@@ -1754,9 +1754,9 @@ fn folders_step(state: &OnboardingState, p: &Palette, cx: &mut Context<LauncherA
             widgets::secondary_button_sized(
                 "onboarding-find-it",
                 if state.finding {
-                    "Looking…"
+                    "正在查找…"
                 } else {
-                    "Find game"
+                    "查找游戏"
                 },
                 p,
                 11.5,
@@ -1769,7 +1769,7 @@ fn folders_step(state: &OnboardingState, p: &Palette, cx: &mut Context<LauncherA
         .child(
             widgets::secondary_button_sized(
                 "onboarding-browse-game",
-                "Browse…",
+                "浏览…",
                 p,
                 11.5,
                 10.0,
@@ -1787,7 +1787,7 @@ fn folders_step(state: &OnboardingState, p: &Palette, cx: &mut Context<LauncherA
         .child(path_field(
             "onboarding-game-field",
             &state.game_folder,
-            "Choose your GTA VI folder…",
+            "选择 GTA VI 文件夹…",
             game_active,
             state.cursor,
             OnboardingField::GameFolder,
@@ -1796,8 +1796,8 @@ fn folders_step(state: &OnboardingState, p: &Palette, cx: &mut Context<LauncherA
         ))
         .child(game_buttons);
     let game_block = folder_block_shell(
-        "GTA VI folder",
-        "Where you installed the game. Find game looks in the usual places for you.",
+        "GTA VI 文件夹",
+        "指定游戏安装位置。点击“查找游戏”可自动搜索常用目录。",
         game_row,
         game_status_line(state, p),
         p,
@@ -1811,7 +1811,7 @@ fn folders_step(state: &OnboardingState, p: &Palette, cx: &mut Context<LauncherA
         .child(path_field(
             "onboarding-ports-field",
             &state.ports_folder,
-            "Choose where ports install…",
+            "选择移植版安装位置…",
             ports_active,
             state.cursor,
             OnboardingField::PortsFolder,
@@ -1821,7 +1821,7 @@ fn folders_step(state: &OnboardingState, p: &Palette, cx: &mut Context<LauncherA
         .child(
             widgets::secondary_button_sized(
                 "onboarding-browse-ports",
-                "Browse…",
+                "浏览…",
                 p,
                 11.5,
                 10.0,
@@ -1833,8 +1833,8 @@ fn folders_step(state: &OnboardingState, p: &Palette, cx: &mut Context<LauncherA
             .pad_focus(),
         );
     let ports_block = folder_block_shell(
-        "Ports folder",
-        "Where new ports go. A folder beside the game is suggested.",
+        "移植版文件夹",
+        "新移植版的安装位置。建议与游戏文件夹放在同一目录下。",
         ports_row,
         ports_status_line(state, p),
         p,
@@ -1984,42 +1984,42 @@ fn privacy_ask_step(p: &Palette, cx: &mut Context<LauncherApp>) -> AnyElement {
                 .items_stretch()
                 .gap(px(12.0))
                 .child(column(
-                    "WHY IT HELPS",
+                    "这些数据有什么用",
                     [
                         (
                             "icons/cpu.svg",
-                            "Players with a PC like yours",
-                            "They can see which port runs well before they install it.",
+                            "配置相近的玩家",
+                            "安装前就能了解哪些移植版运行流畅。",
                         ),
                         (
                             "icons/wrench.svg",
-                            "The people who make ports",
-                            "They can see which cards and systems their port is played on.",
+                            "移植版开发者",
+                            "可以了解玩家使用的显卡和操作系统。",
                         ),
                         (
                             "icons/chart.svg",
-                            "Every PC counts",
-                            "The fewer people have your parts, the more your numbers help.",
+                            "每种配置都很有价值",
+                            "使用同类硬件的人越少，你的数据就越有参考价值。",
                         ),
                     ],
                 ))
                 .child(column(
-                    "WHY IT IS SAFE",
+                    "如何保护隐私",
                     [
                         (
                             "icons/eye.svg",
-                            "Nobody knows it is you",
-                            "It goes under a random number. No name, account or IP address is kept.",
+                            "匿名标识",
+                            "使用随机编号，不保留姓名、账号或 IP 地址。",
                         ),
                         (
                             "icons/folder.svg",
-                            "Your files stay yours",
-                            "Your saves, game folder and logs are never sent.",
+                            "文件仅保留在本机",
+                            "不会发送存档、游戏文件夹或日志。",
                         ),
                         (
                             "icons/sliders.svg",
-                            "You can stop any time",
-                            "One switch in Settings turns it off again.",
+                            "随时停止分享",
+                            "只需在“设置”中关闭分享开关。",
                         ),
                     ],
                 )),
@@ -2039,22 +2039,22 @@ fn privacy_ask_step(p: &Palette, cx: &mut Context<LauncherApp>) -> AnyElement {
                                     .text_size(px(16.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(p.text))
-                                    .child("It is all public on the Vice Board"),
+                                    .child("统计结果在 Vice Board 上公开展示"),
                             )
                             .child(widgets::meta_text(
-                                "Anyone can look at the results there, you too, whether you share or not.",
+                                "无论是否分享，任何人都可以查看统计结果。",
                                 p,
                             )),
                     )
                     .child(
-                        widgets::secondary_button("onboarding-open-board", "Open the Vice Board", p)
+                        widgets::secondary_button("onboarding-open-board", "打开 Vice Board", p)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.onboarding_open_link(BOARD_SITE.to_owned(), cx);
                             }))
                             .pad_focus(),
                     )
                     .child(
-                        widgets::ghost_button("onboarding-privacy-page", "Read the details", p)
+                        widgets::ghost_button("onboarding-privacy-page", "查看详情", p)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.onboarding_open_link(format!("{BOARD_SITE}privacy.html"), cx);
                             }))
@@ -2063,7 +2063,7 @@ fn privacy_ask_step(p: &Palette, cx: &mut Context<LauncherApp>) -> AnyElement {
             ),
         )
         .child(widgets::meta_text(
-            "Either answer is fine. Everything in the launcher works the same.",
+            "选择任何一项都可以正常使用启动器的全部功能。",
             p,
         ))
         .into_any_element()
@@ -2082,11 +2082,11 @@ fn privacy_step(state: &OnboardingState, p: &Palette, cx: &mut Context<LauncherA
                 .gap(px(12.0))
                 .child(privacy_choice(
                     "onboarding-share",
-                    "Yes, share anonymously",
+                    "同意，匿名分享",
                     [
-                        ("icons/cpu.svg", "Your PC's parts and how fast the port ran"),
-                        ("icons/ports.svg", "Which port, and how far it got"),
-                        ("icons/monitor.svg", "Your Linux version or Steam Deck, if you use one"),
+                        ("icons/cpu.svg", "电脑硬件配置和移植版运行速度"),
+                        ("icons/ports.svg", "使用的移植版及其运行进度"),
+                        ("icons/monitor.svg", "使用 Linux 或 Steam Deck 时还会分享系统版本或设备类型"),
                     ],
                     PrivacyAnswer::Share,
                     state,
@@ -2095,11 +2095,11 @@ fn privacy_step(state: &OnboardingState, p: &Palette, cx: &mut Context<LauncherA
                 ))
                 .child(privacy_choice(
                     "onboarding-no-thanks",
-                    "No, keep it to myself",
+                    "拒绝，保留在本机",
                     [
-                        ("icons/eye.svg", "No reports about how ports run"),
-                        ("icons/check.svg", "Everything in the launcher still works"),
-                        ("icons/sliders.svg", "You can change this in Settings"),
+                        ("icons/eye.svg", "不发送移植版运行报告"),
+                        ("icons/check.svg", "启动器的所有功能仍可正常使用"),
+                        ("icons/sliders.svg", "之后可在“设置”中更改"),
                     ],
                     PrivacyAnswer::Refuse,
                     state,
@@ -2114,14 +2114,14 @@ fn privacy_step(state: &OnboardingState, p: &Palette, cx: &mut Context<LauncherA
                 .gap(px(8.0))
                 .child(
                     widgets::meta_text(
-                        "Never shared, whatever you choose: your name, account, IP address, game folder, saves and logs.",
+                        "无论如何选择，都不会分享你的姓名、账号、IP 地址、游戏文件夹、存档和日志。",
                         p,
                     )
                     .flex_1()
                     .min_w(px(0.0)),
                 )
                 .child(
-                    widgets::ghost_button("onboarding-privacy-page", "Read the details", p)
+                    widgets::ghost_button("onboarding-privacy-page", "查看详情", p)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.onboarding_open_link(format!("{BOARD_SITE}privacy.html"), cx);
                         }))
@@ -2224,12 +2224,12 @@ fn accessibility_card(title: &'static str, rows: Vec<AnyElement>, p: &Palette) -
 fn accessibility_step(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> AnyElement {
     let settings = &app.snapshot.settings;
     let motion = accessibility_card(
-        "MOTION",
+        "动效",
         vec![
             accessibility_toggle_row(
                 "reduceMotion",
-                "Reduce motion",
-                "Turn off transitions and decorative motion.",
+                "减少动态效果",
+                "关闭过渡动画和装饰性动效。",
                 settings.reduce_motion(),
                 p,
                 cx,
@@ -2239,12 +2239,12 @@ fn accessibility_step(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherA
         p,
     );
     let vision = accessibility_card(
-        "VISION",
+        "视觉",
         vec![
             accessibility_toggle_row(
                 "highContrast",
-                "High contrast",
-                "Stronger borders and secondary text.",
+                "高对比度",
+                "让边框和辅助文字更醒目。",
                 settings.boolean("highContrast", false),
                 p,
                 cx,
@@ -2252,8 +2252,8 @@ fn accessibility_step(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherA
             .into_any_element(),
             accessibility_toggle_row(
                 "colorBlindStatus",
-                "Colour-blind friendly status colours",
-                "Blue, orange and yellow instead of green and red.",
+                "色觉障碍友好配色",
+                "用蓝、橙、黄三色替代红绿配色。",
                 settings.boolean("colorBlindStatus", false),
                 p,
                 cx,
@@ -2261,8 +2261,8 @@ fn accessibility_step(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherA
             .into_any_element(),
             accessibility_toggle_row(
                 "boldText",
-                "Bold text",
-                "Use a heavier text weight.",
+                "粗体文字",
+                "加粗界面文字。",
                 settings.boolean("boldText", false),
                 p,
                 cx,
@@ -2270,8 +2270,8 @@ fn accessibility_step(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherA
             .into_any_element(),
             accessibility_toggle_row(
                 "reduceEffects",
-                "Reduce background effects",
-                "Hide the colourful background washes.",
+                "减少背景效果",
+                "隐藏背景中的彩色光晕。",
                 settings.boolean("reduceEffects", false),
                 p,
                 cx,
@@ -2369,7 +2369,7 @@ fn pack_row(
             .child(pack.name.clone()),
     );
     if pack.optional {
-        name_row = name_row.child(widgets::status_chip("Optional", Tone::Neutral, p));
+        name_row = name_row.child(widgets::status_chip("可选", Tone::Neutral, p));
     }
     let mut row = div()
         .id(SharedString::from(format!(
@@ -2382,9 +2382,9 @@ fn pack_row(
             "{} {}",
             pack.name,
             if pack.checked {
-                "selected"
+                "已选择"
             } else {
-                "not selected"
+                "未选择"
             }
         ))
         .w_full()
@@ -2410,9 +2410,9 @@ fn pack_row(
             ),
         );
     if pack.installed {
-        row = row.child(widgets::status_chip("Installed", Tone::Success, p));
+        row = row.child(widgets::status_chip("已安装", Tone::Success, p));
     } else if !pack.installable {
-        row = row.child(widgets::status_chip("Missing", Tone::Warning, p));
+        row = row.child(widgets::status_chip("缺失", Tone::Warning, p));
     }
     if can_toggle {
         row = row
@@ -2447,7 +2447,7 @@ fn task_progress_card(app: &LauncherApp, task_name: &str, p: &Palette) -> Option
     let pct = task
         .percent
         .map(|percent| format!("{percent:.0}%"))
-        .unwrap_or_else(|| "Working…".to_owned());
+        .unwrap_or_else(|| "正在处理…".to_owned());
     Some(
         div()
             .flex()
@@ -2539,7 +2539,7 @@ fn runtime_step(
                         div()
                             .text_size(px(13.0))
                             .text_color(rgb(p.muted))
-                            .child("Everything needed is already installed."),
+                            .child("所需组件均已安装。"),
                     ),
             )
             .into_any_element();
@@ -2550,7 +2550,7 @@ fn runtime_step(
                 .text_size(px(11.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.muted))
-                .child("RECOMMENDED"),
+                .child("推荐"),
         );
         let mut stack = div().flex().flex_col().gap(px(8.0)).mt(px(4.0));
         for pack in recommended {
@@ -2565,7 +2565,7 @@ fn runtime_step(
                 .text_size(px(11.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.muted))
-                .child("OPTIONAL"),
+                .child("可选"),
         );
         let mut stack = div().flex().flex_col().gap(px(8.0)).mt(px(4.0));
         for pack in optional {
@@ -2654,31 +2654,31 @@ fn footer(
     let (id, label, action) = match step {
         OnboardingStep::Features => (
             "onboarding-enter",
-            "Open ViceLauncher".to_owned(),
+            "打开 ViceLauncher".to_owned(),
             PrimaryAction::OnboardingEnter,
         ),
         OnboardingStep::Privacy if state.privacy_ask => (
             "onboarding-share-after-all",
-            "Share anonymously".to_owned(),
+            "匿名分享".to_owned(),
             PrimaryAction::OnboardingShare,
         ),
         _ if install => (
             "onboarding-install",
-            format!("Install {packs} selected"),
+            format!("安装选中的 {packs} 项"),
             PrimaryAction::OnboardingInstall,
         ),
         _ => (
             "onboarding-next",
-            "Continue".to_owned(),
+            "继续".to_owned(),
             PrimaryAction::OnboardingNext,
         ),
     };
     // The answer itself moves on, so there is nothing to continue with before it is given.
     let waiting = step == OnboardingStep::Privacy && state.privacy_answer.is_none();
     let next = if busy && step == OnboardingStep::Runtime {
-        disabled_action("Installing\u{2026}", p).into_any_element()
+        disabled_action("正在安装…", p).into_any_element()
     } else if waiting {
-        disabled_action("Choose one to continue", p).into_any_element()
+        disabled_action("请选择一项以继续", p).into_any_element()
     } else {
         app.primary_button_ext(id, label, None, p, 13.0, 24.0, 8.0, Some(160.0), action, cx)
     };
@@ -2694,14 +2694,14 @@ fn footer(
         .border_color(rgb(p.line))
         .bg(widgets::with_alpha(p.panel, 0xB0))
         .child(
-            widgets::ghost_button("onboarding-back", "Back", p)
+            widgets::ghost_button("onboarding-back", "返回", p)
                 .on_click(cx.listener(|this, _, _, cx| this.onboarding_back(cx)))
                 .pad_focus(),
         )
         .child(div().flex_1())
         .when(state.privacy_ask, |row| {
             row.child(
-                widgets::secondary_button("onboarding-stay-off", "No, keep it off", p)
+                widgets::secondary_button("onboarding-stay-off", "保持关闭", p)
                     .on_click(cx.listener(|this, _, _, cx| this.onboarding_refuse(cx)))
                     .pad_focus(),
             )
@@ -2906,9 +2906,9 @@ impl LauncherApp {
         };
         let title = match field {
             OnboardingField::GameFolder => {
-                "Select the folder that holds your GTA VI install. It is only ever read."
+                "请选择 GTA VI 的安装文件夹。启动器仅读取其中的文件。"
             }
-            OnboardingField::PortsFolder => "Select the folder where ports should install.",
+            OnboardingField::PortsFolder => "请选择移植版的安装文件夹。",
         }
         .to_owned();
         if let Some(state) = self.onboarding.as_mut() {
@@ -3045,7 +3045,7 @@ impl LauncherApp {
                     app.onboarding_apply_folder(OnboardingField::GameFolder, &folder, true, cx);
                 } else if let Some(state) = app.onboarding.as_mut() {
                     state.notice = Some((
-                        "Could not find GTA VI automatically. Use Browse to point at the folder."
+                        "未能自动找到 GTA VI。请点击“浏览”手动选择文件夹。"
                             .to_owned(),
                         false,
                     ));
@@ -3073,13 +3073,13 @@ impl LauncherApp {
                     state.privacy_answer,
                     Some(PrivacyAnswer::Share) | Some(PrivacyAnswer::Refuse)
                 ) {
-                    self.onboarding_notice("Choose one of the two first.", false, cx);
+                    self.onboarding_notice("请先从两个选项中选择一项。", false, cx);
                     return;
                 }
             }
             OnboardingStep::Runtime if self.tasks.contains_key("onboarding-packs") => {
                 self.onboarding_notice(
-                    "Still installing the selected packs. Wait for them to finish.",
+                    "正在安装选中的组件，请等待安装完成。",
                     false,
                     cx,
                 );
@@ -3146,7 +3146,7 @@ impl LauncherApp {
                 cx.notify();
             }
             Err(error) => {
-                self.onboarding_notice(format!("Could not save that choice: {error}"), false, cx);
+                self.onboarding_notice(format!("无法保存选择。{error}"), false, cx);
             }
         }
     }
@@ -3161,7 +3161,7 @@ impl LauncherApp {
 
     pub(super) fn onboarding_open_link(&mut self, url: String, cx: &mut Context<Self>) {
         if let Err(error) = vl_platform::open_url(&url) {
-            self.show_info("Could not open the link", error);
+            self.show_info("无法打开链接", error);
         }
         cx.notify();
     }
@@ -3190,7 +3190,7 @@ impl LauncherApp {
         cx.notify();
         self.start_task(
             "onboarding-packs",
-            "Setting up runtime packs",
+            "正在配置运行组件",
             None,
             vl_services::progress::RefreshKind::None,
             cx,
@@ -3201,7 +3201,7 @@ impl LauncherApp {
                 for (index, (kind, id, name)) in selected.into_iter().enumerate() {
                     reporter.progress(
                         Some(index as f64 / total as f64 * 100.0),
-                        format!("Installing {name}…"),
+                        format!("正在安装 {name}…"),
                     );
                     let result = match kind {
                         PackKind::Dep => vl_services::deps::install(&id, reporter),
@@ -3212,20 +3212,17 @@ impl LauncherApp {
                     match result {
                         Ok(_) => done += 1,
                         Err(error) => errors.push(format!(
-                            "{name}: {}",
-                            error.lines().next().unwrap_or("install failed").trim()
+                            "{name}：{}",
+                            error.lines().next().unwrap_or("安装失败").trim()
                         )),
                     }
                 }
-                reporter.progress(Some(100.0), "Checking what was installed…".to_owned());
+                reporter.progress(Some(100.0), "正在检查安装结果…".to_owned());
                 if errors.is_empty() {
-                    Ok(format!(
-                        "Installed {done} of {total} selected pack{}.",
-                        if total == 1 { "" } else { "s" }
-                    ))
+                    Ok(format!("选中的 {total} 个组件中已安装 {done} 个。"))
                 } else {
                     Err(format!(
-                        "{done} of {total} selected packs installed. {}",
+                        "选中的 {total} 个组件中已安装 {done} 个。{}",
                         errors.join(" ")
                     ))
                 }
@@ -3236,7 +3233,7 @@ impl LauncherApp {
     pub(super) fn onboarding_skip_setup(&mut self, cx: &mut Context<Self>) {
         if self.tasks.contains_key("onboarding-packs") {
             self.onboarding_notice(
-                "Still installing the selected packs. Wait for them to finish or use Back.",
+                "正在安装选中的组件，请等待安装完成或点击“返回”。",
                 false,
                 cx,
             );
@@ -3247,9 +3244,9 @@ impl LauncherApp {
         };
         // Skipping never writes folder choices: the next launch asks again until setup is finished.
         let message = if state.updated {
-            "Your ports and settings work as before. This comes back the next time you open ViceLauncher."
+            "移植版和设置仍可正常使用。下次打开 ViceLauncher 时将再次显示设置向导。"
         } else {
-            "Setup skipped. It comes back the next time you open ViceLauncher."
+            "已跳过设置。下次打开 ViceLauncher 时将再次显示设置向导。"
         };
         self.leave_onboarding(None, message.to_owned(), true, cx);
     }
@@ -3269,9 +3266,9 @@ impl LauncherApp {
             onboarding::save_folders(&local_root, &state.game_folder, &state.ports_folder)
         };
         let message = if state.updated {
-            "Welcome back. Everything is where you left it."
+            "欢迎回来。你的设置和内容都已保留。"
         } else {
-            "You're all set. Welcome to ViceLauncher."
+            "设置完成，欢迎使用 ViceLauncher。"
         };
         match saved {
             Ok(settings) => self.leave_onboarding(Some(settings), message.to_owned(), true, cx),

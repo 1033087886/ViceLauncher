@@ -80,9 +80,9 @@ impl LauncherApp {
 
     fn open_tool_path(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
         match vl_platform::open_path(path) {
-            Ok(()) => self.set_status(format!("Opened {}", path.display()), true, cx),
+            Ok(()) => self.set_status(format!("已打开 {}", path.display()), true, cx),
             Err(error) => {
-                self.show_info("Could not open it", error);
+                self.show_info("无法打开", error);
                 cx.notify();
             }
         }
@@ -105,7 +105,7 @@ impl LauncherApp {
         match latest {
             Some(path) => self.open_tool_path(&path, cx),
             None => {
-                self.show_info("No logs yet", "This port has not written a log yet.");
+                self.show_info("暂无日志", "此移植版尚未写入日志。");
                 cx.notify();
             }
         }
@@ -123,7 +123,7 @@ impl LauncherApp {
         let id = port_id.to_owned();
         self.start_task(
             "tools",
-            "Importing saves",
+            "正在导入存档",
             None,
             RefreshKind::Saves,
             cx,
@@ -152,8 +152,8 @@ impl LauncherApp {
         let Some(recipe) = vl_services::store::recipe_for_id(&self.snapshot.catalog, port_id)
         else {
             self.show_info(
-                "This port has no tools",
-                "ViceLauncher has no setup details for this port yet.",
+                "此移植版暂无可用工具",
+                "ViceLauncher 尚未收录此移植版的配置信息。",
             );
             cx.notify();
             return;
@@ -178,7 +178,7 @@ impl LauncherApp {
             port_id,
         );
         let Some(pid) = state.get("pid").and_then(|value| value.as_u64()) else {
-            self.show_info("This port is not running", "Start the port first.");
+            self.show_info("此移植版未运行", "请先启动移植版。");
             cx.notify();
             return;
         };
@@ -190,9 +190,9 @@ impl LauncherApp {
         match done {
             Ok(()) => self.set_status(
                 if freeze {
-                    "The game is frozen. Press Continue to go on."
+                    "游戏已暂停。点击“继续”即可恢复。"
                 } else {
-                    "The game goes on."
+                    "游戏已恢复运行。"
                 },
                 true,
                 cx,
@@ -200,9 +200,9 @@ impl LauncherApp {
             Err(error) => {
                 self.show_info(
                     if freeze {
-                        "Could not freeze the game"
+                        "无法暂停游戏"
                     } else {
-                        "Could not continue the game"
+                        "无法继续游戏"
                     },
                     error,
                 );
@@ -214,15 +214,15 @@ impl LauncherApp {
     fn open_console_or_explain(&mut self, cx: &mut Context<Self>) {
         if !self.snapshot.settings.boolean("showConsole", true) {
             self.show_info(
-                "The console is turned off",
-                "Turn on the console window under Settings, General.",
+                "控制台已关闭",
+                "请在“设置”中的“常规”页面开启控制台窗口。",
             );
         } else if vl_services::console::snapshot().is_some() {
             self.open_console(true, cx);
         } else {
             self.show_info(
-                "Nothing to show yet",
-                "The console shows what a port prints while it runs. Start a port first.",
+                "暂无内容",
+                "控制台用于显示移植版运行时的输出。请先启动一个移植版。",
             );
         }
         cx.notify();
@@ -246,10 +246,10 @@ impl LauncherApp {
                 self.snapshot.settings = settings;
                 self.reload_tools();
                 self.reload_ports();
-                self.set_status("Back to the original link", true, cx);
+                self.set_status("已恢复原始链接", true, cx);
             }
             Err(error) => {
-                self.show_info("Could not save", error.to_string());
+                self.show_info("无法保存", error.to_string());
                 cx.notify();
             }
         }
@@ -281,7 +281,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     let in_steam = app.steam.has(Some(&id));
     let ink = widgets::chart_ink(p);
     let ex = extra(p.id);
-    const FIRST: &str = "Install this port first.";
+    const FIRST: &str = "请先安装此移植版。";
     let need = |text: &str| -> String {
         if installed {
             text.to_owned()
@@ -296,17 +296,17 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
         group(
             "icons/play.svg",
             p.success,
-            "Running now",
+            "正在运行",
             vec![
                 line(
-                    "Freeze the game",
-                    "Holds the game where it is, so the PC has room for something else.",
+                    "暂停游戏",
+                    "暂停在当前进度，为其他程序腾出系统资源。",
                     true,
                     p,
                 )
                 .child(button(
                     "tools-pause",
-                    "Freeze",
+                    "暂停",
                     Some(Box::new(move |this, _, cx| {
                         this.freeze_port(&freeze, true, cx);
                     })),
@@ -315,7 +315,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 ))
                 .child(button(
                     "tools-resume",
-                    "Continue",
+                    "继续",
                     Some(Box::new(move |this, _, cx| {
                         this.freeze_port(&go_on, false, cx);
                     })),
@@ -323,13 +323,13 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                     cx,
                 )),
                 line(
-                    "Close the game",
-                    "Ends it at once. Anything not saved in the game is lost.",
+                    "关闭游戏",
+                    "立即结束游戏，所有未保存的游戏进度都会丢失。",
                     false,
                     p,
                 )
                 .child(
-                    widgets::danger_icon_button("tools-stop", "icons/stop.svg", "Close it", p)
+                    widgets::danger_icon_button("tools-stop", "icons/stop.svg", "立即关闭", p)
                         .flex_none()
                         .on_click(cx.listener(move |this, _, _, cx| this.stop_port(&stop, cx)))
                         .pad_focus(),
@@ -342,21 +342,21 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     // ---- fix and update ----
     let (check, update) = (id.clone(), id.clone());
     let mut version = line(
-        "Version",
+        "版本",
         if !installed {
             FIRST.to_owned()
         } else {
             let have = if build.is_empty() {
-                "Installed".to_owned()
+                "已安装".to_owned()
             } else {
-                format!("You have {}", vl_services::updater::short(&build))
+                format!("已安装 {}", vl_services::updater::short(&build))
             };
             if tools.update_available {
-                format!("{have}. Version {} is out.", tools.latest)
+                format!("{have}，新版本 {} 已发布。", tools.latest)
             } else if tools.latest.trim().is_empty() {
-                format!("{have}. Not checked for a newer one yet.")
+                format!("{have}，尚未检查更新。")
             } else {
-                format!("{have}. That is the newest.")
+                format!("{have}，已是最新版本。")
             }
         },
         true,
@@ -365,7 +365,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     version = if tools.update_available && installed {
         version.child(button(
             "tools-update",
-            "Update",
+            "更新",
             Some(Box::new(move |this, _, cx| this.update_now(&update, cx))),
             p,
             cx,
@@ -373,7 +373,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     } else {
         version.child(button(
             "tools-check",
-            "Check",
+            "检查",
             when(
                 installed,
                 Box::new(move |this, _, cx| this.check_port_update_action(&check, cx)),
@@ -390,15 +390,15 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
         .map(|(path, _)| path.as_str())
         .collect();
     let runtimes = match (tools.runtimes.len(), missing.len()) {
-        (0, _) => "This port brings its own files, or gets them by itself.".to_owned(),
-        (all, 0) => format!("DLSS, FSR, Direct3D and the like. All {all} files are there."),
+        (0, _) => "此移植版自带运行所需的文件，或会自行获取。".to_owned(),
+        (all, 0) => format!("DLSS、FSR、Direct3D 等共 {all} 个文件均已就绪。"),
         (_, few @ 1..=3) => format!(
-            "{} missing: {}",
+            "缺少{}：{}",
             vl_core::count_text(few, "file"),
             missing.join(", ")
         ),
         (_, many) => format!(
-            "{many} files missing: {} and {} more",
+            "缺少 {many} 个文件：{}，另有 {} 个",
             missing[..2].join(", "),
             many - 2
         ),
@@ -407,23 +407,23 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     let fix = group(
         "icons/wrench.svg",
         ink,
-        "Fix and update",
+        "修复与更新",
         vec![
             version,
             line(
-                "Repair game files",
-                need("Puts back missing links to your game files. Try this when a port will not start."),
+                "修复游戏文件",
+                need("恢复指向游戏文件的缺失链接。移植版无法启动时可以尝试此操作。"),
                 false,
                 p,
             )
             .child(button(
                 "tools-repair",
-                "Repair",
+                "修复",
                 when(
                     installed,
                     Box::new(move |this, _, cx| {
                         this.recipe_task(
-                            "Repairing links",
+                            "正在修复链接",
                             &repair,
                             cx,
                             vl_services::install::repair_links,
@@ -433,14 +433,14 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 p,
                 cx,
             )),
-            line("Runtime files", need(&runtimes), false, p).child(button(
+            line("运行库文件", need(&runtimes), false, p).child(button(
                 "tools-runtimes",
-                if missing.is_empty() { "Check" } else { "Get them" },
+                if missing.is_empty() { "检查" } else { "下载缺失文件" },
                 when(
                     installed && !tools.runtimes.is_empty(),
                     Box::new(move |this, _, cx| {
                         this.recipe_task(
-                            "Checking runtime files",
+                            "正在检查运行库文件",
                             &check_runtimes,
                             cx,
                             vl_services::install::check_runtimes,
@@ -451,11 +451,11 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 cx,
             )),
             line(
-                "Prepare shaders",
+                "准备着色器",
                 need(if tools.shaders_prepared {
-                    "Done for this version. Run it again after changing graphics drivers."
+                    "当前版本的着色器已准备好。更换显卡驱动后请重新运行。"
                 } else {
-                    "Not done for this version yet. It takes a while, and the game stutters less after it."
+                    "当前版本的着色器尚未准备好。准备过程需要一些时间，完成后可减少游戏卡顿。"
                 }),
                 false,
                 p,
@@ -463,15 +463,15 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
             .child(button(
                 "tools-shaders",
                 if tools.shaders_prepared {
-                    "Run again"
+                    "重新运行"
                 } else {
-                    "Prepare"
+                    "准备"
                 },
                 when(
                     installed,
                     Box::new(move |this, _, cx| {
                         this.recipe_task(
-                            "Preparing shaders",
+                            "正在准备着色器",
                             &shaders,
                             cx,
                             vl_services::install::prepare_shaders,
@@ -482,18 +482,18 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 cx,
             )),
             line(
-                "See what went wrong",
+                "排查问题",
                 if tools.logs.is_empty() {
-                    "The latest log shows up here after the first start."
+                    "首次启动后可在此查看最新日志。"
                 } else {
-                    "The latest log, or the console with what the port prints right now."
+                    "查看最新日志，或打开控制台查看移植版的实时输出。"
                 },
                 false,
                 p,
             )
             .child(button(
                 "tools-open-latest-log",
-                "Latest log",
+                "最新日志",
                 when(
                     !tools.logs.is_empty(),
                     Box::new(move |this, _, cx| this.open_latest_log(&log, cx)),
@@ -503,7 +503,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
             ))
             .child(button(
                 "tools-console",
-                "Console",
+                "控制台",
                 Some(Box::new(|this, _, cx| this.open_console_or_explain(cx))),
                 p,
                 cx,
@@ -517,17 +517,17 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     let saves = group(
         "icons/save.svg",
         ex.chart2,
-        "Saves",
+        "存档",
         vec![
             line(
-                "Save manager",
-                need("Keep several saves, go back to an older one and see story progress."),
+                "存档管理",
+                need("保存多个存档、恢复旧存档并查看剧情进度。"),
                 true,
                 p,
             )
             .child(button(
                 "tools-save-manager",
-                "Open",
+                "打开",
                 when(
                     installed,
                     Box::new(move |this, _, _| this.open_save_manager(&manager)),
@@ -536,14 +536,14 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 cx,
             )),
             line(
-                "Copy saves out",
-                "Packs this port's saves into one zip file.",
+                "导出存档",
+                "将此移植版的存档打包到一个 ZIP 文件中。",
                 false,
                 p,
             )
             .child(button(
                 "tools-export-saves",
-                "Export zip",
+                "导出 ZIP",
                 Some(Box::new(move |this, _, cx| {
                     let root = this.snapshot.local_root.clone();
                     let settings = this.snapshot.settings.clone();
@@ -551,7 +551,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                     let id = export.clone();
                     this.start_task(
                         "tools",
-                        "Exporting saves",
+                        "正在导出存档",
                         None,
                         RefreshKind::None,
                         cx,
@@ -566,19 +566,19 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 cx,
             )),
             line(
-                "Bring saves in",
-                "The saves you have now are backed up first. You can also drop a zip on this window.",
+                "导入存档",
+                "导入前会自动备份当前存档。也可以将 ZIP 文件拖到此窗口。",
                 false,
                 p,
             )
             .child(button(
                 "tools-import-saves-zip",
-                "From zip",
+                "从 ZIP 导入",
                 Some(Box::new(move |this, _, cx| {
                     let id = zip.clone();
                     this.pick_file_then(
-                        "Import saves from a zip",
-                        &[("Save zip", &["zip"])],
+                        "从 ZIP 文件导入存档",
+                        &[("存档压缩包", &["zip"])],
                         cx,
                         move |this, source, cx| this.import_saves_from(&id, source, cx),
                     );
@@ -588,11 +588,11 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
             ))
             .child(button(
                 "tools-import-saves-folder",
-                "From folder",
+                "从文件夹导入",
                 Some(Box::new(move |this, _, cx| {
                     let id = folder.clone();
                     this.pick_folder_then(
-                        "Import saves from a folder",
+                        "从文件夹导入存档",
                         None,
                         cx,
                         move |this, source, cx| this.import_saves_from(&id, source, cx),
@@ -622,20 +622,20 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     let start = group(
         "icons/sliders.svg",
         ex.chart3,
-        "How it starts",
+        "启动设置",
         vec![
             line(
-                "Presets",
+                "预设",
                 match tools.prefs.active_preset.trim() {
-                    "" => "Keep options, arguments and variables together under a name.".to_owned(),
-                    name => format!("Using {name}."),
+                    "" => "为一组选项、启动参数和环境变量命名并保存。".to_owned(),
+                    name => format!("正在使用 {name}。"),
                 },
                 true,
                 p,
             )
             .child(button(
                 "tools-presets",
-                "Open",
+                "打开",
                 Some(Box::new(move |this, _, cx| {
                     this.open_options(&presets_id, cx);
                     if let Some(view) = this.options_view.as_mut() {
@@ -646,26 +646,26 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 cx,
             )),
             line(
-                "Launch arguments",
+                "启动参数",
                 if args.is_empty() {
-                    "Extra words passed to the port when it starts. None set.".to_owned()
+                    "启动时传递给移植版的附加参数。当前未设置。".to_owned()
                 } else {
-                    format!("Now: {args}")
+                    format!("当前：{args}")
                 },
                 false,
                 p,
             )
             .child(button(
                 "tools-edit-args",
-                "Change",
+                "修改",
                 Some(Box::new(move |this, window, cx| {
                     this.open_dialog(
                         DialogState::prompt(
-                            "Launch arguments",
-                            "Added after the port's own arguments, unless a preset replaces them.",
-                            &["Arguments"],
+                            "启动参数",
+                            "这些参数会附加到移植版自带的参数之后，除非预设将其替换。",
+                            &["参数"],
                             &[&args],
-                            "Save",
+                            "保存",
                             DialogAction::LaunchArgs {
                                 port_id: args_id.clone(),
                             },
@@ -678,25 +678,25 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 cx,
             )),
             line(
-                "Environment variables",
+                "环境变量",
                 match tools.prefs.env.len() {
-                    0 => "Settings some guides ask for, written as NAME=value. None set.".to_owned(),
-                    1 => "1 variable set for this port.".to_owned(),
-                    count => format!("{count} variables set for this port."),
+                    0 => "部分指南会要求设置环境变量，格式为 NAME=value。当前未设置。".to_owned(),
+                    1 => "此移植版已设置 1 个环境变量。".to_owned(),
+                    count => format!("此移植版已设置 {count} 个环境变量。"),
                 },
                 false,
                 p,
             )
             .child(button(
                 "tools-edit-env",
-                "Change",
+                "修改",
                 Some(Box::new(move |this, window, cx| {
                     let mut dialog = DialogState::prompt(
-                        "Environment variables",
-                        "One NAME=value on each line. Enter adds a line, Ctrl+Enter saves.",
-                        &["Variables"],
+                        "环境变量",
+                        "每行填写一个 NAME=value。按 Enter 换行，按 Ctrl+Enter 保存。",
+                        &["变量"],
                         &[&env_text],
-                        "Save",
+                        "保存",
                         DialogAction::EnvVars {
                             port_id: env_id.clone(),
                         },
@@ -711,26 +711,26 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 cx,
             )),
             line(
-                "Shader command",
+                "着色器命令",
                 if shader_exe.trim().is_empty() {
-                    "Only for ports that do not bring their own way to prepare shaders.".to_owned()
+                    "仅适用于无法自行准备着色器的移植版。".to_owned()
                 } else {
-                    format!("Now: {} {}", shader_exe.trim(), shader_args.trim())
+                    format!("当前：{} {}", shader_exe.trim(), shader_args.trim())
                 },
                 false,
                 p,
             )
             .child(button(
                 "tools-edit-shader",
-                "Change",
+                "修改",
                 Some(Box::new(move |this, window, cx| {
                     this.open_dialog(
                         DialogState::prompt(
-                            "Shader command",
-                            "Prepare shaders runs this program when the port has no way of its own.",
-                            &["Program", "Arguments"],
+                            "着色器命令",
+                            "移植版没有内置准备方式时，点击“准备着色器”将运行此程序。",
+                            &["程序", "参数"],
                             &[&shader_exe, &shader_args],
-                            "Save",
+                            "保存",
                             DialogAction::ShaderCommand {
                                 port_id: shader_id.clone(),
                             },
@@ -751,17 +751,17 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     let shortcuts = group(
         "icons/arrow-up-right.svg",
         ex.chart1,
-        "Start it from somewhere else",
+        "其他启动方式",
         vec![
             line(
-                "Desktop shortcut",
-                need("Starts this port without opening ViceLauncher first."),
+                "桌面快捷方式",
+                need("可以直接启动此移植版，无需先打开 ViceLauncher。"),
                 true,
                 p,
             )
             .child(button(
                 "tools-shortcut",
-                "Create",
+                "创建",
                 when(
                     installed,
                     Box::new(move |this, _, cx| this.open_desktop_shortcut(&shortcut, cx)),
@@ -770,18 +770,18 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 cx,
             )),
             line(
-                "Steam library",
+                "Steam 库",
                 if in_steam {
-                    "This port is in your Steam library.".to_owned()
+                    "此移植版已加入 Steam 库。".to_owned()
                 } else {
-                    need("Shows this port in Steam with artwork. Restart Steam to see it.")
+                    need("将移植版及其封面添加到 Steam，重启 Steam 后即可查看。")
                 },
                 false,
                 p,
             )
             .child(button(
                 "tools-steam",
-                if in_steam { "Take out" } else { "Add" },
+                if in_steam { "移除" } else { "添加" },
                 when(
                     installed || in_steam,
                     Box::new(move |this, _, cx| this.toggle_steam(Some(&steam), cx)),
@@ -798,20 +798,20 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     let change_folder = id.clone();
     let own = vl_services::store::own_copy(settings, &id);
     let place = match &own {
-        Some(own) => format!("Your own copy: {}", own.folder.display()),
-        None => need("Where this port is installed."),
+        Some(own) => format!("本地副本：{}", own.folder.display()),
+        None => need("此移植版的安装位置。"),
     };
     let can_move = vl_services::store::recipe_for_id(&app.snapshot.catalog, &id)
         .is_some_and(|recipe| vl_services::own_ports::supported(&recipe));
     let mut folders = vec![
-        line("Port files", place, true, p)
+        line("移植版文件", place, true, p)
             .children(can_move.then(|| {
                 button(
                     "tools-own-folder",
                     if own.is_some() {
-                        "Change"
+                        "修改"
                     } else {
-                        "Use my copy"
+                        "使用本地副本"
                     },
                     Some(Box::new(move |this, _, cx| {
                         this.pick_port_folder(&change_folder, cx);
@@ -822,7 +822,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
             }))
             .child(button(
                 "tools-open-port",
-                "Open",
+                "打开",
                 when(
                     installed || own.is_some(),
                     Box::new(move |this, _, cx| this.open_port_folder(&port_folder, cx)),
@@ -832,32 +832,32 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
             )),
     ];
     for (button_id, title, dir) in [
-        ("tools-open-saves", "Saves", save_dir),
-        ("tools-open-logs", "Logs", logs_dir),
-        ("tools-open-reports", "Session reports", reports_dir),
-        ("tools-open-exports", "Exported saves", exports_dir),
+        ("tools-open-saves", "存档", save_dir),
+        ("tools-open-logs", "日志", logs_dir),
+        ("tools-open-reports", "游戏报告", reports_dir),
+        ("tools-open-exports", "已导出的存档", exports_dir),
     ] {
         folders.push(
             line(title, dir.display().to_string(), false, p).child(button(
                 button_id,
-                "Open",
+                "打开",
                 Some(Box::new(move |this, _, cx| this.open_tool_folder(&dir, cx))),
                 p,
                 cx,
             )),
         );
     }
-    let folders = group("icons/folder.svg", p.warn, "Folders", folders, p);
+    let folders = group("icons/folder.svg", p.warn, "文件夹", folders, p);
 
     // ---- where it comes from ----
     let custom = tools.repo_override.trim().to_owned();
     let (change, original) = (id.clone(), id.clone());
     let mut link = line(
-        "Download link",
+        "下载链接",
         if custom.is_empty() {
-            "Uses the port's own project page. Change it when the project has moved.".to_owned()
+            "默认使用移植版的项目主页。项目迁移后可在这里修改链接。".to_owned()
         } else {
-            format!("Now: {custom}")
+            format!("当前：{custom}")
         },
         true,
         p,
@@ -865,7 +865,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     if !custom.is_empty() {
         link = link.child(button(
             "tools-repo-clear",
-            "Use original",
+            "恢复原链接",
             Some(Box::new(move |this, _, cx| {
                 this.clear_repo_override(&original, cx);
             })),
@@ -876,18 +876,18 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     let source = group(
         "icons/github.svg",
         ink,
-        "Where it comes from",
+        "下载来源",
         vec![link.child(button(
             "tools-repo-change",
-            "Change",
+            "修改",
             Some(Box::new(move |this, window, cx| {
                 this.open_dialog(
                     DialogState::prompt(
-                        "Download link",
-                        "The project as owner/name, or its full address. Leave it empty to use the original.",
-                        &["Project"],
+                        "下载链接",
+                        "填写“所有者/仓库名”或完整网址，留空则使用原始链接。",
+                        &["项目"],
                         &[&custom],
-                        "Save",
+                        "保存",
                         DialogAction::RepoOverride {
                             port_id: change.clone(),
                         },
@@ -939,11 +939,11 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
         .child(content.w_full().max_w(px(1240.0)));
 
     let chip = if running {
-        widgets::status_chip("Running", widgets::Tone::Success, p)
+        widgets::status_chip("运行中", widgets::Tone::Success, p)
     } else if installed {
-        widgets::status_chip("Installed", widgets::Tone::Success, p)
+        widgets::status_chip("已安装", widgets::Tone::Success, p)
     } else {
-        widgets::status_chip("Not installed", widgets::Tone::Neutral, p)
+        widgets::status_chip("未安装", widgets::Tone::Neutral, p)
     };
     port_screen::frame(app, Part::Tools, &id, vec![chip], body, p, cx)
 }

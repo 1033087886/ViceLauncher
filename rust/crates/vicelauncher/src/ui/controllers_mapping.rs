@@ -29,7 +29,7 @@ fn choice(
     div()
         .id(SharedString::from(format!("map-{input:?}-{target:?}")))
         .role(Role::Button)
-        .aria_label(SharedString::from(format!("Send {}", target.describe())))
+        .aria_label(SharedString::from(format!("发送 {}", target.describe())))
         .cursor_pointer()
         .min_w(px(36.0))
         .h(px(28.0))
@@ -58,11 +58,11 @@ fn chosen(app: &LauncherApp) -> InputId {
 
 /// The keys in the order people look for them.
 const KEY_GROUPS: [(&str, std::ops::Range<usize>); 5] = [
-    ("ARROWS AND COMMON KEYS", 48..60),
-    ("LETTERS", 0..26),
-    ("NUMBERS", 26..36),
-    ("FUNCTION KEYS", 36..48),
-    ("OTHER KEYS", 60..66),
+    ("方向键和常用键", 48..60),
+    ("字母键", 0..26),
+    ("数字键", 26..36),
+    ("功能键", 36..48),
+    ("其他按键", 60..66),
 ];
 
 /// Beside the list: the chosen button on the controller, what it does, and what it could do.
@@ -106,7 +106,7 @@ pub fn editor(
             keys
         }
         2 => div().child(widgets::meta_text(
-            "Pressing this button does nothing in games.",
+            "游戏中按下此键不会触发任何操作。",
             p,
         )),
         _ => {
@@ -127,7 +127,7 @@ pub fn editor(
                 .gap(px(8.0))
                 .child(buttons)
                 .child(widgets::meta_text(
-                    "Games see an Xbox controller, so these are its button names.",
+                    "游戏会将手柄识别为 Xbox 手柄，因此这里显示 Xbox 的按键名称。",
                     p,
                 ))
         }
@@ -166,7 +166,7 @@ pub fn editor(
         )
         .child(
             div()
-                .child(widgets::eyebrow("BUTTON", p))
+                .child(widgets::eyebrow("按键", p))
                 .child(
                     div()
                         .text_size(px(24.0))
@@ -176,9 +176,9 @@ pub fn editor(
                 )
                 .child(widgets::meta_text(
                     if changed {
-                        format!("In games it is now {}", current.describe())
+                        format!("游戏中已映射为 {}", current.describe())
                     } else {
-                        "Works as normal in games".to_owned()
+                        "游戏中使用默认功能".to_owned()
                     },
                     p,
                 )),
@@ -186,9 +186,9 @@ pub fn editor(
         .child(div().flex().child(segments(
             "mapping-kind",
             &[
-                ("Button", tab == 0),
-                ("Keyboard key", tab == 1),
-                ("Off", tab == 2),
+                ("手柄按键", tab == 0),
+                ("键盘按键", tab == 1),
+                ("关闭", tab == 2),
             ],
             p,
             cx,
@@ -204,7 +204,7 @@ pub fn editor(
         .when(changed, |side| {
             side.child(
                 div().flex().child(
-                    widgets::secondary_button("mapping-one-normal", "Back to normal", p)
+                    widgets::secondary_button("mapping-one-normal", "恢复默认", p)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.controller_target_tab = None;
                             this.set_controller_mapping(input, usual, cx);
@@ -231,7 +231,7 @@ fn button_row(
         .id(SharedString::from(format!("map-row-{}", input.index())))
         .role(Role::Button)
         .aria_label(SharedString::from(format!(
-            "{} is {}",
+            "{} 映射为 {}",
             input.label(kind),
             target.describe()
         )))
@@ -286,9 +286,9 @@ fn quick_changes(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
     row = row.child(accent_button(
         "mapping-find",
         if finding {
-            "Press it now (click to cancel)"
+            "现在按下按键（点击取消）"
         } else {
-            "Choose by pressing the button"
+            "按下手柄按键来选择"
         },
         p,
         cx,
@@ -298,7 +298,7 @@ fn quick_changes(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
     let swaps: [(&'static str, &'static str, Pairs); 2] = [
         (
             "mapping-swap-face",
-            "Swap A with B and X with Y",
+            "交换 A 与 B、X 与 Y",
             &[
                 (InputId::South, InputId::East),
                 (InputId::West, InputId::North),
@@ -306,7 +306,7 @@ fn quick_changes(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
         ),
         (
             "mapping-swap-shoulders",
-            "Swap bumpers with triggers",
+            "对调肩键和扳机",
             &[(InputId::L1, InputId::L2), (InputId::R1, InputId::R2)],
         ),
     ];
@@ -324,7 +324,7 @@ fn quick_changes(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
     }
     if !app.controller_draft.mappings.is_empty() {
         row = row.child(
-            widgets::ghost_button("mapping-normal", "All back to normal", p)
+            widgets::ghost_button("mapping-normal", "全部恢复默认", p)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.controller_draft.mappings.clear();
                     this.controller_picker = None;
@@ -348,13 +348,13 @@ pub fn render(
         .flex_col()
         .gap(px(12.0))
         .child(quick_changes(app, p, cx));
-    for group in [
-        "Face buttons",
-        "D-pad",
-        "Bumpers and triggers",
-        "Stick clicks",
-        "System buttons",
-        "Extra buttons",
+    for (group, heading) in [
+        ("Face buttons", "正面按键"),
+        ("D-pad", "方向键"),
+        ("Bumpers and triggers", "肩键和扳机"),
+        ("Stick clicks", "摇杆按键"),
+        ("System buttons", "系统按键"),
+        ("Extra buttons", "附加按键"),
     ] {
         // An input this pad lacks is only listed while something is mapped to it.
         let inputs: Vec<InputId> = InputId::ALL
@@ -372,7 +372,7 @@ pub fn render(
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .child(widgets::eyebrow(group.to_uppercase(), p));
+            .child(widgets::eyebrow(heading, p));
         // Two to a line; the chosen one is changed on the right.
         for pair in inputs.chunks(2) {
             let mut line = div().flex().gap(px(8.0));

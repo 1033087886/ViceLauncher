@@ -54,7 +54,7 @@ fn verdict_name(verdict: i64) -> &'static str {
     VERDICTS
         .iter()
         .find(|(score, _)| *score == verdict)
-        .map_or("Not rated", |(_, label)| label)
+        .map_or("暂无评分", |(_, label)| label)
 }
 
 fn figure(value: String, label: impl Into<SharedString>, p: &Palette) -> Div {
@@ -116,9 +116,9 @@ pub fn hardware_box(
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(p.text))
                     .child(if typical.is_some() {
-                        "Users with your hardware typically get:"
+                        "相近硬件配置下的典型表现"
                     } else {
-                        "What other players say"
+                        "其他玩家的评价"
                     }),
             )
             .when(count > 0, |row| {
@@ -127,8 +127,8 @@ pub fn hardware_box(
                         "port-reviews",
                         "icons/star.svg",
                         match count {
-                            1 => "Read the review".to_owned(),
-                            count => format!("Read all {count} reviews"),
+                            1 => "查看评价".to_owned(),
+                            count => format!("查看全部 {count} 条评价"),
                         },
                         p,
                     )
@@ -153,22 +153,22 @@ pub fn hardware_box(
     };
     let mut figures = div().mt(px(12.0)).flex().flex_wrap().gap(px(20.0));
     figures = figures.child(figure(
-        format!("{:.0} fps", fps.middle),
-        format!("Typical, {}", count_text(fps.count, "report")),
+        format!("{:.0} FPS", fps.middle),
+        format!("典型帧率，来自 {}", count_text(fps.count, "report")),
         p,
     ));
     if fps.high - fps.low >= 1.0 {
         figures = figures.child(figure(
-            format!("{:.0} to {:.0}", fps.low, fps.high),
-            "Usual range",
+            format!("{:.0} 至 {:.0}", fps.low, fps.high),
+            "常见帧率范围",
             p,
         ));
     }
     if let Some(low) = typical.low1 {
-        figures = figures.child(figure(format!("{low:.0} fps"), "1% low", p));
+        figures = figures.child(figure(format!("{low:.0} FPS"), "1% 低帧", p));
     }
     if let Some(verdict) = typical.verdict {
-        figures = figures.child(figure(format!("{verdict:.1} / 5"), "Rating", p));
+        figures = figures.child(figure(format!("{verdict:.1} / 5"), "评分", p));
     }
     card = card.child(figures);
     if !typical.issues.is_empty() {
@@ -176,10 +176,10 @@ pub fn hardware_box(
             .issues
             .iter()
             .take(3)
-            .map(|(id, held)| format!("{} ({held} of {})", label_of(&ISSUES, id), typical.reviews))
+            .map(|(id, held)| format!("{}（{held}/{}）", label_of(&ISSUES, id), typical.reviews))
             .collect::<Vec<_>>()
-            .join(", ");
-        card = card.child(note(format!("Most reported: {common}")));
+            .join("、");
+        card = card.child(note(format!("常见问题：{common}")));
     }
     let mut from = Vec::new();
     if typical.reviews > 0 {
@@ -189,12 +189,12 @@ pub fn hardware_box(
         from.push(count_text(typical.runs, "measured session"));
     }
     Some(card.child(note(format!(
-        "From {} on the Vice Board with {}. Settings and resolution differ between players.",
-        from.join(" and "),
+        "数据来自 Vice Board 的 {}，所用显卡为 {}。各玩家的设置和分辨率可能不同。",
+        from.join("和"),
         if typical.similar {
-            format!("your {gpu} or a card close to it")
+            format!("{gpu} 或性能相近的显卡")
         } else {
-            format!("your {gpu}")
+            format!("与你相同的 {gpu}")
         }
     ))))
 }
@@ -202,13 +202,13 @@ pub fn hardware_box(
 fn review_row(review: &Review, first: bool, p: &Palette) -> Div {
     let mut facts = Vec::new();
     if let Some(fps) = review.fps {
-        facts.push(format!("{fps:.0} fps"));
+        facts.push(format!("{fps:.0} FPS"));
     }
     if !review.resolution.is_empty() {
         facts.push(review.resolution.clone());
     }
     if !review.reached.is_empty() {
-        facts.push(format!("Reached: {}", label_of(&STAGES, &review.reached)));
+        facts.push(format!("进度：{}", label_of(&STAGES, &review.reached)));
     }
     let issues: Vec<String> = review
         .issues
@@ -266,10 +266,10 @@ fn review_row(review: &Review, first: bool, p: &Palette) -> Div {
                 ),
         )
         .when(!issues.is_empty(), |row| {
-            row.child(small(format!("Problems: {}", issues.join(", "))))
+            row.child(small(format!("问题：{}", issues.join("、"))))
         })
         .child(small(format!(
-            "{}  \u{b7}  {}  \u{b7}  {} GB RAM  \u{b7}  {system}",
+            "{}  \u{b7}  {}  \u{b7}  {} GB 内存  \u{b7}  {system}",
             review.gpu, review.cpu, review.ram_gb
         )))
 }
@@ -292,8 +292,8 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
 
     let mut filters = div().flex().gap(px(8.0));
     for (at, (label, only_mine)) in [
-        (format!("All ({total})"), false),
-        (format!("Your card ({own})"), true),
+        (format!("全部（{total}）"), false),
+        (format!("同型号显卡（{own}）"), true),
     ]
     .into_iter()
     .enumerate()
@@ -320,7 +320,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     if list.is_empty() {
         rows = rows.child(widgets::empty_note(
             "icons/star.svg",
-            "Nobody with your card has reviewed this port yet.",
+            "使用同型号显卡的玩家还没有评价过此移植版。",
             p,
         ));
     }
@@ -333,7 +333,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 widgets::action_button(
                     "reviews-more",
                     None,
-                    format!("Show {} more", left.min(PAGE)),
+                    format!("再显示 {} 条", left.min(PAGE)),
                     false,
                     p,
                 )
@@ -384,10 +384,10 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                                 .text_size(px(20.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(p.text))
-                                .child(format!("Reviews of {}", view.port_name)),
+                                .child(format!("{} 的评价", view.port_name)),
                         )
                         .child(
-                            widgets::action_button("reviews-close", None, "Close", false, p)
+                            widgets::action_button("reviews-close", None, "关闭", false, p)
                                 .on_click(cx.listener(|this, _, _, cx| this.close_reviews(cx)))
                                 .pad_focus(),
                         ),

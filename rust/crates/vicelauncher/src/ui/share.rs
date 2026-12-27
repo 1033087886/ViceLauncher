@@ -47,8 +47,8 @@ fn toggle(shots: &mut [ShareShot], index: usize) -> bool {
 
 pub(super) fn shot_caption(at: Option<f64>, index: usize) -> String {
     match at {
-        Some(at) if at >= 0.0 => format!("{} into the session", sessions::clock_text(at)),
-        _ => format!("Screenshot {}", index + 1),
+        Some(at) if at >= 0.0 => format!("开始后 {} 时的截图", sessions::clock_text(at)),
+        _ => format!("截图 {}", index + 1),
     }
 }
 
@@ -62,8 +62,8 @@ impl LauncherApp {
             == Some(true);
         if !share_on {
             self.show_info(
-                "Sharing is off",
-                "Turn on “Share anonymous counts and reviews with the Vice Board” on the General page of Settings before sharing a session.",
+                "尚未开启分享",
+                "分享游戏记录前，请在“设置”→“常规”中开启“与 Vice Board 分享匿名统计数据和评价”。",
             );
             cx.notify();
             return;
@@ -108,12 +108,12 @@ impl LauncherApp {
         let task = format!("share:{}", view.report.key);
         self.start_task(
             &task,
-            "Sharing the session",
+            "正在分享游戏记录",
             None,
             RefreshKind::None,
             cx,
             move |reporter| {
-                reporter.progress(None, "Sending the report");
+                reporter.progress(None, "正在发送报告");
                 let shots: Vec<SessionShot> = view
                     .shots
                     .iter()
@@ -143,14 +143,14 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
     let part = |index: usize| machine.get(index).copied().unwrap_or("—").to_owned();
     let facts = [
         (
-            "LAUNCHER",
+            "启动器",
             format!("ViceLauncher {}", env!("CARGO_PKG_VERSION")),
         ),
-        ("PLAYTIME", report.duration_text.clone()),
-        ("SYSTEM", vl_services::board::os_name().to_owned()),
+        ("游戏时长", report.duration_text.clone()),
+        ("系统", vl_services::board::os_name().to_owned()),
         ("GPU", part(0)),
         ("CPU", part(1)),
-        ("RAM", part(2)),
+        ("内存", part(2)),
     ];
     let mut grid = widgets::panel_card(p, 16.0)
         .w_full()
@@ -178,18 +178,18 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
     };
     let picked = view.shots.iter().filter(|shot| shot.picked).count();
     let count = if view.shots.is_empty() {
-        "none kept".to_owned()
+        "暂无截图".to_owned()
     } else if picked == 0 {
-        format!("{} kept", view.shots.len())
+        format!("已保存 {} 张", view.shots.len())
     } else {
-        format!("{picked} of {MOST} ticked")
+        format!("已选 {picked}/{MOST} 张")
     };
     let shots: AnyElement = if view.shots.is_empty() {
         widgets::panel_card(p, 16.0)
             .px(px(16.0))
             .py(px(12.0))
             .child(widgets::meta_text(
-                "This session has no screenshots. The launcher takes them while a port runs; choose how often in Settings, Statistics.",
+                "本次游戏没有截图。启动器会在移植版运行时自动截图，可以在“设置”→“统计”中调整截图间隔。",
                 p,
             ))
             .into_any_element()
@@ -249,7 +249,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                             .is_none_or(|view| toggle(&mut view.shots, index));
                         if !ok {
                             this.set_status(
-                                "Five screenshots is the most a report carries.",
+                                "每份报告最多可附带 5 张截图。",
                                 true,
                                 cx,
                             );
@@ -269,7 +269,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             div()
                 .text_size(px(24.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child("Share this session"),
+                .child("分享本次游戏记录"),
         )
         .child(
             widgets::meta_text(
@@ -280,16 +280,20 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         )
         .child(
             widgets::meta_text(
-                format!("{} · build {}", report.duration_text, report.build),
+                format!(
+                    "{} · 版本 {}",
+                    report.duration_text,
+                    if report.build == "unknown" { "未知" } else { report.build.as_str() }
+                ),
                 p,
             )
             .mt(px(4.0)),
         )
-        .child(heading("What goes with it").mt(px(24.0)).mb(px(8.0)))
+        .child(heading("分享内容").mt(px(24.0)).mb(px(8.0)))
         .child(grid)
         .child(
             widgets::meta_text(
-                "Anonymous only: port reports are sent under a random install id. No account, name, file path, save or game folder is sent, and anonymous sharing has to be on.",
+                "分享前需开启匿名分享。移植版报告会使用随机生成的安装 ID 发送，内容不含账号、姓名、文件路径、存档或游戏文件夹。",
                 p,
             )
             .text_size(px(11.0))
@@ -302,13 +306,13 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(heading("Screenshots"))
+                .child(heading("截图"))
                 .child(widgets::meta_text(count, p)),
         )
         .when(!view.shots.is_empty(), |card| {
             card.child(
                 widgets::meta_text(
-                    "Tick up to five. Only the ticked frames are sent; every screenshot stays on this PC.",
+                    "最多勾选 5 张。仅发送勾选的截图，所有截图仍会保存在本机。",
                     p,
                 )
                 .text_size(px(11.0))
@@ -324,13 +328,13 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 .justify_end()
                 .gap(px(8.0))
                 .child(
-                    widgets::ghost_button_sized("share-cancel", "Cancel", p, 12.5, 12.0, 6.0)
+                    widgets::ghost_button_sized("share-cancel", "取消", p, 12.5, 12.0, 6.0)
                         .on_click(cx.listener(|this, _, _, cx| this.close_share(cx)))
                         .pad_focus(),
                 )
                 .child(app.primary_button_ext(
                     "share-send",
-                    "Share report",
+                    "分享报告",
                     None,
                     p,
                     13.0,
@@ -363,6 +367,6 @@ mod tests {
         assert!(!toggle(&mut shots, 5), "a sixth is refused");
         assert!(toggle(&mut shots, 0), "unticking always works");
         assert!(toggle(&mut shots, 5));
-        assert_eq!(shot_caption(Some(-1.0), 2), "Screenshot 3");
+        assert_eq!(shot_caption(Some(-1.0), 2), "截图 3");
     }
 }

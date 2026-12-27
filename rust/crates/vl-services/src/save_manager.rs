@@ -130,7 +130,7 @@ impl SaveManagerView {
                     let progress = crate::save_progress::scan_zip(&path).progress_text();
                     Some(SaveSlotRow {
                         name: if name.is_empty() {
-                            "Save".to_owned()
+                            "存档".to_owned()
                         } else {
                             name
                         },
@@ -157,12 +157,17 @@ impl SaveManagerView {
                 let created_raw = text(&backup, "created");
                 let reason = text(&backup, "reason");
                 let bytes = backup.get("bytes").and_then(Value::as_u64).unwrap_or(0);
-                let name = if reason.trim().is_empty() {
-                    "Automatic backup".to_owned()
-                } else {
-                    capitalize(reason.trim())
+                let name = match reason.trim() {
+                    "" => "自动备份".to_owned(),
+                    "before play" => "游戏开始前".to_owned(),
+                    "after play" => "游戏结束后".to_owned(),
+                    "before update" => "更新前".to_owned(),
+                    "before uninstall" => "卸载前".to_owned(),
+                    "before save sync" => "同步存档前".to_owned(),
+                    "recovered backup" => "已找回的备份".to_owned(),
+                    other => capitalize(other),
                 };
-                let detail = slot_detail(&created_raw, bytes, &reason);
+                let detail = slot_detail(&created_raw, bytes, "");
                 let progress = crate::save_progress::scan_zip(&path).progress_text();
                 Some(SaveSlotRow {
                     name,
@@ -192,7 +197,7 @@ impl SaveManagerView {
                     let name = path
                         .file_stem()
                         .and_then(|stem| stem.to_str())
-                        .unwrap_or("Save")
+                        .unwrap_or("存档")
                         .to_owned();
                     if !seen.insert(name.to_lowercase()) {
                         continue;
@@ -205,9 +210,9 @@ impl SaveManagerView {
                         .map(|span| date_text(span.as_secs() as i64))
                         .unwrap_or_default();
                     let detail = if made.is_empty() {
-                        format!("Made · {}", size_text(bytes))
+                        format!("创建时间未知 · {}", size_text(bytes))
                     } else {
-                        format!("Made {made} · {}", size_text(bytes))
+                        format!("创建于 {made} · {}", size_text(bytes))
                     };
                     premades.push(SaveSlotRow {
                         name,
@@ -228,7 +233,7 @@ impl SaveManagerView {
         if premades.is_empty() && assets.is_some() {
             premades.extend(online_premades().into_iter().map(|save| SaveSlotRow {
                 name: save.name,
-                detail: format!("Downloads {} when you add it", size_text(save.bytes)),
+                detail: format!("添加时将下载 {}", size_text(save.bytes)),
                 created: String::new(),
                 archive: String::new(),
                 other_port: String::new(),
@@ -266,7 +271,7 @@ impl SaveManagerView {
                     }
                     let name = text(&slot, "name");
                     let name = if name.is_empty() {
-                        "Save".to_owned()
+                        "存档".to_owned()
                     } else {
                         name
                     };
@@ -356,7 +361,7 @@ impl SaveManagerView {
             let mut row = SaveSyncPortRow {
                 port_id: id.clone(),
                 port_name: shown_name,
-                label: "Not chosen".to_owned(),
+                label: "尚未选择".to_owned(),
                 key: String::new(),
                 missing: false,
             };
@@ -372,7 +377,7 @@ impl SaveManagerView {
                     Some(choice) => row.label = choice.label.clone(),
                     None => {
                         row.missing = true;
-                        row.label = "Chosen save is missing. Pick another".to_owned();
+                        row.label = "所选存档已丢失，请重新选择".to_owned();
                     }
                 }
             }
@@ -468,7 +473,11 @@ fn slot_detail(created_raw: &str, bytes: u64, note: &str) -> String {
     let created = display_time(created_raw);
     let mut parts = vec![created, size_text(bytes)];
     if !note.trim().is_empty() {
-        parts.push(note.trim().to_owned());
+        let shown = match note.trim() {
+            "Pre-made save." => "预制存档",
+            other => other,
+        };
+        parts.push(shown.to_owned());
     }
     parts.retain(|part| !part.is_empty());
     parts.join(" · ")
@@ -526,7 +535,7 @@ fn save_folder(
     let folder = crate::saves_ops::folder_for(local_root, settings, port_id, recipe);
     let folder = folder.display();
     if crate::saves_ops::chosen_save_folder(local_root, settings, port_id).is_some() {
-        (format!("{folder}  (chosen by you)"), true)
+        (format!("{folder}（手动指定）"), true)
     } else {
         (folder.to_string(), false)
     }
@@ -555,7 +564,7 @@ fn display_time(raw: &str) -> String {
     } else {
         raw.trim()
     };
-    if raw.len() < 16 || raw.as_bytes().get(4) != Some(&b'-') {
+    if !raw.get(..16).is_some_and(|stamp| stamp.is_ascii()) || raw.as_bytes().get(4) != Some(&b'-') {
         return raw.to_owned();
     }
     let year = &raw[0..4];
@@ -566,14 +575,14 @@ fn display_time(raw: &str) -> String {
     let Some(month_name) = MONTHS.get(month.saturating_sub(1)) else {
         return raw.to_owned();
     };
-    format!("{day} {month_name} {year}, {hour}:{minute}")
+    format!("{year}年{month_name}{day}日 {hour}:{minute}")
 }
 
 const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月",
 ];
 
-/// Local calendar date from Unix seconds, e.g. "20 Dec 2026".
+/// Local calendar date from Unix seconds, e.g. "2026年12月20日".
 pub(crate) fn date_text(seconds: i64) -> String {
     let days = seconds.div_euclid(86400);
     // Howard Hinnant's civil_from_days.
@@ -590,7 +599,7 @@ pub(crate) fn date_text(seconds: i64) -> String {
     let Some(month_name) = MONTHS.get(month.saturating_sub(1) as usize) else {
         return String::new();
     };
-    format!("{day} {month_name} {year}")
+    format!("{year}年{month_name}{day}日")
 }
 
 #[cfg(test)]
@@ -601,11 +610,11 @@ mod tests {
     fn slot_detail_matches_wpf_order() {
         assert_eq!(
             slot_detail("2026-12-06T21:49:55.97-06:00", 1530395, "Pre-made save."),
-            "6 Dec 2026, 21:49 · 1.5 MB · Pre-made save."
+            "2026年12月6日 21:49 · 1.5 MB · 预制存档"
         );
         assert_eq!(
             slot_detail("2026-12-06T21:49:55.97-06:00", 1530395, ""),
-            "6 Dec 2026, 21:49 · 1.5 MB"
+            "2026年12月6日 21:49 · 1.5 MB"
         );
     }
 
@@ -704,13 +713,14 @@ mod tests {
         assert_eq!(view.data.slots[0].archive, "20261220-120000.zip");
         assert_eq!(view.data.slots[0].other_port, "");
         assert_eq!(view.data.autos[0].archive, "20261220-130000.zip");
+        assert_eq!(view.data.autos[0].name, "游戏开始前");
         assert_eq!(view.data.others.len(), 1);
         assert_eq!(view.data.others[0].1.archive, "20261220-140000.zip");
         assert_eq!(view.data.others[0].1.other_port, "other");
         assert!(!view.data.sync_enabled);
         assert_eq!(view.data.sync_choices.len(), 2);
         assert_eq!(view.data.sync_ports.len(), 1);
-        assert_eq!(view.data.sync_ports[0].label, "Not chosen");
+        assert_eq!(view.data.sync_ports[0].label, "尚未选择");
         let _ = fs::remove_dir_all(temp);
     }
 

@@ -14,144 +14,144 @@ const MOST: usize = 9;
 
 /// Every setting by the words on its row, the page it is on, and other words people try.
 pub const SETTINGS: [(&str, SettingsPage, &str); 35] = [
-    ("Game folder", SettingsPage::General, "gta vi path location"),
+    ("游戏文件夹", SettingsPage::General, "game folder gta vi path location 路径 位置"),
     (
-        "Ports folder",
+        "移植版文件夹",
         SettingsPage::General,
-        "workspace install path location",
+        "ports folder workspace install path location 工作区 安装 路径 位置",
     ),
     (
-        "Output folder",
+        "输出文件夹",
         SettingsPage::General,
-        "reports exports path",
+        "output folder reports exports path 报告 导出 路径",
     ),
     (
-        "Cache folder",
+        "缓存文件夹",
         SettingsPage::General,
-        "shader pipeline path",
+        "cache folder shader pipeline path 着色器 管线 路径",
     ),
-    ("Opens on", SettingsPage::General, "start tab play ports"),
+    ("启动时打开的页面", SettingsPage::General, "opens on start tab play ports 首页 开始游戏 移植版"),
     (
-        "Minimise when a port starts",
+        "启动移植版时最小化",
         SettingsPage::General,
-        "launch window focus",
-    ),
-    (
-        "Console window",
-        SettingsPage::General,
-        "output performance live",
+        "minimise when a port starts launch window focus 窗口 焦点",
     ),
     (
-        "New port notifications",
+        "控制台窗口",
         SettingsPage::General,
-        "notify alert",
+        "console window output performance live 输出 性能 实时",
     ),
     (
-        "Keep running in the tray",
+        "新移植版通知",
         SettingsPage::General,
-        "close background",
+        "new port notifications notify alert 提醒",
     ),
     (
-        "Controller moves the launcher",
+        "在系统托盘中继续运行",
         SettingsPage::General,
-        "gamepad navigation",
+        "keep running in the tray close background 关闭 后台",
     ),
     (
-        "Anonymous sharing",
+        "使用手柄操作启动器",
         SettingsPage::General,
-        "privacy vice board reviews data",
+        "controller moves the launcher gamepad navigation 导航",
     ),
     (
-        "Theme",
+        "匿名共享",
+        SettingsPage::General,
+        "anonymous sharing privacy vice board reviews data 隐私 评价 数据 分享",
+    ),
+    (
+        "主题",
         SettingsPage::Appearance,
-        "colour color dark light nord dracula look",
+        "theme colour color dark light nord dracula look 配色 深色 浅色 外观",
     ),
     (
-        "Christmas decorations",
+        "圣诞装饰",
         SettingsPage::Appearance,
-        "winter snow lights festive",
+        "christmas decorations winter snow lights festive 冬季 雪花 灯光 节日",
     ),
     (
-        "Reduce motion",
+        "减少动态效果",
         SettingsPage::Accessibility,
-        "animation transitions",
+        "reduce motion animation transitions 动画 过渡",
     ),
     (
-        "High contrast",
+        "高对比度",
         SettingsPage::Accessibility,
-        "borders vision",
+        "high contrast borders vision 边框 视力",
     ),
     (
-        "Colour-blind status colours",
+        "色盲友好状态配色",
         SettingsPage::Accessibility,
-        "color vision",
+        "colour-blind status colours color vision 色觉 色弱",
     ),
     (
-        "Reduce background effects",
+        "减少背景效果",
         SettingsPage::Accessibility,
-        "glow banner gradient",
+        "reduce background effects glow banner gradient 光晕 横幅 渐变",
     ),
-    ("Bold text", SettingsPage::Accessibility, "font weight"),
+    ("粗体文本", SettingsPage::Accessibility, "bold text font weight 字体 字重 加粗"),
     (
-        "Check for updates on start",
+        "启动时检查更新",
         SettingsPage::Updates,
-        "refresh interval",
+        "check for updates on start refresh interval 刷新 间隔",
     ),
     (
-        "Install port updates by itself",
+        "自动安装移植版更新",
         SettingsPage::Updates,
-        "automatic auto update",
+        "install port updates by itself automatic auto update 升级",
     ),
-    ("Launcher updates", SettingsPage::Updates, "app version"),
+    ("启动器更新", SettingsPage::Updates, "launcher updates app version 应用 版本 升级"),
     (
-        "Graphics card",
+        "显卡",
         SettingsPage::Runtime,
-        "gpu adapter fit nvidia amd intel",
+        "graphics card gpu adapter fit nvidia amd intel 适配度 显示适配器",
     ),
     (
-        "Runtime packs",
+        "运行库",
         SettingsPage::Runtime,
-        "git python visual c++ dependencies install nvidia shader heap crash",
+        "runtime packs git python visual c++ dependencies install nvidia shader heap crash 依赖 安装 着色器 内存 崩溃",
     ),
     (
-        "Clear caches",
+        "清理缓存",
         SettingsPage::Cache,
-        "shader disk space delete reset",
+        "clear caches shader disk space delete reset 着色器 磁盘 空间 删除 重置",
     ),
     (
-        "Automatic save backups",
+        "自动备份存档",
         SettingsPage::Saves,
-        "before after",
+        "automatic save backups before after 启动前 退出后",
     ),
-    ("How many backups to keep", SettingsPage::Saves, "limit"),
+    ("保留的备份数量", SettingsPage::Saves, "how many backups to keep limit 限制 存档"),
     (
-        "Session reports",
+        "游戏报告",
         SettingsPage::Statistics,
-        "fps record stats",
+        "session reports fps record stats 帧率 游戏记录 统计",
     ),
     (
-        "Session screenshots",
+        "游戏截图",
         SettingsPage::Statistics,
-        "pictures interval",
+        "session screenshots pictures interval 图片 间隔",
     ),
     (
-        "CPU, RAM and VRAM sampling",
+        "CPU、内存和显存采样",
         SettingsPage::Statistics,
-        "system hardware",
+        "cpu ram and vram sampling system hardware 系统 硬件 处理器",
     ),
-    ("Network proxy", SettingsPage::Advanced, "http address"),
+    ("网络代理", SettingsPage::Advanced, "network proxy http address 地址"),
     (
-        "MCP control",
+        "MCP 控制",
         SettingsPage::Advanced,
-        "claude opencode assistant server",
+        "mcp control claude opencode assistant server 助手 服务",
     ),
-    ("Port source", SettingsPage::Advanced, "portwatch source"),
-    ("Logs", SettingsPage::Advanced, "debug trace level"),
-    ("About", SettingsPage::Advanced, "version licence"),
+    ("移植版来源", SettingsPage::Advanced, "port source portwatch source 数据源"),
+    ("日志", SettingsPage::Advanced, "logs debug trace level 调试 跟踪 级别"),
+    ("关于", SettingsPage::Advanced, "about version licence 版本 许可"),
     (
-        "Revert to legacy",
+        "回退到旧版",
         SettingsPage::Advanced,
-        "old version downgrade go back 2.6.5",
+        "revert to legacy old version downgrade go back 2.6.5 降级 旧版本",
     ),
 ];
 
@@ -252,10 +252,10 @@ impl LauncherApp {
             if row.installed && self.port_primary_state(row).does == PrimaryDoes::Launch {
                 add(
                     0,
-                    &format!("{} launch start", row.id),
+                    &format!("{} play launch start 开始游戏 启动 运行", row.id),
                     hit(
-                        &format!("Play {}", row.name),
-                        "Start this port",
+                        &format!("启动 {}", row.name),
+                        "启动此移植版",
                         "icons/play.svg",
                         Go::Launch(row.id.clone()),
                     ),
@@ -269,9 +269,9 @@ impl LauncherApp {
                     hit(
                         &row.name,
                         if row.installed {
-                            "Port · installed"
+                            "移植版 · 已安装"
                         } else {
-                            "Port"
+                            "移植版"
                         },
                         "icons/ports.svg",
                         Go::Port(row.id.clone()),
@@ -279,36 +279,36 @@ impl LauncherApp {
                 );
             }
         }
-        for (title, icon, tab) in [
-            ("Play", "icons/play.svg", Tab::Play),
-            ("Ports", "icons/ports.svg", Tab::Ports),
-            ("Mods", "icons/mods.svg", Tab::Mods),
-            ("Controllers", "icons/controller.svg", Tab::Controllers),
-            ("Statistics", "icons/chart.svg", Tab::Statistics),
-            ("Settings", "icons/sliders.svg", Tab::Settings),
+        for (title, alias, icon, tab) in [
+            ("开始游戏", "Play", "icons/play.svg", Tab::Play),
+            ("移植版", "Ports", "icons/ports.svg", Tab::Ports),
+            ("模组", "Mods", "icons/mods.svg", Tab::Mods),
+            ("手柄", "Controllers", "icons/controller.svg", Tab::Controllers),
+            ("统计", "Statistics", "icons/chart.svg", Tab::Statistics),
+            ("设置", "Settings", "icons/sliders.svg", Tab::Settings),
         ] {
             add(
                 2,
-                "page tab open go",
-                hit(title, "Page", icon, Go::Tab(tab)),
+                &format!("{alias} page tab open go 页面 标签页 打开 前往"),
+                hit(title, "页面", icon, Go::Tab(tab)),
             );
         }
         add(
             2,
-            "reload trackers check",
+            "refresh the port list reload trackers check 重新加载 检查",
             hit(
-                "Refresh the port list",
-                "Action",
+                "刷新移植版列表",
+                "操作",
                 "icons/refresh.svg",
                 Go::Refresh,
             ),
         );
         add(
             2,
-            "upgrade newest",
+            "update all ports upgrade newest 升级 最新版本",
             hit(
-                "Update all ports",
-                "Action",
+                "更新所有移植版",
+                "操作",
                 "icons/download.svg",
                 Go::UpdateAll,
             ),
@@ -320,7 +320,7 @@ impl LauncherApp {
                     extra,
                     hit(
                         title,
-                        &format!("Settings · {}", page.label()),
+                        &format!("设置 · {}", page.label()),
                         page.icon(),
                         Go::Setting(page),
                     ),
@@ -329,10 +329,10 @@ impl LauncherApp {
             for (id, name) in THEME_OPTIONS {
                 add(
                     4,
-                    "theme colour color look",
+                    "theme colour color look 主题 颜色 外观",
                     hit(
-                        &format!("{name} theme"),
-                        "Switch theme",
+                        &format!("{name} 主题"),
+                        "切换主题",
                         "icons/palette.svg",
                         Go::Theme(id),
                     ),
@@ -465,7 +465,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 )),
         )
         .when(find.query.is_empty(), |this| {
-            this.child(widgets::meta_text("Ports, settings, themes and actions", p))
+            this.child(widgets::meta_text("搜索移植版、设置、主题和操作", p))
         });
     let mut list = div().p(px(8.0)).flex().flex_col().gap(px(2.0));
     if hits.is_empty() {
@@ -473,7 +473,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             div()
                 .p(px(16.0))
                 .text_color(rgb(p.muted))
-                .child("Nothing matches. Try a port's name, or a word such as theme or folder."),
+                .child("未找到匹配项，请尝试移植版名称或“主题”“文件夹”等关键词。"),
         );
     }
     for (index, hit) in hits.into_iter().enumerate() {
@@ -515,7 +515,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .border_t_1()
         .border_color(rgb(p.line))
         .child(widgets::meta_text(
-            "Up and Down to choose  ·  Enter to open  ·  Esc to close",
+            "↑ ↓ 选择  ·  Enter 打开  ·  Esc 关闭",
             p,
         ));
     div()
@@ -575,11 +575,11 @@ mod tests {
     #[test]
     fn settings_are_found_by_their_words_and_by_other_words() {
         let first = |query| find_settings(query).first().copied();
-        assert_eq!(first("theme"), Some(("Theme", SettingsPage::Appearance)));
-        assert_eq!(first("gpu"), Some(("Graphics card", SettingsPage::Runtime)));
+        assert_eq!(first("theme"), Some(("主题", SettingsPage::Appearance)));
+        assert_eq!(first("gpu"), Some(("显卡", SettingsPage::Runtime)));
         assert_eq!(
             first("claude"),
-            Some(("MCP control", SettingsPage::Advanced))
+            Some(("MCP 控制", SettingsPage::Advanced))
         );
         assert!(find_settings("zebra").is_empty());
         assert_eq!(find_settings("").len(), SETTINGS.len());

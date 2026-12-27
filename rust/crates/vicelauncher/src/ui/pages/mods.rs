@@ -18,10 +18,10 @@ use vl_services::mods::{InstalledMod, ModAnswer, ModEntry, ModSort};
 
 fn sort_label(sort: ModSort) -> &'static str {
     match sort {
-        ModSort::MostUsed => "Most used",
-        ModSort::MostStars => "Most stars",
-        ModSort::Newest => "Newest",
-        ModSort::Name => "A to Z",
+        ModSort::MostUsed => "使用最多",
+        ModSort::MostStars => "星标最多",
+        ModSort::Newest => "最新上架",
+        ModSort::Name => "名称 A–Z",
     }
 }
 
@@ -47,6 +47,31 @@ fn nice(text: &str) -> String {
         Some(first) => first.to_uppercase().chain(chars).collect(),
         None => String::new(),
     }
+}
+
+fn category_label(category: &str) -> String {
+    match category {
+        "Fixes" => "修复补丁",
+        "Fun" => "趣味玩法",
+        "Graphics" => "画面增强",
+        "Hooks" => "脚本扩展",
+        "Launchers" => "启动器",
+        "Menus" => "菜单",
+        "Multiplayer" => "多人游戏",
+        "Other" => "其他",
+        "Vise" => "VISE",
+        _ => category,
+    }
+    .to_owned()
+}
+
+fn licence_label(licence: &str) -> String {
+    match licence {
+        "No licence" => "未提供许可证",
+        "Custom licence" => "自定义许可证",
+        _ => licence,
+    }
+    .to_owned()
 }
 
 /// Installed-manifest port ids plus the runner catalogue's ids, with catalogue display names.
@@ -103,22 +128,22 @@ fn answer_rank(answer: Option<&ModAnswer>) -> u8 {
 
 fn answer_status(answer: Option<&ModAnswer>, _p: &Palette) -> (String, widgets::Tone) {
     match answer {
-        None => ("Not tested".to_owned(), widgets::Tone::Neutral),
+        None => ("暂未测试".to_owned(), widgets::Tone::Neutral),
         Some(answer) if answer.works() => (
             format!(
-                "Works \u{00b7} {}/{}{}",
+                "可用 · {}/{}{}",
                 answer.yes,
                 answer.n,
-                if answer.n < 3 { " early" } else { "" }
+                if answer.n < 3 { "（初步结果）" } else { "" }
             ),
             widgets::Tone::Success,
         ),
         Some(answer) if answer.broken() => (
-            format!("Reported broken \u{00b7} {}/{}", answer.yes, answer.n),
+            format!("有人反馈不可用 · {}/{}", answer.yes, answer.n),
             widgets::Tone::Danger,
         ),
         Some(answer) => (
-            format!("Testing \u{00b7} {}/{}", answer.yes, answer.n),
+            format!("测试中 · {}/{}", answer.yes, answer.n),
             widgets::Tone::Warning,
         ),
     }
@@ -164,7 +189,7 @@ fn add_file_button(p: &Palette, cx: &mut Context<LauncherApp>) -> Stateful<Div> 
     widgets::secondary_icon_button_sized(
         "mods-add-file",
         "icons/plus.svg",
-        "Add a mod file\u{2026}",
+        "添加模组文件…",
         p,
         13.0,
         12.0,
@@ -175,17 +200,17 @@ fn add_file_button(p: &Palette, cx: &mut Context<LauncherApp>) -> Stateful<Div> 
         let ports = installed_ports(this);
         if ports.is_empty() {
             this.show_info(
-                "No installed port",
-                "Install a port first, then add a mod to it.",
+                "未安装移植版",
+                "请先安装一个移植版，再为其添加模组。",
             );
             cx.notify();
             return;
         }
         this.pick_file_then(
-            "Choose a mod file or zip",
+            "选择模组文件或 ZIP 压缩包",
             &[
-                ("Mods", &["zip", "dll", "asi", "luau"]),
-                ("All files", &["*"]),
+                ("模组", &["zip", "dll", "asi", "luau"]),
+                ("所有文件", &["*"]),
             ],
             cx,
             |this, source, cx| {
@@ -201,7 +226,7 @@ fn suggest_button(p: &Palette, cx: &mut Context<LauncherApp>) -> Stateful<Div> {
     widgets::secondary_icon_button_sized(
                 "mods-suggest",
                 "icons/lightbulb.svg",
-                "Suggest a mod",
+                "推荐模组",
                 p,
                 13.0,
                 12.0,
@@ -215,7 +240,7 @@ fn suggest_button(p: &Palette, cx: &mut Context<LauncherApp>) -> Stateful<Div> {
                     "**Mod%20name:**%0A%0A**Port%20and%20build%20it%20is%20for:**%0A%0A**Link:**%0A%0A**What%20it%20does:**%0A"
                 );
                 if let Err(error) = vl_platform::open_url(&url) {
-                    this.show_info("Could not open GitHub", error);
+                    this.show_info("无法打开 GitHub", error);
                     cx.notify();
                 }
             })).pad_focus()
@@ -285,7 +310,7 @@ fn side_menu(
         .child(
             item(
                 "mods-view-discover".to_owned(),
-                "Discover".to_owned(),
+                "发现".to_owned(),
                 Some(app.mods.mods.len()),
                 Some("icons/search.svg"),
                 !mine,
@@ -299,7 +324,7 @@ fn side_menu(
         .child(
             item(
                 "mods-view-mine".to_owned(),
-                "Installed".to_owned(),
+                "已安装".to_owned(),
                 Some(app.mods.installed.len()),
                 Some("icons/mods.svg"),
                 mine,
@@ -312,10 +337,10 @@ fn side_menu(
         );
 
     if !ports.is_empty() {
-        menu = menu.child(heading("FOR PORT")).child(
+        menu = menu.child(heading("适用移植版")).child(
             item(
                 "mods-port-any".to_owned(),
-                "Any port".to_owned(),
+                "全部移植版".to_owned(),
                 // These count the mods you have, which says nothing while discovering.
                 mine.then_some(app.mods.installed.len()),
                 None,
@@ -351,10 +376,10 @@ fn side_menu(
         for entry in &app.mods.mods {
             *kinds.entry(nice(&entry.category)).or_default() += 1;
         }
-        menu = menu.child(heading("KIND")).child(
+        menu = menu.child(heading("分类")).child(
             item(
                 "mods-kind-all".to_owned(),
-                "Everything".to_owned(),
+                "全部".to_owned(),
                 Some(app.mods.mods.len()),
                 None,
                 app.mods_kind.is_none(),
@@ -369,7 +394,13 @@ fn side_menu(
             let on = app.mods_kind.as_deref() == Some(kind.as_str());
             let pick = kind.clone();
             menu = menu.child(
-                item(format!("mods-kind-{kind}"), kind, Some(count), None, on)
+                item(
+                    format!("mods-kind-{kind}"),
+                    category_label(&kind),
+                    Some(count),
+                    None,
+                    on,
+                )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.mods_kind = Some(pick.clone());
                         cx.notify();
@@ -382,7 +413,7 @@ fn side_menu(
         .child(add_file_button(p, cx))
         .child(suggest_button(p, cx).mt(px(8.0)))
         .child(
-            widgets::ghost_icon_button("mods-refresh", "icons/refresh.svg", "Refresh list", p)
+            widgets::ghost_icon_button("mods-refresh", "icons/refresh.svg", "刷新列表", p)
                 .w_full()
                 .on_click(cx.listener(|this, _, _, cx| this.refresh_mods_live(true, cx)))
                 .pad_focus(),
@@ -404,7 +435,7 @@ fn search_and_sort(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>
             cx.reduce_motion(),
         )
     } else if app.mods_search.is_empty() {
-        div().text_color(rgb(p.muted)).child("Search mods")
+        div().text_color(rgb(p.muted)).child("搜索模组")
     } else {
         div().child(app.mods_search.clone())
     };
@@ -412,7 +443,7 @@ fn search_and_sort(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>
     let search = div()
         .id("mods-search")
         .role(Role::Button)
-        .aria_label("Search mods")
+        .aria_label("搜索模组")
         .cursor_text()
         .flex_1()
         .min_w(px(160.0))
@@ -445,7 +476,7 @@ fn search_and_sort(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>
     let only_working = div()
         .id("mods-only-working")
         .role(Role::Button)
-        .aria_label("Only mods that work")
+        .aria_label("只显示可用模组")
         .cursor_pointer()
         .flex()
         .items_center()
@@ -453,7 +484,7 @@ fn search_and_sort(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>
         .text_size(px(13.0))
         .text_color(rgb(p.text))
         .child(widgets::switch("mods-only-working-switch", works, p))
-        .child("Only ones that work")
+        .child("只显示可用模组")
         .on_click(cx.listener(|this, _, _, cx| {
             this.mods_show_works = !this.mods_show_works;
             cx.notify();
@@ -477,7 +508,7 @@ fn search_and_sort(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>
             "mods-sort",
             150.0,
             sort_label(app.mods_sort),
-            "Sort mods",
+            "模组排序",
             sorts
                 .iter()
                 .map(|sort| (sort_label(*sort).to_owned(), *sort == app.mods_sort))
@@ -542,7 +573,7 @@ fn add_button(
         return widgets::disabled(widgets::secondary_icon_button_sized(
             id,
             "icons/download.svg",
-            "Adding\u{2026}",
+            "正在添加…",
             p,
             13.0,
             12.0,
@@ -551,11 +582,11 @@ fn add_button(
         .into_any_element();
     }
     if app.mods.is_installed(port_id, &entry.id) {
-        return widgets::status_chip("Added", widgets::Tone::Success, p).into_any_element();
+        return widgets::status_chip("已添加", widgets::Tone::Success, p).into_any_element();
     }
     let (port, module) = (port_id.clone(), entry.id.clone());
-    widgets::secondary_icon_button_sized(id, "icons/plus.svg", "Add", p, 13.0, 12.0, 4.0)
-        .tooltip(super::ports::tip(&format!("Add to {port_name}"), p))
+    widgets::secondary_icon_button_sized(id, "icons/plus.svg", "添加", p, 13.0, 12.0, 4.0)
+        .tooltip(super::ports::tip(&format!("添加到 {port_name}"), p))
         .on_click(cx.listener(move |this, _, _, cx| {
             // The card under the button would open the mod's page.
             cx.stop_propagation();
@@ -577,18 +608,18 @@ fn verdict(entry: &ModEntry, ports: &[(String, String)]) -> (String, widgets::To
     let works = names(ModAnswer::works);
     if !works.is_empty() {
         return (
-            format!("Works on {}", works.join(", ")),
+            format!("可用：{}", works.join(", ")),
             widgets::Tone::Success,
         );
     }
     let broken = names(ModAnswer::broken);
     if !broken.is_empty() {
         return (
-            format!("Broken on {}", broken.join(", ")),
+            format!("不可用：{}", broken.join(", ")),
             widgets::Tone::Danger,
         );
     }
-    ("Not tested yet".to_owned(), widgets::Tone::Neutral)
+    ("暂未测试".to_owned(), widgets::Tone::Neutral)
 }
 
 fn verdict_line(entry: &ModEntry, ports: &[(String, String)], p: &Palette) -> Div {
@@ -638,10 +669,10 @@ fn spotlight(
                 .justify_end()
                 .child(widgets::eyebrow(
                     match app.mods_sort {
-                        ModSort::MostUsed => "MOST USED RIGHT NOW",
-                        ModSort::MostStars => "MOST STARRED",
-                        ModSort::Newest => "JUST LISTED",
-                        ModSort::Name => "FIRST IN THE LIST",
+                        ModSort::MostUsed => "当前使用最多",
+                        ModSort::MostStars => "星标最多",
+                        ModSort::Newest => "新上架",
+                        ModSort::Name => "列表首项",
                     },
                     p,
                 ))
@@ -675,7 +706,7 @@ fn spotlight(
                         .child(
                             widgets::secondary_button_sized(
                                 "mod-spotlight-open",
-                                "Details",
+                                "详情",
                                 p,
                                 13.0,
                                 12.0,
@@ -714,7 +745,7 @@ fn mod_card(
     div()
         .id(SharedString::from(format!("mod-card-{}", entry.id)))
         .role(Role::Button)
-        .aria_label(SharedString::from(format!("Open {}", entry.name)))
+        .aria_label(SharedString::from(format!("打开 {}", entry.name)))
         .cursor_pointer()
         .relative()
         .flex()
@@ -738,7 +769,7 @@ fn mod_card(
                         .absolute()
                         .top(px(12.0))
                         .left(px(12.0))
-                        .child(widgets::pill(nice(&entry.category))),
+                        .child(widgets::pill(category_label(&nice(&entry.category)))),
                 ),
         )
         .child(
@@ -855,9 +886,9 @@ fn my_mods(
                     )
                     .child(widgets::meta_text(
                         if running {
-                            "Close the port to change its mods".to_owned()
+                            "请先关闭移植版，再修改模组配置".to_owned()
                         } else {
-                            format!("{on} of {} on", mods.len())
+                            format!("已启用 {on} 个，共 {} 个", mods.len())
                         },
                         p,
                     )),
@@ -885,11 +916,11 @@ fn my_mods(
     if !any {
         let (line, button) = if query.is_empty() {
             (
-                "Mods you add show up here, each with its own switch.",
-                "Find a mod",
+                "添加的模组会显示在这里，每个模组都可以单独开关。",
+                "查找模组",
             )
         } else {
-            ("None of your mods matches this search.", "Clear search")
+            ("已安装的模组中没有匹配项。", "清空搜索")
         };
         let searching = !query.is_empty();
         page = page.child(
@@ -931,7 +962,7 @@ fn from_other_ports(
                 .text_size(px(16.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.text))
-                .child("On your other ports"),
+                .child("其他移植版中已安装的模组"),
         );
     for (entry, on) in others {
         let names = on
@@ -950,7 +981,7 @@ fn from_other_ports(
         let add = widgets::secondary_icon_button_sized(
             SharedString::from(format!("mod-also-{port_id}-{}", entry.id)),
             "icons/plus.svg",
-            format!("Add to {port_name}"),
+            format!("添加到 {port_name}"),
             p,
             13.0,
             12.0,
@@ -976,7 +1007,7 @@ fn from_other_ports(
                                 .text_color(rgb(p.text))
                                 .child(entry.name.clone()),
                         )
-                        .child(widgets::meta_text(format!("On {names}"), p).truncate()),
+                        .child(widgets::meta_text(format!("已安装于 {names}"), p).truncate()),
                 )
                 .child(if running || busy {
                     widgets::disabled(add)
@@ -1015,7 +1046,7 @@ fn set_row(
         div()
             .id(SharedString::from(id))
             .role(Role::Button)
-            .aria_label(SharedString::from(format!("Mod set {label}")))
+            .aria_label(SharedString::from(format!("模组组合 {label}")))
             .flex_none()
             .px(px(12.0))
             .py(px(4.0))
@@ -1046,7 +1077,7 @@ fn set_row(
         .flex_wrap()
         .items_center()
         .gap(px(8.0))
-        .child(widgets::meta_text("Sets".to_owned(), p));
+        .child(widgets::meta_text("模组组合".to_owned(), p));
     let mut current = none_on.then_some(None);
     let sets = app
         .mod_sets
@@ -1059,7 +1090,7 @@ fn set_row(
         })
         .chain([(None, none_on)]);
     for (index, (name, on)) in choices.enumerate() {
-        let label = name.clone().unwrap_or_else(|| "No mods".to_owned());
+        let label = name.clone().unwrap_or_else(|| "全部停用".to_owned());
         let on = on && (name.is_none() || !none_on);
         if on {
             current = Some(name.clone());
@@ -1084,7 +1115,7 @@ fn set_row(
             row.child(
                 widgets::ghost_button_sized(
                     SharedString::from(format!("mod-set-save-{port_id}")),
-                    "Save as a set",
+                    "保存为组合",
                     p,
                     13.0,
                     12.0,
@@ -1093,11 +1124,11 @@ fn set_row(
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_dialog(
                         DialogState::prompt(
-                            "Save a mod set",
-                            format!("Remembers which mods are on for {shown}, so one press brings them back."),
-                            &["Name"],
+                            "保存模组组合",
+                            format!("记录 {shown} 当前启用的模组，方便一键恢复。"),
+                            &["名称"],
                             &[""],
-                            "Save",
+                            "保存",
                             DialogAction::SaveModSet {
                                 port_id: port.clone(),
                             },
@@ -1114,7 +1145,7 @@ fn set_row(
             row.child(
                 widgets::ghost_button_sized(
                     SharedString::from(format!("mod-set-delete-{port_id}")),
-                    "Delete this set",
+                    "删除此组合",
                     p,
                     13.0,
                     12.0,
@@ -1158,14 +1189,14 @@ fn my_mod_row(
     let locked = running || busy || app.tasks.contains_key(&format!("mod-set:{}", item.port_id));
     let ids = || (item.mod_id.clone(), item.port_id.clone());
     let detail = match update {
-        Some(entry) => format!("{}  \u{00b7}  {} is out", item.version, entry.release_tag),
+        Some(entry) => format!("{}  ·  新版本 {} 已发布", item.version, entry.release_tag),
         None => item.version.clone(),
     };
 
     let mut toggle = div()
         .id(SharedString::from(format!("mod-switch-{key}")))
         .role(Role::Button)
-        .aria_label(SharedString::from(format!("Turn {name} on or off")))
+        .aria_label(SharedString::from(format!("启用或停用 {name}")))
         .flex_none()
         .child(widgets::switch(
             SharedString::from(format!("mod-switch-knob-{key}")),
@@ -1207,7 +1238,7 @@ fn my_mod_row(
                 .child(
                     widgets::meta_text(
                         if item.off {
-                            format!("Off  \u{00b7}  {detail}")
+                            format!("已停用  ·  {detail}")
                         } else {
                             detail
                         },
@@ -1222,7 +1253,7 @@ fn my_mod_row(
             widgets::secondary_icon_button_sized(
                 SharedString::from(format!("mod-update-{key}")),
                 "icons/download.svg",
-                "Update",
+                "更新",
                 p,
                 13.0,
                 12.0,
@@ -1239,7 +1270,7 @@ fn my_mod_row(
         row = row.child(
             widgets::ghost_button_sized(
                 SharedString::from(format!("mod-check-{key}")),
-                "Check files",
+                "检查文件",
                 p,
                 13.0,
                 12.0,
@@ -1254,7 +1285,7 @@ fn my_mod_row(
     let remove = widgets::ghost_icon_button_sized(
         SharedString::from(format!("mod-drop-{key}")),
         "icons/trash.svg",
-        "Remove",
+        "移除",
         p,
         13.0,
         12.0,
@@ -1396,19 +1427,19 @@ fn render_catalogue(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp
     if shown.is_empty() {
         let (line, button) = if count == 0 {
             (
-                "The mod list could not be read.",
+                "无法读取模组列表。",
                 widgets::secondary_icon_button(
                     "mods-empty-refresh",
                     "icons/refresh.svg",
-                    "Refresh",
+                    "刷新",
                     p,
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.refresh_mods_live(true, cx))),
             )
         } else {
             (
-                "No mod matches this search.",
-                widgets::secondary_button("mods-empty-clear", "Show all mods", p).on_click(
+                "未找到符合条件的模组。",
+                widgets::secondary_button("mods-empty-clear", "显示全部模组", p).on_click(
                     cx.listener(|this, _, _, cx| {
                         this.mods_search.clear();
                         this.mods_kind = None;
@@ -1426,13 +1457,13 @@ fn render_catalogue(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp
 
     let mine = app.mods_show_installed;
     let line = if mine {
-        "Switch a mod off to test without it. Its files are kept and come back when you switch it on."
+        "可以暂时停用某个模组进行测试。模组文件会保留，重新启用后即可恢复。"
             .to_owned()
     } else if app.mods.offline {
-        "Showing the copy saved with the launcher; the live list could not be read.".to_owned()
+        "无法读取在线列表，当前显示启动器自带的列表。".to_owned()
     } else {
         format!(
-            "{} from PortWatch",
+            "来自 PortWatch 的{}",
             vl_core::count_text(total, "community mod")
         )
     };
@@ -1450,9 +1481,9 @@ fn render_catalogue(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
                         .child(if mine {
-                            "Installed mods"
+                            "已安装的模组"
                         } else {
-                            "Discover mods"
+                            "发现模组"
                         }),
                 )
                 .child(widgets::meta_text(line, p)),
@@ -1540,7 +1571,7 @@ fn render_detail(
         .justify_between()
         .mb(px(12.0))
         .child(
-            widgets::secondary_icon_button("mods-back", "icons/arrow-left.svg", "All mods", p)
+            widgets::secondary_icon_button("mods-back", "icons/arrow-left.svg", "全部模组", p)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.mods_detail = None;
                     super::super::pad::reset_focus();
@@ -1553,9 +1584,9 @@ fn render_detail(
                 "mod-open-github",
                 "icons/github.svg",
                 if entry.repo_url.is_empty() {
-                    "Open on GitHub"
+                    "在 GitHub 上打开"
                 } else {
-                    "Open its page"
+                    "打开项目页面"
                 },
                 p,
             )
@@ -1563,9 +1594,9 @@ fn render_detail(
                 let url = entry.web_url();
                 move |this, _, _, cx| {
                     if url.is_empty() {
-                        this.show_info("No repository", "This mod has no repository link.");
+                        this.show_info("缺少仓库链接", "此模组没有提供仓库链接。");
                     } else if let Err(error) = vl_platform::open_url(&url) {
-                        this.show_info("Could not open the link", error);
+                        this.show_info("无法打开链接", error);
                     }
                     cx.notify();
                 }
@@ -1579,12 +1610,12 @@ fn render_detail(
         .flex_wrap()
         .items_center()
         .gap(px(8.0))
-        .child(widgets::pill(nice(&entry.category)));
+        .child(widgets::pill(category_label(&nice(&entry.category))));
     if entry.stars > 0 {
         pills = pills.child(widgets::pill(format!("\u{2605} {}", entry.stars)));
     }
     if !entry.licence.trim().is_empty() {
-        pills = pills.child(widgets::pill(entry.licence.clone()));
+        pills = pills.child(widgets::pill(licence_label(&entry.licence)));
     }
     if !entry.release_tag.trim().is_empty() {
         pills = pills.child(widgets::pill(entry.release_tag.clone()));
@@ -1617,7 +1648,7 @@ fn render_detail(
                         .truncate()
                         .child(entry.name.clone()),
                 )
-                .child(widgets::meta_text(format!("by {}", entry.owner()), p))
+                .child(widgets::meta_text(format!("作者：{}", entry.owner()), p))
                 .child(pills),
         );
     let lead = entry.lead_text().trim().to_owned();
@@ -1645,7 +1676,7 @@ fn render_detail(
 
     if !entry.installable {
         content = content.child(note_card(
-            "This is a launcher or tool, not a mod that drops into a port, so it is opened from its repository."
+            "这是独立的启动器或工具，请前往项目仓库查看使用方法。"
                 .to_owned(),
             p,
         ));
@@ -1656,7 +1687,7 @@ fn render_detail(
     {
         content = content.child(note_card(
             format!(
-                "{} Its own page has the instructions.",
+                "{} 具体操作请参阅项目页面。",
                 rule.blocked_reason()
             ),
             p,
@@ -1679,7 +1710,7 @@ fn render_detail(
         .px(px(16.0))
         .flex()
         .flex_col()
-        .child(widgets::eyebrow("ABOUT", p))
+        .child(widgets::eyebrow("简介", p))
         .child(
             div()
                 .mt(px(8.0))
@@ -1701,15 +1732,15 @@ fn render_detail(
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(widgets::eyebrow("COMPATIBILITY", p))
-                .child(widgets::meta_text("on your installed ports", p)),
+                .child(widgets::eyebrow("兼容性", p))
+                .child(widgets::meta_text("已安装的移植版", p)),
         );
     if ranked.is_empty() {
         compat = compat.child(
             div()
                 .text_size(px(11.0))
                 .text_color(rgb(p.muted))
-                .child("No port is installed yet. Install one, then come back."),
+                .child("尚未安装移植版。请先安装一个移植版，再回到这里。"),
         );
     } else {
         let mut grid = div().flex().flex_col().gap(px(8.0));
@@ -1779,18 +1810,18 @@ fn render_detail(
         })
         .or_else(|| ranked.first().copied());
     let install_copy = if ports.is_empty() {
-        "Install a port first; the mod goes into that port's own mods folder."
+        "请先安装一个移植版。模组将安装到该移植版的模组文件夹中。"
     } else {
-        "Pick the port this mod should go into from the list."
+        "从列表中选择要安装此模组的移植版。"
     };
     let chosen_name = chosen
         .map(|(_, name)| name.clone())
-        .unwrap_or_else(|| "No installed port".to_owned());
+        .unwrap_or_else(|| "未安装移植版".to_owned());
     let installed_on_chosen = chosen.is_some_and(|(id, _)| app.mods.is_installed(id, &entry.id));
     let install_label = if installed_on_chosen {
-        "Reinstall"
+        "重新安装"
     } else {
-        "Download and add"
+        "下载并添加"
     };
     let chosen_list: Vec<(String, String)> = ranked
         .iter()
@@ -1814,7 +1845,7 @@ fn render_detail(
         .px(px(16.0))
         .flex()
         .flex_col()
-        .child(widgets::eyebrow("INSTALL", p))
+        .child(widgets::eyebrow("安装", p))
         .child(
             div()
                 .mt(px(8.0))
@@ -1828,7 +1859,7 @@ fn render_detail(
                 "mod-port-pick",
                 316.0,
                 chosen_name,
-                "Choose install port",
+                "选择要安装模组的移植版",
                 port_options,
                 p,
                 cx,
@@ -1874,7 +1905,7 @@ fn render_detail(
     // Removing and checking need the mod to be there.
     let on_port = chosen.filter(|_| installed_on_chosen);
     let mut remove_button =
-        widgets::danger_icon_button("mod-remove", "icons/trash.svg", "Remove from this port", p)
+        widgets::danger_icon_button("mod-remove", "icons/trash.svg", "从此移植版移除", p)
             .w_full()
             .mt(px(4.0));
     if let Some((port_id, _)) = on_port {
@@ -1886,8 +1917,8 @@ fn render_detail(
                     this.remove_mod_action(&mod_id, &port_id, cx);
                 } else {
                     this.show_info(
-                        "Not installed there",
-                        "This mod is not installed on that port.",
+                        "此处未安装",
+                        "该移植版尚未安装此模组。",
                     );
                     cx.notify();
                 }
@@ -1897,7 +1928,7 @@ fn render_detail(
         remove_button = widgets::disabled(remove_button);
     }
     let mut verify_button =
-        widgets::ghost_button_sized("mod-verify", "Verify files", p, 12.0, 10.0, 5.0)
+        widgets::ghost_button_sized("mod-verify", "校验文件", p, 12.0, 10.0, 5.0)
             .w_full()
             .mt(px(4.0));
     if let Some((port_id, _)) = on_port {
@@ -1909,8 +1940,8 @@ fn render_detail(
                     this.verify_mod_action(&mod_id, &port_id, cx);
                 } else {
                     this.show_info(
-                        "Not installed there",
-                        "This mod is not installed on that port.",
+                        "此处未安装",
+                        "该移植版尚未安装此模组。",
                     );
                     cx.notify();
                 }
@@ -1933,26 +1964,26 @@ fn render_detail(
         );
     }
 
-    let category = nice(&entry.category);
+    let category = category_label(&nice(&entry.category));
     let mut details = widgets::panel_card(p, 16.0)
         .w_full()
         .py(px(16.0))
         .px(px(16.0))
         .flex()
         .flex_col()
-        .child(div().mb(px(8.0)).child(widgets::eyebrow("DETAILS", p)));
+        .child(div().mb(px(8.0)).child(widgets::eyebrow("详细信息", p)));
     if !category.is_empty() {
-        details = details.child(detail_row("Category", category, p));
+        details = details.child(detail_row("分类", category, p));
     }
-    details = details.child(detail_row("Stars", entry.stars.to_string(), p));
+    details = details.child(detail_row("星标数", entry.stars.to_string(), p));
     if !entry.licence.trim().is_empty() {
-        details = details.child(detail_row("Licence", entry.licence.clone(), p));
+        details = details.child(detail_row("许可证", licence_label(&entry.licence), p));
     }
     if !entry.repo.trim().is_empty() {
-        details = details.child(detail_row("Repository", entry.repo.clone(), p));
+        details = details.child(detail_row("仓库", entry.repo.clone(), p));
     }
     if !entry.release_tag.trim().is_empty() {
-        details = details.child(detail_row("Release", entry.release_tag.clone(), p));
+        details = details.child(detail_row("发布版本", entry.release_tag.clone(), p));
     }
 
     let right = div()

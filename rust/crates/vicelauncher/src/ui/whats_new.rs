@@ -307,16 +307,16 @@ pub(super) fn markdown_body(notes: &str, p: &Palette) -> Div {
 
 fn labels(port_name: &str, tag: &str) -> (String, String, String) {
     let tag = tag.trim();
-    let title = format!("What's new in {port_name}");
+    let title = format!("{port_name} 更新内容");
     let subtitle = if tag.is_empty() {
-        "Here is what changed.".to_owned()
+        "本次更新内容如下。".to_owned()
     } else {
-        format!("Updated to {tag}")
+        format!("已更新至 {tag}")
     };
     let foot = if tag.is_empty() {
-        "Updated".to_owned()
+        "已更新".to_owned()
     } else {
-        format!("Updated • {tag}")
+        format!("已更新 • {tag}")
     };
     (title, subtitle, foot)
 }
@@ -333,7 +333,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
         .unwrap_or_else(|| view.port.clone());
     let (title, subtitle, foot) = labels(&port_name, &view.release.tag);
     let notes = if view.release.notes.trim().is_empty() {
-        "No release notes were published."
+        "暂无更新说明。"
     } else {
         view.release.notes.as_str()
     };
@@ -363,7 +363,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                         .text_size(px(11.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
-                        .child("PORT UPDATED"),
+                        .child("移植版已更新"),
                 ),
         )
         .child(
@@ -404,10 +404,10 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     if !release_url.is_empty() {
         let url = release_url.clone();
         actions = actions.child(
-            widgets::ghost_button_sized("whats-new-release", "Release page", p, 12.5, 12.0, 6.0)
+            widgets::ghost_button_sized("whats-new-release", "发布页面", p, 12.5, 12.0, 6.0)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Err(error) = vl_platform::open_url(&url) {
-                        this.show_info("Could not open the release page", error);
+                        this.show_info("无法打开发布页面", error);
                     }
                     cx.notify();
                 }))
@@ -416,7 +416,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     }
     actions = actions.child(app.primary_button_ext(
         "whats-new-done",
-        "Got it",
+        "知道了",
         None,
         p,
         13.0,
@@ -483,17 +483,17 @@ mod tests {
         assert_eq!(
             labels("Larp", " v1.4.0 "),
             (
-                "What's new in Larp".to_owned(),
-                "Updated to v1.4.0".to_owned(),
-                "Updated • v1.4.0".to_owned()
+                "Larp 更新内容".to_owned(),
+                "已更新至 v1.4.0".to_owned(),
+                "已更新 • v1.4.0".to_owned()
             )
         );
         assert_eq!(
             labels("Larp", ""),
             (
-                "What's new in Larp".to_owned(),
-                "Here is what changed.".to_owned(),
-                "Updated".to_owned()
+                "Larp 更新内容".to_owned(),
+                "本次更新内容如下。".to_owned(),
+                "已更新".to_owned()
             )
         );
     }

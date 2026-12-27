@@ -63,7 +63,7 @@ fn about_list(title: &'static str, items: &[String], color: u32, p: &Palette) ->
                 .pl(px(16.0))
                 .text_size(px(11.0))
                 .text_color(rgb(p.muted))
-                .child(format!("+{} more", items.len() - 4)),
+                .child(format!("另有 {} 项", items.len() - 4)),
         );
     }
     col
@@ -221,13 +221,13 @@ pub(super) fn launch_dropdown(
                 .px(px(8.0))
                 .pt(px(4.0))
                 .pb(px(4.0))
-                .child(widgets::eyebrow("LAUNCH", p)),
+                .child(widgets::eyebrow("启动方式", p)),
         )
         .child(launch_menu_item(
             "port-launch-with-mods",
             "icons/play.svg",
-            "Launch with mods",
-            "Starts the port as installed.",
+            "启用模组启动",
+            "按当前模组配置启动移植版。",
             p,
             cx,
             move |this, _, cx| {
@@ -237,8 +237,8 @@ pub(super) fn launch_dropdown(
         .child(launch_menu_item(
             "port-launch-without-mods",
             "icons/package.svg",
-            "Launch without mods",
-            "Parks installed mods for this run.",
+            "禁用模组启动",
+            "仅本次启动时停用已安装的模组。",
             p,
             cx,
             move |this, _, cx| {
@@ -466,9 +466,9 @@ pub(super) fn local_badge(row: &PortRow, p: &Palette) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(p.warn))
         .child(if vl_services::ports::unmaintained(row) {
-            "NOT MAINTAINED"
+            "已停止维护"
         } else {
-            "NOT ON PORTWATCH"
+            "PortWatch 未收录"
         })
 }
 
@@ -524,18 +524,18 @@ fn mini_ghost(label: impl Into<SharedString>, p: &Palette) -> Div {
 /// Which graphics cards and systems a port runs on, in one sentence.
 fn runs_on(row: &PortRow) -> String {
     let cards = if row.gpu_labels.is_empty() {
-        "any graphics card".to_owned()
+        "任意显卡".to_owned()
     } else {
         row.gpu_labels.join(", ")
     };
     let system = if row.is_native_linux() {
-        "Linux only"
+        "仅 Linux"
     } else if row.linux_good {
-        "Windows and Linux"
+        "Windows 和 Linux"
     } else {
         "Windows"
     };
-    format!("Runs on {cards} · {system}")
+    format!("支持 {cards} · {system}")
 }
 
 /// The cards and systems a port runs on, as short labels with their colours.
@@ -559,10 +559,10 @@ fn row_labels(row: &PortRow, p: &Palette) -> Vec<(String, u32)> {
         })
         .collect();
     if labels.is_empty() {
-        labels.push(("Any card".to_owned(), p.muted));
+        labels.push(("任意显卡".to_owned(), p.muted));
     }
     if row.is_native_linux() {
-        labels.push(("Linux only".to_owned(), ink));
+        labels.push(("仅 Linux".to_owned(), ink));
     } else if row.linux_good {
         labels.push(("Linux".to_owned(), ink));
     }
@@ -571,9 +571,9 @@ fn row_labels(row: &PortRow, p: &Palette) -> Vec<(String, u32)> {
 
 pub(super) fn linux_badge(row: &PortRow, p: &Palette) -> Option<Div> {
     if row.is_native_linux() {
-        Some(row_chip("LINUX ONLY", widgets::chart_ink(p), p))
+        Some(row_chip("仅 Linux", widgets::chart_ink(p), p))
     } else if row.linux_good {
-        Some(row_chip("LINUX", widgets::chart_ink(p), p))
+        Some(row_chip("Linux", widgets::chart_ink(p), p))
     } else {
         None
     }
@@ -640,7 +640,7 @@ pub(super) fn portwatch_badge(id: SharedString, p: &Palette) -> Stateful<Div> {
         )
         .tooltip(move |_, cx| {
             cx.new(|_| TipView {
-                text: "Verified by PortWatch".into(),
+                text: "已通过 PortWatch 验证".into(),
                 bg,
                 border,
                 fg,
@@ -764,21 +764,21 @@ struct RowState {
 /// What is going on with a port right now, in a word or two. Nothing to say is the usual case.
 fn row_news(row: &PortRow, state: &RowState, p: &Palette) -> Option<(String, u32)> {
     if state.queued {
-        Some(("In queue".to_owned(), p.warn))
+        Some(("排队中".to_owned(), p.warn))
     } else if let Some(progress) = state.progress {
         Some((
             match progress {
                 PortProgress::Determinate(value) => format!("{}%", value.round() as i64),
-                PortProgress::Indeterminate => "Working\u{2026}".to_owned(),
+                PortProgress::Indeterminate => "处理中…".to_owned(),
             },
             p.text,
         ))
     } else if row.phase == "Running" || vl_services::install::is_running(&row.id) {
-        Some(("Running".to_owned(), p.success))
+        Some(("运行中".to_owned(), p.success))
     } else if state.needs_update {
-        Some(("Update ready".to_owned(), p.warn))
+        Some(("有更新".to_owned(), p.warn))
     } else if state.blocked {
-        Some(("Won't run here".to_owned(), p.danger))
+        Some(("与本机不兼容".to_owned(), p.danger))
     } else {
         None
     }
@@ -819,9 +819,9 @@ fn port_row(
                 .child(if up { "▲" } else { "▼" })
                 .tooltip(tip(
                     if up {
-                        "PortWatch progress is up since yesterday"
+                        "PortWatch 完成度较昨天上升"
                     } else {
-                        "PortWatch progress is down since yesterday"
+                        "PortWatch 完成度较昨天下降"
                     },
                     p,
                 )),
@@ -833,14 +833,14 @@ fn port_row(
             "best",
             "icons/star.svg",
             GOLD_MID,
-            "Furthest along of all ports that run on this PC",
+            "本机可运行的移植版中，完成度最高的一款",
         ),
         (
             row.recipe.is_none(),
             "support",
             "icons/alert.svg",
             p.warn,
-            "Not fully supported yet, so expect issues",
+            "启动器尚未完全支持此移植版，使用时可能遇到问题",
         ),
     ] {
         if show {
@@ -882,7 +882,7 @@ fn port_row(
             div()
                 .flex_none()
                 .text_color(rgb(p.warn))
-                .child("Not on PortWatch"),
+                .child("PortWatch 未收录"),
         );
     }
 
@@ -950,8 +950,8 @@ fn port_row(
         )
         .tooltip(tip(
             match fit {
-                Some(fit) => format!("Fit for your PC: {fit} of 100"),
-                None => "No playable build yet, so no fit score".to_owned(),
+                Some(fit) => format!("本机适配度 {fit}/100"),
+                None => "暂无可玩版本，无法评估适配度".to_owned(),
             },
             p,
         ));
@@ -985,9 +985,9 @@ fn port_row(
             (fps > 0).then(|| fps.to_string()),
             FPS_WIDTH,
             if fps > 0 {
-                format!("About {fps} frames per second in community tests")
+                format!("社区实测约每秒 {fps} 帧")
             } else {
-                "Nobody has measured its frame rate yet".to_owned()
+                "暂无帧率测试数据".to_owned()
             },
             p,
         ));
@@ -998,9 +998,9 @@ fn port_row(
             (done > 0).then(|| format!("{done}%")),
             DONE_WIDTH,
             if done > 0 {
-                format!("PortWatch puts this port at {done}% of a finished game")
+                format!("PortWatch 评估的移植完成度为 {done}%")
             } else {
-                "PortWatch has not tested it yet".to_owned()
+                "PortWatch 尚未测试此移植版".to_owned()
             },
             p,
         ))
@@ -1047,7 +1047,7 @@ fn sort_heading(
     div()
         .id(SharedString::from(format!("ports-sort-{label}")))
         .role(Role::Button)
-        .aria_label(format!("Sort by {label}"))
+        .aria_label(format!("按{label}排序"))
         .cursor_pointer()
         .relative()
         .flex_none()
@@ -1196,7 +1196,7 @@ fn support_warning(local: bool, p: &Palette) -> Div {
                     .text_size(px(13.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(p.text))
-                    .child("Not fully supported yet"),
+                    .child("暂未完全支持"),
             )
             .child(
                 div()
@@ -1204,9 +1204,9 @@ fn support_warning(local: bool, p: &Palette) -> Div {
                     .text_size(px(13.0))
                     .text_color(rgb(p.muted))
                     .child(if local {
-                        "This port has not yet been fully supported by this launcher, so expect issues."
+                        "启动器尚未完全支持此移植版，使用时可能遇到问题。"
                     } else {
-                        "This port has not yet been fully supported by this launcher, so expect issues. A launcher update will add it."
+                        "启动器尚未完全支持此移植版，使用时可能遇到问题。后续更新将加入支持。"
                     }),
             ),
     )
@@ -1238,30 +1238,30 @@ fn version_line(label: &'static str, value: impl Into<SharedString>, p: &Palette
 
 fn phase_chip(row: &PortRow) -> (String, widgets::Tone) {
     match row.phase.as_str() {
-        "Running" => ("Running".to_owned(), widgets::Tone::Success),
-        "Ready" => ("Ready".to_owned(), widgets::Tone::Success),
-        "Stopped" => ("Stopped".to_owned(), widgets::Tone::Neutral),
-        "Failed" => ("Install failed".to_owned(), widgets::Tone::Danger),
-        "Cancelled" => ("Install cancelled".to_owned(), widgets::Tone::Warning),
-        "NotInstalled" | "" => ("Not installed".to_owned(), widgets::Tone::Neutral),
+        "Running" => ("运行中".to_owned(), widgets::Tone::Success),
+        "Ready" => ("已就绪".to_owned(), widgets::Tone::Success),
+        "Stopped" => ("已停止".to_owned(), widgets::Tone::Neutral),
+        "Failed" => ("安装失败".to_owned(), widgets::Tone::Danger),
+        "Cancelled" => ("已取消安装".to_owned(), widgets::Tone::Warning),
+        "NotInstalled" | "" => ("未安装".to_owned(), widgets::Tone::Neutral),
         other => (other.to_owned(), widgets::Tone::Neutral),
     }
 }
 
 fn state_line(row: &PortRow) -> String {
     let mut line = match row.phase.as_str() {
-        "NotInstalled" | "" => "Not installed".to_owned(),
-        "Ready" => "Ready to launch".to_owned(),
-        "Running" => "Running".to_owned(),
-        "Stopped" => "Stopped".to_owned(),
-        "Failed" => "Last install failed".to_owned(),
-        "Cancelled" => "Install cancelled".to_owned(),
+        "NotInstalled" | "" => "未安装".to_owned(),
+        "Ready" => "可启动".to_owned(),
+        "Running" => "运行中".to_owned(),
+        "Stopped" => "已停止".to_owned(),
+        "Failed" => "上次安装失败".to_owned(),
+        "Cancelled" => "已取消安装".to_owned(),
         other => other.to_owned(),
     };
     if let Some(at) = row.installed_at.as_deref() {
         let ago = vl_services::ports::ago_text(at);
         if !ago.is_empty() {
-            line.push_str(&format!(" · installed {ago}"));
+            line.push_str(&format!(" · 安装于{ago}"));
         }
     }
     if !row.installed_ref.trim().is_empty() {
@@ -1280,21 +1280,21 @@ fn updates_text(
     info: Option<&vl_services::updater::PortUpdateInfo>,
 ) -> String {
     if !pinned.is_empty() {
-        return format!("Pinned to {pinned} · Latest follows releases");
+        return format!("已锁定 {pinned} · 选择“最新版本”可跟随更新");
     }
     if checking {
-        return "Checking this port's repository…".to_owned();
+        return "正在检查此移植版的代码仓库…".to_owned();
     }
     if needs_update {
-        return "A newer build is available above.".to_owned();
+        return "上方提供了更新版本。".to_owned();
     }
     if !installed && info.is_some() {
-        return "Installing takes the latest version.".to_owned();
+        return "安装时将使用最新版本。".to_owned();
     }
     match info {
-        Some(info) if info.version_detail.trim().is_empty() => "Up to date".to_owned(),
+        Some(info) if info.version_detail.trim().is_empty() => "已是最新版本".to_owned(),
         Some(info) => info.version_detail.trim().to_owned(),
-        None => "Not checked yet.".to_owned(),
+        None => "尚未检查。".to_owned(),
     }
 }
 
@@ -1321,7 +1321,7 @@ fn compare_card(
         })
         .copied();
     let ids: Vec<String> = others.iter().map(|other| other.id.clone()).collect();
-    let options = std::iter::once(("Nothing".to_owned(), other.is_none()))
+    let options = std::iter::once(("取消对比".to_owned(), other.is_none()))
         .chain(others.iter().map(|candidate| {
             (
                 candidate.name.clone(),
@@ -1340,13 +1340,13 @@ fn compare_card(
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(widgets::eyebrow("COMPARE WITH", p))
+                .child(widgets::eyebrow("对比移植版", p))
                 .child(super::super::dropdown::choice(
                     app,
                     "port-compare",
                     220.0,
-                    other.map_or("Pick a port".to_owned(), |other| other.name.clone()),
-                    "Compare with another port",
+                    other.map_or("选择移植版".to_owned(), |other| other.name.clone()),
+                    "与其他移植版对比",
                     options,
                     p,
                     cx,
@@ -1420,7 +1420,7 @@ fn compare_card(
     };
     let cards = |row: &PortRow| {
         if row.gpu_labels.is_empty() {
-            "Any card".to_owned()
+            "任意显卡".to_owned()
         } else {
             row.gpu_labels.join(", ")
         }
@@ -1433,37 +1433,37 @@ fn compare_card(
                 .mt(px(8.0)),
         )
         .child(line(
-            "Fit for this PC",
+            "本机适配度",
             number(fit(row), ""),
             number(fit(other), ""),
             higher(fit(row), fit(other)),
         ))
         .child(line(
-            "Speed",
+            "帧率",
             number(row.fps, " fps"),
             number(other.fps, " fps"),
             higher(row.fps, other.fps),
         ))
         .child(line(
-            "Finished",
+            "完成度",
             number(row.percent, "%"),
             number(other.percent, "%"),
             higher(row.percent, other.percent),
         ))
         .child(line(
-            "Video memory",
+            "显存",
             memory(row.vram_gb),
             memory(other.vram_gb),
             higher(other.vram_gb, row.vram_gb),
         ))
         .child(line(
-            "Memory",
+            "内存",
             memory(row.ram_gb),
             memory(other.ram_gb),
             higher(other.ram_gb, row.ram_gb),
         ))
         .child(line(
-            "Graphics cards",
+            "支持的显卡",
             cards(row),
             cards(other),
             Winner::Nobody,
@@ -1507,7 +1507,7 @@ fn render_detail(
 
     // ---- header (BuildHeader) ----
     let mut meta_bits = vec![if row.gpu_labels.is_empty() {
-        "Any card".to_owned()
+        "任意显卡".to_owned()
     } else {
         row.gpu_labels.join("/")
     }];
@@ -1544,7 +1544,7 @@ fn render_detail(
                             p,
                         ))
                         .when(queue_pos.is_some(), |this| {
-                            this.child(widgets::status_chip("In queue", widgets::Tone::Warning, p))
+                            this.child(widgets::status_chip("排队中", widgets::Tone::Warning, p))
                         })
                         .when(local, |this| this.child(local_badge(row, p)))
                         .when(!local, |this| {
@@ -1618,7 +1618,7 @@ fn render_detail(
                                     let url = notice.url.clone();
                                     move |this, _, _, cx| {
                                         if let Err(error) = vl_platform::open_url(&url) {
-                                            this.show_info("Could not open the link", error);
+                                            this.show_info("无法打开链接", error);
                                             cx.notify();
                                         }
                                     }
@@ -1630,7 +1630,7 @@ fn render_detail(
             )
             .child(div().flex_none().ml(px(8.0)).child(mini_action(
                 "port-notice-dismiss",
-                "Dismiss",
+                "关闭",
                 p,
                 cx,
                 {
@@ -1644,7 +1644,7 @@ fn render_detail(
 
     if cfg!(target_os = "windows") && row.platform.eq_ignore_ascii_case("linux") {
         content = content.child(plain_notice(
-            "NATIVE LINUX: this build runs on Linux only. It is listed here so you can see it, but it cannot be installed or launched from Windows.",
+            "Linux 原生版仅支持 Linux 系统。在 Windows 上可以查看此版本的信息，但无法安装或启动。",
             p,
         ));
     }
@@ -1679,7 +1679,7 @@ fn render_detail(
             div()
                 .id("port-launch-menu")
                 .role(Role::Button)
-                .aria_label("Launch menu")
+                .aria_label("启动菜单")
                 .cursor_pointer()
                 .flex_none()
                 .flex()
@@ -1732,7 +1732,7 @@ fn render_detail(
         .items_center()
         .child(launch_group)
         .child(
-            widgets::secondary_icon_button("port-options", "icons/sliders.svg", "Options", p)
+            widgets::secondary_icon_button("port-options", "icons/sliders.svg", "选项", p)
                 .ml(px(8.0))
                 .on_click({
                     let id = row.id.clone();
@@ -1748,7 +1748,7 @@ fn render_detail(
         )
         .when(row.installed, |this| {
             this.child(
-                widgets::secondary_icon_button("port-mods", "icons/mods.svg", "Mods", p)
+                widgets::secondary_icon_button("port-mods", "icons/mods.svg", "模组", p)
                     .ml(px(8.0))
                     .on_click({
                         let id = row.id.clone();
@@ -1764,7 +1764,7 @@ fn render_detail(
         });
     if row.installed {
         primary_row = primary_row.child(
-            widgets::secondary_icon_button("port-saves", "icons/save.svg", "Save manager", p)
+            widgets::secondary_icon_button("port-saves", "icons/save.svg", "存档管理", p)
                 .ml(px(8.0))
                 .on_click({
                     let id = row.id.clone();
@@ -1781,9 +1781,9 @@ fn render_detail(
             widgets::ghost_button(
                 "port-pin",
                 if pinned {
-                    "★ Pinned"
+                    "★ 已固定"
                 } else {
-                    "☆ Pin to Play"
+                    "☆ 固定到开始游戏"
                 },
                 p,
             )
@@ -1797,7 +1797,7 @@ fn render_detail(
             .pad_focus(),
         )
         .child(
-            widgets::ghost_icon_button("port-tools", "icons/wrench.svg", "Tools", p)
+            widgets::ghost_icon_button("port-tools", "icons/wrench.svg", "工具", p)
                 .ml(px(16.0))
                 .on_click({
                     let id = row.id.clone();
@@ -1819,9 +1819,9 @@ fn render_detail(
                 .text_size(px(11.0))
                 .text_color(rgb(p.muted))
                 .child(if position == 1 {
-                    "Starts as soon as the current download finishes.".to_owned()
+                    "当前下载完成后立即开始。".to_owned()
                 } else {
-                    format!("Position {position} in the install queue.")
+                    format!("当前在安装队列中排第 {position} 位。")
                 }),
         );
     } else if let Some(progress) = app.port_progress(&row.id) {
@@ -1836,7 +1836,7 @@ fn render_detail(
                     format!("{} · {}", task.label, task.detail)
                 }
             })
-            .unwrap_or_else(|| "Working…".to_owned());
+            .unwrap_or_else(|| "处理中…".to_owned());
         let bar_id = SharedString::from(format!("port-detail-bar-{}", row.id));
         let line = match progress {
             PortProgress::Determinate(value) => {
@@ -1883,7 +1883,7 @@ fn render_detail(
                 widgets::ghost_icon_button(
                     "port-open-folder",
                     "icons/folder.svg",
-                    "Open folder",
+                    "打开文件夹",
                     p,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.open_port_folder(&id, cx)))
@@ -1904,11 +1904,11 @@ fn render_detail(
                     widgets::ghost_icon_button(
                         "port-have-it",
                         "icons/folder.svg",
-                        "I have it already",
+                        "已有此移植版",
                         p,
                     )
                     .tooltip(tip(
-                        "Pick the folder this port is in. It starts from there, and nothing is copied.",
+                        "选择移植版所在的文件夹，启动器会直接从该位置启动，无需复制文件。",
                         p,
                     ))
                     .on_click(cx.listener(move |this, _, _, cx| this.pick_port_folder(&id, cx)))
@@ -1922,7 +1922,7 @@ fn render_detail(
                 widgets::ghost_icon_button(
                     "port-shortcut",
                     "icons/monitor.svg",
-                    "Desktop shortcut",
+                    "桌面快捷方式",
                     p,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.open_desktop_shortcut(&id, cx)))
@@ -1941,9 +1941,9 @@ fn render_detail(
                         "icons/plus.svg"
                     },
                     if added {
-                        "In Steam \u{00b7} take out"
+                        "从 Steam 移除"
                     } else {
-                        "Add to Steam"
+                        "添加到 Steam"
                     },
                     p,
                 )
@@ -1976,7 +1976,7 @@ fn render_detail(
         .unwrap_or(false);
     if share && row.installed {
         secondary_row = secondary_row.child(
-            widgets::ghost_icon_button("port-review", "icons/plus.svg", "Write a review", p)
+            widgets::ghost_icon_button("port-review", "icons/plus.svg", "撰写评价", p)
                 .on_click({
                     let id = row.id.clone();
                     let name = row.name.clone();
@@ -1994,14 +1994,14 @@ fn render_detail(
             widgets::disabled(widgets::danger_icon_button(
                 "port-uninstall",
                 "icons/trash.svg",
-                "Uninstall",
+                "卸载",
                 p,
             ))
-            .tooltip(tip("Stop the port, or wait for its install, first.", p)),
+            .tooltip(tip("请先停止此移植版，或等待安装完成。", p)),
         );
     } else if row.installed || own.is_some() {
         secondary_row = secondary_row.child(
-            widgets::danger_icon_button("port-uninstall", "icons/trash.svg", if own.is_some() { "Stop using this copy" } else { "Uninstall" }, p)
+            widgets::danger_icon_button("port-uninstall", "icons/trash.svg", if own.is_some() { "停止使用此副本" } else { "卸载" }, p)
                 .on_click({
                     let id = row.id.clone();
                     let name = row.name.clone();
@@ -2014,20 +2014,20 @@ fn render_detail(
                             .is_some_and(vl_services::ports::always_listed);
                     cx.listener(move |this, _, window, cx| {
                         let body = if installed_only {
-                            "This removes the port's installed files and links. Its saves are kept in the save library first, so they can be restored after a reinstall. Your GTA VI folder and keepsakes stay untouched. Warning: this port is not on PortWatch's list. Once uninstalled, it disappears from the list and cannot be installed again from this launcher unless PortWatch lists it later."
+                            "将删除此移植版的安装文件和链接。卸载前会将存档保存在存档库中，重新安装后可以恢复。GTA VI 文件夹和收藏内容都会保留。注意，PortWatch 未收录此移植版，卸载后它会从列表中消失。只有等到 PortWatch 再次收录，才能通过此启动器重新安装。"
                         } else {
-                            "This removes the port's installed files and links. Its saves are kept in the save library first, so they can be restored after a reinstall. Your GTA VI folder and keepsakes stay untouched."
+                            "将删除此移植版的安装文件和链接。卸载前会将存档保存在存档库中，重新安装后可以恢复。GTA VI 文件夹和收藏内容都会保留。"
                         };
                         let own = own.as_ref().map(|own| {
                             format!(
-                                "ViceLauncher forgets {}, with its options and logs. The folder itself, and the port in it, stay as they are.",
+                                "ViceLauncher 将移除 {} 的关联、选项和日志。原文件夹及其中的移植版都会保留。",
                                 own.folder.display()
                             )
                         });
-                        let verb = if own.is_some() { "Stop using" } else { "Uninstall" };
+                        let verb = if own.is_some() { "停止使用" } else { "卸载" };
                         this.open_dialog(
                             DialogState::confirm(
-                                format!("{verb} {}?", if own.is_some() { format!("your copy of {name}") } else { name.clone() }),
+                                format!("确定要{verb}{}吗？", if own.is_some() { format!("本地的 {name} 副本") } else { name.clone() }),
                                 own.unwrap_or_else(|| body.to_owned()),
                                 verb,
                                 true,
@@ -2049,9 +2049,9 @@ fn render_detail(
                 .text_size(px(11.0))
                 .text_color(rgb(p.muted))
                 .child(format!(
-                    "{} played  ·  {}",
+                    "已玩 {}  ·  启动 {} 次",
                     vl_services::sessions::duration_text(row.playtime_seconds),
-                    vl_core::count_text(row.runs.max(0) as usize, "run")
+                    row.runs.max(0)
                 )),
         );
     }
@@ -2072,7 +2072,7 @@ fn render_detail(
                                 .flex_none()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(p.text))
-                                .child(format!("Your story: {text}")),
+                                .child(format!("剧情进度：{text}")),
                         )
                         .child(div().min_w(px(0.0)).truncate().child(title.clone())),
                 )
@@ -2092,10 +2092,10 @@ fn render_detail(
     let shader = if !row.installed {
         None
     } else if row.shaders_prepared {
-        Some("Shaders are prepared for this build.")
+        Some("此版本的着色器已准备好。")
     } else {
         Some(
-            "Shaders are not prepared for this build. The first launch compiles them as it plays; Prepare shaders does it in one go.",
+            "此版本尚未准备着色器。首次启动时会边玩边编译，也可以使用“准备着色器”一次完成编译。",
         )
     };
     content = content.children(shader.map(|line| {
@@ -2124,7 +2124,7 @@ fn render_detail(
             .border_color(rgb(p.line))
             .flex()
             .flex_col()
-            .child(field_label("PROGRESS", p))
+            .child(field_label("完成度", p))
             .child(if row.percent > 0.0 {
                 let percent = row.percent;
                 div()
@@ -2211,27 +2211,27 @@ fn render_detail(
                 div()
                     .text_size(px(11.0))
                     .text_color(rgb(p.muted))
-                    .child("to a finished port"),
+                    .child("移植完成度"),
             )
     };
     let (memory_value, memory_sub, memory_strong) = if row.vram_gb > 0.0 {
         (
             format!("{} GB", vl_services::score::gb_text(row.vram_gb)),
             if row.ram_gb > 0.0 {
-                format!("VRAM · {} GB RAM", vl_services::score::gb_text(row.ram_gb))
+                format!("显存 · {} GB 内存", vl_services::score::gb_text(row.ram_gb))
             } else {
-                "VRAM used on the test rig".to_owned()
+                "测试机显存占用".to_owned()
             },
             true,
         )
     } else if row.ram_gb > 0.0 {
         (
             format!("{} GB", vl_services::score::gb_text(row.ram_gb)),
-            "RAM used on the test rig".to_owned(),
+            "测试机内存占用".to_owned(),
             true,
         )
     } else {
-        ("—".to_owned(), "not measured".to_owned(), false)
+        ("—".to_owned(), "暂无实测数据".to_owned(), false)
     };
     let metrics = div()
         .w_full()
@@ -2239,7 +2239,7 @@ fn render_detail(
         .flex()
         .flex_wrap()
         .child(metric_cell(
-            "FIT FOR THIS PC",
+            "本机适配度",
             if has_build {
                 fit.to_string()
             } else {
@@ -2248,7 +2248,7 @@ fn render_detail(
             if has_build {
                 vl_services::score::fit_label(fit)
             } else {
-                "no playable build"
+                "暂无可玩版本"
             },
             has_build,
             true,
@@ -2256,7 +2256,7 @@ fn render_detail(
         ))
         .child(progress_cell)
         .child(metric_cell(
-            "SPEED",
+            "帧率",
             if has_build {
                 if row.fps > 0.0 {
                     format!("{:.0} fps", row.fps)
@@ -2267,18 +2267,18 @@ fn render_detail(
                 "—".to_owned()
             },
             if !has_build {
-                "no playable build"
+                "暂无可玩版本"
             } else if row.fps > 0.0 {
-                "on the test rig"
+                "测试机实测"
             } else {
-                "not measured"
+                "暂无实测数据"
             },
             has_build && row.fps > 0.0,
             false,
             p,
         ))
         .child(metric_cell(
-            "GRAPHICS",
+            "画面",
             if has_build && row.render > 0.0 {
                 format!("{:.0}%", row.render * 100.0)
             } else {
@@ -2287,14 +2287,14 @@ fn render_detail(
             if has_build {
                 vl_services::score::render_label(row.render)
             } else {
-                "no playable build"
+                "暂无可玩版本"
             },
             has_build,
             false,
             p,
         ))
         .child(metric_cell(
-            "MEMORY USE",
+            "内存占用",
             memory_value,
             memory_sub,
             memory_strong,
@@ -2341,16 +2341,16 @@ fn render_detail(
             .as_ref()
             .is_some_and(|recipe| recipe.source.kind.eq_ignore_ascii_case("url"));
         let subtitle = if url_source {
-            "this build is a download the launcher keeps; the recipe now names a different file"
+            "此版本由启动器提供下载，安装配置现已指向其他文件"
                 .to_owned()
         } else {
             let installed = if row.installed_ref.trim().is_empty() {
-                "an older release".to_owned()
+                "旧版本".to_owned()
             } else {
                 vl_services::updater::short(row.installed_ref.trim())
             };
             format!(
-                "installed {installed} · latest {}",
+                "已安装 {installed} · 最新版本 {}",
                 vl_services::updater::short(&info.latest)
             )
         };
@@ -2369,7 +2369,7 @@ fn render_detail(
                     .text_size(px(13.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(p.text))
-                    .child("An update is available"),
+                    .child("有可用更新"),
             )
             .child(
                 div()
@@ -2384,7 +2384,7 @@ fn render_detail(
                     .flex()
                     .items_center()
                     .child(
-                        widgets::secondary_button("port-open-release", "Open release", p)
+                        widgets::secondary_button("port-open-release", "查看发布页", p)
                             .mr(px(8.0))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.open_port_release(&open_id, cx);
@@ -2393,7 +2393,7 @@ fn render_detail(
                     )
                     .child(app.primary_button_ext(
                         "port-update-now",
-                        "Update now",
+                        "立即更新",
                         None,
                         p,
                         13.0,
@@ -2411,12 +2411,12 @@ fn render_detail(
         .as_ref()
         .map(|info| {
             if info.latest.trim().is_empty() {
-                "not checked yet".to_owned()
+                "尚未检查".to_owned()
             } else {
                 vl_services::updater::short(&info.latest)
             }
         })
-        .unwrap_or_else(|| "not checked yet".to_owned());
+        .unwrap_or_else(|| "尚未检查".to_owned());
     let update_text = updates_text(
         &pinned,
         checking,
@@ -2432,21 +2432,21 @@ fn render_detail(
             .py(px(12.0))
             .flex()
             .flex_col()
-            .child(field_label("VERSION", p))
+            .child(field_label("版本", p))
             .child(version_line(
-                "Installed",
+                "已安装",
                 if !row.installed {
-                    "not installed".to_owned()
+                    "未安装".to_owned()
                 } else if row.installed_ref.trim().is_empty() {
-                    "version unknown".to_owned()
+                    "版本未知".to_owned()
                 } else {
                     vl_services::updater::short(row.installed_ref.trim())
                 },
                 p,
             ))
-            .child(version_line("Latest", latest_text.clone(), p));
+            .child(version_line("最新版本", latest_text.clone(), p));
         if !pinned.is_empty() {
-            side = side.child(version_line("Pinned", pinned.clone(), p));
+            side = side.child(version_line("已锁定", pinned.clone(), p));
         }
         if row
             .recipe
@@ -2463,7 +2463,7 @@ fn render_detail(
                             .map(|release| release.tag.clone())
                             .collect();
                         let options = std::iter::once((
-                            format!("Latest ({latest_text})"),
+                            format!("最新版本（{latest_text}）"),
                             pinned.is_empty(),
                         ))
                         .chain(tags.iter().map(|tag| (tag.clone(), *tag == pinned)))
@@ -2473,11 +2473,11 @@ fn render_detail(
                             "port-version",
                             268.0,
                             if pinned.is_empty() {
-                                format!("Latest ({latest_text})")
+                                format!("最新版本（{latest_text}）")
                             } else {
                                 pinned.clone()
                             },
-                            "Choose the release to install",
+                            "选择要安装的发布版本",
                             options,
                             p,
                             cx,
@@ -2496,15 +2496,15 @@ fn render_detail(
                     None => div()
                         .id("port-check-update")
                         .role(Role::Button)
-                        .aria_label("Check for a newer release")
+                        .aria_label("检查是否有新版本")
                         .cursor_pointer()
                         .mt(px(8.0))
                         .hover(|style| style.opacity(0.85))
                         .child(widgets::field_box(
                             if update_info.is_some() {
-                                format!("Latest ({latest_text})")
+                                format!("最新版本（{latest_text}）")
                             } else {
-                                "Check for releases".to_owned()
+                                "检查发布版本".to_owned()
                             },
                             268.0,
                             true,
@@ -2520,7 +2520,7 @@ fn render_detail(
                         .mt(px(4.0))
                         .text_size(px(11.0))
                         .text_color(rgb(p.muted))
-                        .child("The next install takes the newest stable release and its default build. Changing versions can break saves or settings."),
+                        .child("下次安装将使用最新稳定版的默认安装包。切换版本可能导致存档或设置不兼容。"),
                 );
         } else {
             side = side.child(
@@ -2529,9 +2529,9 @@ fn render_detail(
                     .text_size(px(11.0))
                     .text_color(rgb(p.muted))
                     .child(if row.recipe.is_none() {
-                        "No install recipe, so there is no release list."
+                        "此移植版没有安装配置，无法列出发布版本。"
                     } else {
-                        "This port installs a fixed package; there is no release list to choose from."
+                        "此移植版使用固定的安装包，没有其他发布版本可选。"
                     }),
             );
         }
@@ -2541,9 +2541,9 @@ fn render_detail(
             .settings
             .game_folder()
             .map(str::to_owned)
-            .unwrap_or_else(|| "not set, open Settings and pick it".to_owned());
+            .unwrap_or_else(|| "尚未设置，请前往设置选择文件夹".to_owned());
         side = side
-            .child(field_label("GAME FOLDER", p))
+            .child(field_label("游戏文件夹", p))
             .child(
                 div()
                     .mb(px(4.0))
@@ -2560,7 +2560,7 @@ fn render_detail(
                     .child(game),
             )
             .child(side_divider(p))
-            .child(field_label("UPDATES", p))
+            .child(field_label("更新", p))
             .child(
                 div()
                     .text_size(px(11.0))
@@ -2576,7 +2576,7 @@ fn render_detail(
                     .child(
                         widgets::ghost_button_sized(
                             "port-pin-version",
-                            "Pick version …",
+                            "选择版本…",
                             p,
                             11.0,
                             2.0,
@@ -2602,7 +2602,7 @@ fn render_detail(
                                     .unwrap_or("")
                                     .to_owned();
                                 let mut choices = vec![(
-                                    "Latest stable (follow releases)".to_owned(),
+                                    "最新稳定版（跟随更新）".to_owned(),
                                     String::new(),
                                 )];
                                 for release in &releases {
@@ -2616,15 +2616,15 @@ fn render_detail(
                                     choices.push((label, release.tag.clone()));
                                 }
                                 let dialog = DialogState::prompt(
-                                    "Pin a release",
+                                    "锁定版本",
                                     if releases.is_empty() {
-                                        "Enter a release tag, or leave empty to follow the recipe's newest stable release. Press the Latest row to check and list releases first."
+                                        "输入版本标签，留空则始终使用安装配置中的最新稳定版。点击“最新版本”可先检查并列出可用版本。"
                                     } else {
-                                        "Pick a release below or type a tag. Leave empty to follow the recipe's newest stable release."
+                                        "从下方选择发布版本或输入版本标签。留空则始终使用安装配置中的最新稳定版。"
                                     },
-                                    &["Release tag"],
+                                    &["版本标签"],
                                     &[&current],
-                                    "Save",
+                                    "保存",
                                     DialogAction::PickVersion { port_id: id.clone() },
                                 )
                                 .with_choices(choices);
@@ -2635,7 +2635,7 @@ fn render_detail(
                     .child(
                         widgets::ghost_button_sized(
                             "port-pin-asset",
-                            "Asset …",
+                            "安装包…",
                             p,
                             11.0,
                             2.0,
@@ -2657,7 +2657,7 @@ fn render_detail(
                                     .unwrap_or("")
                                     .to_owned();
                                 let mut choices = vec![(
-                                    "Let the recipe pick".to_owned(),
+                                    "由安装配置自动选择".to_owned(),
                                     String::new(),
                                 )];
                                 let mut seen_names = std::collections::HashSet::new();
@@ -2692,15 +2692,15 @@ fn render_detail(
                                     }
                                 }
                                 let dialog = DialogState::prompt(
-                                    "Preferred release asset",
+                                    "首选安装包",
                                     if choices.len() > 1 {
-                                        "Pick an asset from the checked releases, or type its file name. Leave empty to let the recipe pick."
+                                        "从已检查的版本中选择安装包或输入文件名。留空则由安装配置自动选择。"
                                     } else {
-                                        "Enter the asset file name to always pick from releases (for example a specific AMD/NVIDIA or Windows/Linux zip), or leave empty to let the recipe pick. Press the Latest row first to list release assets."
+                                        "输入希望始终使用的安装包文件名，例如适用于 AMD、NVIDIA、Windows 或 Linux 的 ZIP 文件。留空则由安装配置自动选择。点击“最新版本”可先列出安装包。"
                                     },
-                                    &["Asset file name"],
+                                    &["安装包文件名"],
                                     &[&current],
-                                    "Save",
+                                    "保存",
                                     DialogAction::PinAsset { port_id: id.clone() },
                                 )
                                 .with_choices(choices);
@@ -2710,7 +2710,7 @@ fn render_detail(
                     ),
             )
             .child(side_divider(p))
-            .child(field_label("STATE", p))
+            .child(field_label("状态", p))
             .child(
                 div()
                     .text_size(px(11.0))
@@ -2718,27 +2718,27 @@ fn render_detail(
                     .child(state_line(row)),
             )
             .child(side_divider(p))
-            .child(field_label("MALWARE CHECK", p))
+            .child(field_label("恶意软件检测", p))
             .child(
                 div()
                     .text_size(px(11.0))
                     .text_color(rgb(p.muted))
                     .child(match row.scanned_at.as_deref().map(vl_services::ports::ago_text) {
-                        Some(ago) => format!("No threats found · checked {ago}"),
+                        Some(ago) => format!("未发现威胁 · 检查于{ago}"),
                         None if row.installed && !row.scan_note.is_empty() => {
-                            format!("Not checked, because {}.", row.scan_note)
+                            format!("尚未检查，原因：{}。", row.scan_note)
                         }
-                        None if row.installed => "Not checked yet.".to_owned(),
+                        None if row.installed => "尚未检查。".to_owned(),
                         None if cfg!(target_os = "windows") => {
-                            "Microsoft Defender checks every download before it is installed."
+                            "Microsoft Defender 会在安装前检查下载的每个文件。"
                                 .to_owned()
                         }
-                        None => "ClamAV checks every download before it is installed, if you have it."
+                        None => "如果已安装 ClamAV，它会在安装前检查下载的每个文件。"
                             .to_owned(),
                     }),
             )
             .when(row.installed, |side| side.child(
-                widgets::secondary_button_sized("port-scan", "Scan now", p, 13.0, 12.0, 5.0)
+                widgets::secondary_button_sized("port-scan", "立即扫描", p, 13.0, 12.0, 5.0)
                     .mt(px(8.0))
                     .self_start()
                     .on_click({
@@ -2776,7 +2776,7 @@ fn render_detail(
     let mut left = div().min_w(px(0.0)).flex().flex_col().child(
         div()
             .mb(px(8.0))
-            .child(widgets::eyebrow("ABOUT THIS BUILD", p)),
+            .child(widgets::eyebrow("关于此版本", p)),
     );
     if !summary.is_empty() {
         left = left.child(
@@ -2796,10 +2796,10 @@ fn render_detail(
             .items_start()
             .gap(px(24.0));
         if !pros.is_empty() {
-            lists = lists.child(about_list("PROS", &pros, p.success, p));
+            lists = lists.child(about_list("优点", &pros, p.success, p));
         }
         if !cons.is_empty() {
-            lists = lists.child(about_list("CONS", &cons, p.warn, p));
+            lists = lists.child(about_list("缺点", &cons, p.warn, p));
         }
         left = left.child(lists);
     }
@@ -2820,8 +2820,8 @@ fn render_detail(
             .flex()
             .items_center()
             .justify_between()
-            .child(widgets::eyebrow("OPTIONS · APPLIED AT LAUNCH", p))
-            .child(mini_action("port-copy-log", "Copy log", p, cx, {
+            .child(widgets::eyebrow("选项 · 启动时生效", p))
+            .child(mini_action("port-copy-log", "复制日志", p, cx, {
                 let id = row.id.clone();
                 move |this, _, cx| this.copy_port_log(&id, cx)
             })),
@@ -2847,32 +2847,25 @@ fn render_detail(
         let rig = &app.ports.rig;
         let rec = vl_services::option_menu::recommended_for(recipe, rig);
         let options_summary = if total == 0 {
-            "No documented flags for this build. Launch arguments and environment variables stay in Tools."
+            "此版本尚未提供参数说明。可在“工具”中设置启动参数和环境变量。"
                 .to_owned()
         } else if changed == 0 && prefs.active_preset.trim().is_empty() {
-            format!(
-                "{} · using recipe defaults",
-                vl_core::count_text(total, "setting")
-            )
+            format!("共 {total} 项 · 使用安装配置的默认值")
         } else if !prefs.active_preset.trim().is_empty() {
             format!(
-                "{} · preset {} · {changed} changed",
-                vl_core::count_text(total, "setting"),
+                "共 {total} 项 · 预设 {} · 已修改 {changed} 项",
                 prefs.active_preset.trim()
             )
         } else {
-            format!(
-                "{} · {changed} changed from defaults",
-                vl_core::count_text(total, "setting")
-            )
+            format!("共 {total} 项 · 已修改 {changed} 项")
         };
         let rec_line = if rec.summary.is_empty() {
-            "Open the options menu to pick choices, raw values or presets.".to_owned()
+            "打开选项菜单即可选择选项、输入自定义值或应用预设。".to_owned()
         } else {
             format!(
-                "Recommended for {}: {}",
+                "适合{}的推荐设置：{}",
                 if rig.gpu_name.trim().is_empty() {
-                    "your PC"
+                    "本机"
                 } else {
                     rig.gpu_name.trim()
                 },
@@ -2913,7 +2906,7 @@ fn render_detail(
                                         .text_size(px(13.0))
                                         .font_weight(gpui::FontWeight::SEMIBOLD)
                                         .text_color(rgb(p.text))
-                                        .child("Launch options"),
+                                        .child("启动选项"),
                                 )
                                 .child(
                                     div()
@@ -2934,7 +2927,7 @@ fn render_detail(
                             widgets::secondary_icon_button(
                                 "port-open-options",
                                 "icons/sliders.svg",
-                                "Open options",
+                                "打开选项",
                                 p,
                             )
                             .flex_none()
@@ -2969,7 +2962,7 @@ fn render_detail(
                 .mt(px(8.0))
                 .text_size(px(11.0))
                 .text_color(rgb(p.muted))
-                .child("No install recipe for this port in this build."),
+                .child("当前版本的启动器尚未提供此移植版的安装配置。"),
         );
     }
 
@@ -3009,7 +3002,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
 
     let search_active = app.search_target == Some(SearchTarget::Ports);
     let search_text = if app.ports_search.is_empty() && !search_active {
-        format!("Search {} ports", rows_all.len())
+        format!("搜索 {} 个移植版", rows_all.len())
     } else {
         app.ports_search.clone()
     };
@@ -3030,7 +3023,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
     let search = div()
         .id("ports-search")
         .role(Role::Button)
-        .aria_label("Search ports")
+        .aria_label("搜索移植版")
         .cursor_text()
         .flex_1()
         .min_w(px(0.0))
@@ -3078,7 +3071,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .child(icon_action(
             "ports-refresh",
             "icons/refresh.svg",
-            "Refresh the list",
+            "刷新列表",
             p,
             cx,
             |this, _, cx| this.refresh_ports_live(true, cx),
@@ -3086,7 +3079,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .child(icon_action(
             "ports-find",
             "icons/folder.svg",
-            "Find ports already on this PC",
+            "查找本机已有的移植版",
             p,
             cx,
             |this, _, cx| this.scan_for_ports(cx),
@@ -3094,17 +3087,17 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .child(icon_action(
             "ports-add-runner",
             "icons/plus.svg",
-            "Add a runner",
+            "添加运行器",
             p,
             cx,
             |this, window, cx| {
                 this.open_dialog(
                     DialogState::prompt(
-                        "Add a runner",
-                        "A custom runner joins the port list with the same actions. Name, repository (owner/name or URL) and the program to run are required.",
-                        &["Name", "Repository", "Executable"],
+                        "添加运行器",
+                        "添加后，自定义运行器会出现在移植版列表中，支持相同的操作。请填写名称、仓库（所有者/仓库名或网址）和要运行的程序。",
+                        &["名称", "仓库", "可执行文件"],
                         &["", "", ""],
-                        "Save runner",
+                        "保存运行器",
                         DialogAction::AddRunner,
                     ),
                     window,
@@ -3122,7 +3115,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         div().flex_none().w_full().px(px(12.0)).pt(px(8.0)).child(
             widgets::secondary_button_sized(
                 "ports-update-all-top",
-                format!("Update all ({})", vl_core::count_text(updates, "port")),
+                format!("全部更新（{updates} 个）"),
                 p,
                 13.0,
                 12.0,
@@ -3215,18 +3208,18 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
     }
 
     let sort_name = |sort: PortsSort| match sort {
-        PortsSort::Fit => "Fit for this PC",
-        PortsSort::Speed => "Frame rate",
-        PortsSort::Graphics => "Graphics",
-        PortsSort::Progress => "How finished it is",
-        PortsSort::Reviews => "Reviews",
+        PortsSort::Fit => "本机适配度",
+        PortsSort::Speed => "帧率",
+        PortsSort::Graphics => "画面",
+        PortsSort::Progress => "完成度",
+        PortsSort::Reviews => "玩家评价",
     };
     // The columns say themselves when they set the order; the other two are named here.
     let order = match app.ports_sort {
         PortsSort::Graphics | PortsSort::Reviews => {
-            format!("By {}", sort_name(app.ports_sort).to_lowercase())
+            format!("按{}排序", sort_name(app.ports_sort))
         }
-        _ => "Sort".to_owned(),
+        _ => "排序".to_owned(),
     };
     let sort_menu = super::super::dropdown::choice_on(
         app,
@@ -3246,7 +3239,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     .size(px(10.0))
                     .text_color(rgb(p.muted)),
             ),
-        "Sort ports",
+        "移植版排序",
         PortsSort::ALL
             .into_iter()
             .map(|sort| (sort_name(sort).to_owned(), sort == app.ports_sort))
@@ -3268,17 +3261,17 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .text_size(px(11.0))
         .child(div().flex_1().min_w(px(0.0)).flex().child(sort_menu))
         .when(!narrow, |row| {
-            row.child(sort_heading(app, PortsSort::Speed, "Fps", FPS_WIDTH, p, cx))
+            row.child(sort_heading(app, PortsSort::Speed, "帧率", FPS_WIDTH, p, cx))
         })
         .child(sort_heading(
             app,
             PortsSort::Progress,
-            "Done",
+            "进度",
             DONE_WIDTH,
             p,
             cx,
         ))
-        .child(sort_heading(app, PortsSort::Fit, "Fit", FIT_WIDTH, p, cx));
+        .child(sort_heading(app, PortsSort::Fit, "适配", FIT_WIDTH, p, cx));
 
     let windows = cfg!(target_os = "windows");
     let blocked = |row: &PortRow| {
@@ -3301,14 +3294,14 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
             mini_action(
                 "ports-show-incompatible",
                 format!(
-                    "{} {blocked_count} that won't run here",
-                    if shown { "Hide" } else { "Show" }
+                    "{} {blocked_count} 个与本机不兼容的移植版",
+                    if shown { "隐藏" } else { "显示" }
                 ),
                 p,
                 cx,
                 |this, _, _| this.ports_show_incompatible = !this.ports_show_incompatible,
             )
-            .tooltip(tip("Ports made for another graphics card or system", p)),
+            .tooltip(tip("仅支持其他显卡或系统的移植版", p)),
         );
     }
     all_actions = all_actions.child(div().flex_1());
@@ -3316,20 +3309,20 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         all_actions = all_actions.child(
             mini_action(
                 "ports-update-all",
-                "Update all",
+                "全部更新",
                 p,
                 cx,
                 |this, _, cx| this.install_all_ports(true, cx),
             )
             .tooltip(tip(
-                "Checks every installed port and updates the ones that are behind. Versions you chose yourself stay.",
+                "检查并更新所有已安装的移植版，保留手动锁定的版本。",
                 p,
             )),
         );
     }
     all_actions = all_actions.child(mini_action(
         "ports-install-all",
-        "Install all",
+        "全部安装",
         p,
         cx,
         |this, _, cx| this.request_install_all(cx),
@@ -3386,13 +3379,13 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     .text_size(px(13.0))
                     .text_color(rgb(p.muted))
                     .child(if app.ports.rows.is_empty() {
-                        "The list is empty. Press refresh to read it again."
+                        "列表为空，点击刷新重新加载。"
                     } else {
-                        "No port matches this search."
+                        "未找到符合条件的移植版。"
                     })
                     .when(!app.ports.rows.is_empty(), |note| {
                         note.child(
-                            widgets::secondary_button("ports-empty-clear", "Show all ports", p)
+                            widgets::secondary_button("ports-empty-clear", "显示全部移植版", p)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.ports_search.clear();
                                     this.ports_filter = PortsFilter::All;
@@ -3411,9 +3404,9 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         let arrival = format!("{page_seq}-{}", app.ports_filter.label());
         if split && (index == 0 || index == here) {
             let (title, count) = if index == 0 {
-                ("On this PC", here)
+                ("本机已有", here)
             } else {
-                ("Not installed", visible.len() - here)
+                ("未安装", visible.len() - here)
             };
             list = list.child(widgets::slide(
                 div()
@@ -3534,9 +3527,9 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     .items_center()
                     .child(widgets::eyebrow(
                         if rows_all.is_empty() {
-                            "NO PORTS LISTED"
+                            "暂无移植版"
                         } else {
-                            "NO PORT SELECTED"
+                            "尚未选择移植版"
                         },
                         p,
                     ))
@@ -3546,9 +3539,9 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                             .text_size(px(13.0))
                             .text_color(rgb(p.text))
                             .child(if rows_all.is_empty() {
-                                "Nothing to list. The port catalogue could not be read."
+                                "无法读取移植版目录，列表为空。"
                             } else {
-                                "Choose a port from the list."
+                                "请从列表中选择一个移植版。"
                             }),
                     ),
             )
@@ -3595,15 +3588,15 @@ mod tests {
         };
         assert_eq!(
             updates_text("v1.0", true, true, true, Some(&current)),
-            "Pinned to v1.0 · Latest follows releases"
+            "已锁定 v1.0 · 选择“最新版本”可跟随更新"
         );
         assert_eq!(
             updates_text("", true, false, true, None),
-            "Checking this port's repository…"
+            "正在检查此移植版的代码仓库…"
         );
         assert_eq!(
             updates_text("", false, true, true, Some(&current)),
-            "A newer build is available above."
+            "上方提供了更新版本。"
         );
         assert_eq!(
             updates_text("", false, false, true, Some(&current)),
@@ -3612,15 +3605,15 @@ mod tests {
         let blank = vl_services::updater::PortUpdateInfo::default();
         assert_eq!(
             updates_text("", false, false, true, Some(&blank)),
-            "Up to date"
+            "已是最新版本"
         );
         assert_eq!(
             updates_text("", false, false, true, None),
-            "Not checked yet."
+            "尚未检查。"
         );
         assert_eq!(
             updates_text("", false, false, false, Some(&current)),
-            "Installing takes the latest version."
+            "安装时将使用最新版本。"
         );
     }
 

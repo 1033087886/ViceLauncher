@@ -220,12 +220,12 @@ impl LauncherApp {
     /// The line under the switch in Settings.
     pub(super) fn mcp_status(&self) -> String {
         match (&self.mcp.server, self.mcp.applied) {
-            (Some((server, _)), _) => format!("On. Listening on 127.0.0.1:{}.", server.port()),
+            (Some((server, _)), _) => format!("已开启。正在监听 127.0.0.1:{}。", server.port()),
             (None, Some((true, _))) => format!(
-                "On, but not listening. {}. Close the other program that uses it, then switch this off and on.",
+                "已开启，但未能开始监听。{}。请关闭占用该端口的其他程序，再关闭并重新开启此选项。",
                 self.mcp.error
             ),
-            _ => "Off. Nothing is listening.".to_owned(),
+            _ => "已关闭，未监听端口。".to_owned(),
         }
     }
 

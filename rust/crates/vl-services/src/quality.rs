@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use vl_core::recipe::FlagSpec;
 
-pub const LEVELS: [&str; 5] = ["Ultra FPS", "FPS", "Balanced", "Quality", "Ultra Quality"];
+pub const LEVELS: [&str; 5] = ["极致帧率", "帧率优先", "均衡", "画质优先", "极致画质"];
 /// Which preset was picked, kept beside the options. No flag starts with an `@`.
 const LEVEL_KEY: &str = "@quality";
 /// Forks name the same options after themselves.
@@ -280,14 +280,14 @@ pub fn options_for(flags: &[FlagSpec], rig: &Rig, level: usize) -> Recommendatio
             }
             On => {
                 out.options.insert(key.to_owned(), "1".to_owned());
-                "On".to_owned()
+                "开启".to_owned()
             }
             Leave => {
                 out.options.insert(key.to_owned(), "0".to_owned());
                 continue;
             }
         };
-        out.summary.push((flag.label.trim().to_owned(), shown));
+        out.summary.push((option_menu::display_label(flag.label.trim()).to_owned(), shown));
     }
     out
 }

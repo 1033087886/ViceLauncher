@@ -82,10 +82,10 @@ pub fn chosen_data_folder(
     Some(match (data_env(recipe), data_folder(&chosen)) {
         (Some(key), Some(data)) => Ok((key.to_owned(), data.to_path_buf())),
         (None, _) => Err(
-            "This port has no setting for its save folder, so it keeps using its own.".to_owned(),
+            "此移植版不支持指定存档文件夹，将继续使用自带的存档文件夹。".to_owned(),
         ),
         (_, None) => Err(format!(
-            "The port keeps using its own save folder: the one you picked has to end in {}.",
+            "此移植版将继续使用自带的存档文件夹。你指定的路径必须以 {} 结尾。",
             Path::new("7952987A").join("saves").display()
         )),
     })
@@ -307,7 +307,7 @@ pub fn capture(
     let id = port_id.trim();
     let folder = save_dir(local_root, settings, catalog, id);
     if !has_files(&folder) {
-        return Err("This port has no saves to keep yet.".to_owned());
+        return Err("此移植版暂无可备份的存档。".to_owned());
     }
     let root = library_root(local_root, id);
     let mut slot = new_slot(&root, name, note)?;
@@ -320,7 +320,7 @@ pub fn capture(
     add_slot(&root, &slot)?;
     let slot_name = text(&slot, "name");
     let message = format!(
-        "Kept “{slot_name}” ({}).",
+        "已备份“{slot_name}”（{}）。",
         crate::save_manager::size_text(bytes)
     );
     progress.progress(Some(100.0), message.clone());
@@ -341,7 +341,7 @@ pub fn import(
     let id = port_id.trim();
     let root = library_root(local_root, id);
     let slot_name = import_into(&root, source, name, note)?;
-    let message = format!("Added “{slot_name}” to your saves.");
+    let message = format!("已将“{slot_name}”添加到我的存档。");
     progress.progress(Some(100.0), message.clone());
     Ok(message)
 }
@@ -358,27 +358,27 @@ pub fn apply_slot(
     let root = library_root(local_root, id);
     let entries = load_entries(&root.join("slots.json"), "slots");
     let index = find_index(&entries, slot)
-        .ok_or_else(|| "That save's archive is missing from the library.".to_owned())?;
+        .ok_or_else(|| "存档库中找不到此存档的压缩包。".to_owned())?;
     let entry = &entries[index];
     let archive = text(entry, "archive");
     let source = root.join(&archive);
     if archive.is_empty() || !source.is_file() {
-        return Err("That save's archive is missing from the library.".to_owned());
+        return Err("存档库中找不到此存档的压缩包。".to_owned());
     }
     let name = {
         let name = text(entry, "name");
         if name.is_empty() {
-            "Save".to_owned()
+            "存档".to_owned()
         } else {
             name
         }
     };
     let backup = import_saves(local_root, settings, catalog, id, &source, progress)?;
     if backup.is_empty() {
-        Ok(format!("Restored “{name}”."))
+        Ok(format!("已恢复“{name}”。"))
     } else {
         Ok(format!(
-            "Restored “{name}”. The previous saves are at {}.",
+            "已恢复“{name}”。原存档已备份到 {}。",
             file_name_str(Path::new(&backup))
         ))
     }
@@ -395,14 +395,14 @@ pub fn export_slot(
     let root = library_root(local_root, port_id);
     let entries = load_entries(&root.join("slots.json"), "slots");
     let index = find_index(&entries, slot)
-        .ok_or_else(|| "That save's archive is missing from the library.".to_owned())?;
+        .ok_or_else(|| "存档库中找不到此存档的压缩包。".to_owned())?;
     let archive = text(&entries[index], "archive");
     let source = root.join(&archive);
     if archive.is_empty() || !source.is_file() {
-        return Err("That save's archive is missing from the library.".to_owned());
+        return Err("存档库中找不到此存档的压缩包。".to_owned());
     }
     copy_overwrite(&source, target)?;
-    Ok(format!("Exported to {}", target.display()))
+    Ok(format!("已导出到 {}", target.display()))
 }
 
 pub fn rename_slot(
@@ -419,7 +419,7 @@ pub fn rename_slot(
     let mut entries = load_entries(&root.join("slots.json"), "slots");
     let Some(index) = find_index(&entries, slot) else {
         // Mirrors SaveManager.Rename, which returns without changing anything.
-        return Ok("Renamed.".to_owned());
+        return Ok("已重命名。".to_owned());
     };
     let name = if new_name.trim().is_empty() {
         text(&entries[index], "name")
@@ -431,7 +431,7 @@ pub fn rename_slot(
         object.insert("note".to_owned(), Value::String(note.trim().to_owned()));
     }
     save_entries(&root.join("slots.json"), "slots", &entries)?;
-    Ok("Renamed.".to_owned())
+    Ok("已重命名。".to_owned())
 }
 
 pub fn delete_slot(
@@ -463,7 +463,7 @@ pub fn delete_slot(
     if !archive.is_empty() {
         let _ = fs::remove_file(root.join(archive));
     }
-    Ok(format!("Deleted “{name}”."))
+    Ok(format!("已删除“{name}”。"))
 }
 
 pub fn add_premade(
@@ -476,7 +476,7 @@ pub fn add_premade(
 ) -> Result<String, String> {
     let id = port_id.trim();
     let trimmed = name.trim();
-    let layout = assets.ok_or_else(|| "No pre-made save is available.".to_owned())?;
+    let layout = assets.ok_or_else(|| "暂无可用的预制存档。".to_owned())?;
     let mut source: Option<PathBuf> = None;
     for dir in crate::save_manager::saves_dirs(layout.root(), id) {
         let Ok(entries) = fs::read_dir(&dir) else {
@@ -505,24 +505,24 @@ pub fn add_premade(
     }
     let root = library_root(local_root, id);
     let slot_name = match source {
-        Some(source) => import_into(&root, &source, trimmed, "Pre-made save.")?,
+        Some(source) => import_into(&root, &source, trimmed, "预制存档")?,
         None => {
             let online = crate::save_manager::online_premades()
                 .into_iter()
                 .find(|save| save.name.eq_ignore_ascii_case(trimmed))
-                .ok_or_else(|| format!("Could not find the pre-made save “{trimmed}”."))?;
+                .ok_or_else(|| format!("找不到预制存档“{trimmed}”。"))?;
             let file = root.join("premade-download.zip");
             let added =
                 crate::net::download_to(&online.url(), &file, Some(settings), &mut |_, _| {})
                     .and_then(|()| crate::updater::verify_sha256_file(&file, &online.sha256))
-                    .and_then(|()| import_into(&root, &file, trimmed, "Pre-made save."));
+                    .and_then(|()| import_into(&root, &file, trimmed, "预制存档"));
             let _ = fs::remove_file(&file);
             added?
         }
     };
     let _ = catalog;
     Ok(format!(
-        "Added “{slot_name}” to your saves. Press Restore on it to use it."
+        "已将“{slot_name}”添加到我的存档。点击“恢复”即可使用。"
     ))
 }
 
@@ -539,12 +539,12 @@ pub fn add_other(
     let other_root = library_root(local_root, other_id);
     let entries = load_entries(&other_root.join("slots.json"), "slots");
     let index = find_index(&entries, slot)
-        .ok_or_else(|| "That save's archive is missing from the other port.".to_owned())?;
+        .ok_or_else(|| "在另一个移植版中找不到此存档的压缩包。".to_owned())?;
     let entry = &entries[index];
     let archive = text(entry, "archive");
     let source = other_root.join(&archive);
     if archive.is_empty() || !source.is_file() {
-        return Err("That save's archive is missing from the other port.".to_owned());
+        return Err("在另一个移植版中找不到此存档的压缩包。".to_owned());
     }
     let name = text(entry, "name");
     let note = text(entry, "note");
@@ -553,7 +553,7 @@ pub fn add_other(
     let other_name = port_name(catalog, other_id);
     let _ = settings;
     Ok(format!(
-        "Added “{slot_name}” from {other_name}. Press Restore on it to use it."
+        "已从 {other_name} 添加“{slot_name}”。点击“恢复”即可使用。"
     ))
 }
 
@@ -569,18 +569,18 @@ pub fn apply_auto(
     let auto_dir = auto_dir(local_root, id);
     let entries = load_entries(&auto_dir.join("backups.json"), "backups");
     let index = find_index(&entries, archive)
-        .ok_or_else(|| "That backup is missing from the library.".to_owned())?;
+        .ok_or_else(|| "存档库中找不到此备份。".to_owned())?;
     let archive = text(&entries[index], "archive");
     let source = auto_dir.join(&archive);
     if archive.is_empty() || !source.is_file() {
-        return Err("That backup is missing from the library.".to_owned());
+        return Err("存档库中找不到此备份。".to_owned());
     }
     let backup = import_saves(local_root, settings, catalog, id, &source, progress)?;
     if backup.is_empty() {
-        Ok("Restored the backup.".to_owned())
+        Ok("已恢复备份。".to_owned())
     } else {
         Ok(format!(
-            "Restored the backup. The previous saves are at {}.",
+            "已恢复备份。原存档已备份到 {}。",
             file_name_str(Path::new(&backup))
         ))
     }
@@ -596,14 +596,14 @@ pub fn export_auto(
     let auto_dir = auto_dir(local_root, port_id.trim());
     let entries = load_entries(&auto_dir.join("backups.json"), "backups");
     let index = find_index(&entries, archive)
-        .ok_or_else(|| "That backup is missing from the library.".to_owned())?;
+        .ok_or_else(|| "存档库中找不到此备份。".to_owned())?;
     let archive = text(&entries[index], "archive");
     let source = auto_dir.join(&archive);
     if archive.is_empty() || !source.is_file() {
-        return Err("That backup is missing from the library.".to_owned());
+        return Err("存档库中找不到此备份。".to_owned());
     }
     copy_overwrite(&source, target)?;
-    Ok(format!("Exported to {}", target.display()))
+    Ok(format!("已导出到 {}", target.display()))
 }
 
 pub fn delete_auto(
@@ -626,7 +626,7 @@ pub fn delete_auto(
     if !archive.is_empty() {
         let _ = fs::remove_file(auto_dir.join(archive));
     }
-    Ok("Backup deleted.".to_owned())
+    Ok("已删除备份。".to_owned())
 }
 
 /// Sets (Some) or clears (None) a per-port save folder override in settings.json.
@@ -675,7 +675,7 @@ pub fn auto_backup(
 
     let dir = auto_dir(local_root, id);
     fs::create_dir_all(&dir)
-        .map_err(|error| format!("Could not create {}: {error}", dir.display()))?;
+        .map_err(|error| format!("无法创建 {}：{error}", dir.display()))?;
     let archive = reserve_archive(&dir, now_secs())?;
     let target = dir.join(&archive);
     zip_dir(&folder, &target)?;
@@ -733,11 +733,11 @@ pub fn export_saves_zip(
     let id = port_id.trim();
     let dir = save_dir(local_root, settings, catalog, id);
     if !dir.is_dir() {
-        return Err("There are no saves to export yet.".to_owned());
+        return Err("暂无可导出的存档。".to_owned());
     }
     let target_dir = store::save_exports_dir(local_root, settings);
     fs::create_dir_all(&target_dir)
-        .map_err(|error| format!("Could not create {}: {error}", target_dir.display()))?;
+        .map_err(|error| format!("无法创建 {}：{error}", target_dir.display()))?;
     let stamp = timestamp_millis();
     let mut target = target_dir.join(format!("{id}-{stamp}.zip"));
     let mut suffix = 1;
@@ -764,15 +764,15 @@ pub fn import_saves(
         return Err(reason);
     }
     if same_path(source, &dir) {
-        return Err("That is the save folder itself.".to_owned());
+        return Err("所选路径是当前存档文件夹本身。".to_owned());
     }
     if let Some(name) = running_owner(local_root, settings, catalog, id, &dir) {
         return Err(format!(
-            "{name} is running and uses this save folder. Close it first."
+            "{name} 正在运行并使用此存档文件夹，请先关闭它。"
         ));
     }
     if !source.is_dir() && !source.is_file() {
-        return Err("That file or folder does not exist.".to_owned());
+        return Err("文件或文件夹不存在。".to_owned());
     }
 
     let backup = if dir.is_dir() && has_entries(&dir) {
@@ -785,17 +785,17 @@ pub fn import_saves(
         if backup.is_empty() {
             error
         } else {
-            format!("{error}\n\nA copy of the saves you had is at {backup}.")
+            format!("{error}\n\n原存档已备份到 {backup}。")
         }
     })?;
 
     let message = format!(
-        "Saves imported into {}{}",
+        "存档已导入 {}{}",
         dir.display(),
         if backup.is_empty() {
-            ".".to_owned()
+            "。".to_owned()
         } else {
-            format!("; previous saves saved to {backup}")
+            format!("，原存档已备份到 {backup}。")
         }
     );
     progress.log(message);
@@ -837,7 +837,7 @@ pub fn set_save_sync_assignment(
 ) -> Result<Settings, String> {
     let id = port_id.trim();
     if !vl_core::paths::is_valid_port_id(id) {
-        return Err("That port id is not safe.".to_owned());
+        return Err("此移植版 ID 不安全。".to_owned());
     }
     let entry = source
         .map(|(source_port, archive)| save_sync_entry(source_port, archive))
@@ -883,17 +883,17 @@ pub fn sync_port_save(
     let id = port_id.trim();
     let name = port_name(catalog, id);
     let assignment = save_sync_assignment(settings, id)
-        .ok_or_else(|| format!("No save is chosen for {name} yet. Pick one in Save sync."))?;
+        .ok_or_else(|| format!("尚未为 {name} 选择存档，请在“存档同步”中选择。"))?;
     if !vl_core::paths::is_valid_port_id(&assignment.port_id)
         || !safe_archive_name(&assignment.archive)
     {
-        return Err("The save chosen for this port is not valid.".to_owned());
+        return Err("为此移植版选择的存档无效。".to_owned());
     }
     let source_root = library_root(local_root, &assignment.port_id);
     let source = source_root.join(&assignment.archive);
     if !source.is_file() {
         return Err(format!(
-            "The save chosen for {name} is missing from the library. Choose another save."
+            "存档库中找不到为 {name} 选择的存档。请另选一份存档。"
         ));
     }
     let slot_name = load_entries(&source_root.join("slots.json"), "slots")
@@ -902,19 +902,19 @@ pub fn sync_port_save(
         .map(|entry| {
             let slot_name = text(&entry, "name");
             if slot_name.is_empty() {
-                "Save".to_owned()
+                "存档".to_owned()
             } else {
                 slot_name
             }
         })
-        .unwrap_or_else(|| "Save".to_owned());
+        .unwrap_or_else(|| "存档".to_owned());
     let dir = save_dir(local_root, settings, catalog, id);
     if let Some(reason) = unsafe_save_folder(local_root, settings, id, &dir) {
         return Err(reason);
     }
     if let Some(name) = running_owner(local_root, settings, catalog, id, &dir) {
         return Err(format!(
-            "{name} is running and uses this save folder. Close it first."
+            "{name} 正在运行并使用此存档文件夹，请先关闭它。"
         ));
     }
     let keep = settings.integer("autoSaveKeep", 5).max(0) as usize;
@@ -926,9 +926,9 @@ pub fn sync_port_save(
     replace_save_dir_from_source(&dir, &source)?;
     let message = match backup {
         Some(archive) if !archive.is_empty() => {
-            format!("Synced {name} with “{slot_name}”. Previous saves backed up as {archive}.")
+            format!("已将 {name} 同步至“{slot_name}”。原存档已备份为 {archive}。")
         }
-        _ => format!("Synced {name} with “{slot_name}”."),
+        _ => format!("已将 {name} 同步至“{slot_name}”。"),
     };
     progress.progress(Some(100.0), message.clone());
     Ok(message)
@@ -947,7 +947,7 @@ fn save_sync_entry(source_port: &str, archive: &str) -> Result<Value, String> {
     let source_port = source_port.trim();
     let archive = archive.trim();
     if !vl_core::paths::is_valid_port_id(source_port) || !safe_archive_name(archive) {
-        return Err("That save cannot be used for syncing.".to_owned());
+        return Err("此存档无法用于同步。".to_owned());
     }
     Ok(json!({"port": source_port, "archive": archive}))
 }
@@ -990,7 +990,7 @@ fn unsafe_save_folder(
 ) -> Option<String> {
     let dir = normalize_absolute(&absolute_or_current(dir));
     if dir.parent().is_none() || dir.as_os_str().is_empty() {
-        return Some("That folder is the root of the drive.".to_owned());
+        return Some("不能将驱动器根目录用作存档文件夹。".to_owned());
     }
     let id = port_id.trim();
     let mut protected = vec![
@@ -1048,7 +1048,7 @@ fn unsafe_save_folder(
         let root = normalize_absolute(&absolute_or_current(root));
         if same_path(&dir, &root) || is_inside(&root, &dir) {
             return Some(format!(
-                "{} holds the game, a port or launcher/user data. Pick a saves folder of its own.",
+                "{} 中包含游戏、移植版、启动器或用户数据。请选择专用的存档文件夹。",
                 dir.display()
             ));
         }
@@ -1060,14 +1060,14 @@ fn replace_save_dir_from_source(dir: &Path, source: &Path) -> Result<(), String>
     let temp = temp_path("saves");
     let result: Result<(), String> = (|| {
         fs::create_dir_all(&temp)
-            .map_err(|error| format!("Could not create {}: {error}", temp.display()))?;
+            .map_err(|error| format!("无法创建 {}：{error}", temp.display()))?;
         let from = if source.is_dir() {
             copy_tree(source, &temp)?;
             temp.clone()
         } else {
             extract_zip(source, &temp)?;
             let mut top: Vec<PathBuf> = fs::read_dir(&temp)
-                .map_err(|error| format!("Could not read {}: {error}", temp.display()))?
+                .map_err(|error| format!("无法读取 {}：{error}", temp.display()))?
                 .filter_map(Result::ok)
                 .map(|entry| entry.path())
                 .collect();
@@ -1084,7 +1084,7 @@ fn replace_save_dir_from_source(dir: &Path, source: &Path) -> Result<(), String>
             }
         };
         if !has_files(&from) {
-            return Err("There are no save files in there. Nothing was changed.".to_owned());
+            return Err("该位置没有存档文件，原存档已保留。".to_owned());
         }
         swap_folder(&from, dir)
     })();
@@ -1104,7 +1104,7 @@ fn swap_folder(from: &Path, dir: &Path) -> Result<(), String> {
     let (new, old) = (sibling(".vl-new"), sibling(".vl-old"));
     let changed = |error: io::Error| {
         format!(
-            "Could not replace {}: {error}. The saves there were not changed; close the game and try again.",
+            "无法替换 {}：{error}。原存档已保留，请关闭游戏后重试。",
             dir.display()
         )
     };
@@ -1119,7 +1119,7 @@ fn swap_folder(from: &Path, dir: &Path) -> Result<(), String> {
     }
     if let Some(parent) = dir.parent() {
         fs::create_dir_all(parent)
-            .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
+            .map_err(|error| format!("无法创建 {}：{error}", parent.display()))?;
     }
     if let Err(error) = copy_tree(from, &new) {
         let _ = fs::remove_dir_all(&new);
@@ -1300,15 +1300,11 @@ fn default_name(secs: i64) -> String {
     let iso = store::local_iso(secs);
     let date =
         crate::save_manager::date_text(secs + vl_platform::clock::local_offset_seconds(secs));
-    let mut parts = date.split(' ');
-    let short = match (parts.next(), parts.next()) {
-        (Some(day), Some(month)) => format!("{day} {month}"),
-        _ => date,
-    };
+    let short = date.split_once('年').map_or(date.as_str(), |(_, rest)| rest);
     if iso.len() >= 16 {
-        format!("Save {short} {}", &iso[11..16])
+        format!("存档 {short} {}", &iso[11..16])
     } else {
-        format!("Save {short}")
+        format!("存档 {short}")
     }
 }
 
@@ -1329,14 +1325,14 @@ fn reserve_archive(dir: &Path, secs: i64) -> Result<String, String> {
                 archive = format!("{stamp}-{n}.zip");
                 n += 1;
             }
-            Err(error) => return Err(format!("Could not create {}: {error}", target.display())),
+            Err(error) => return Err(format!("无法创建 {}：{error}", target.display())),
         }
     }
 }
 
 fn new_slot(root: &Path, name: &str, note: &str) -> Result<Value, String> {
     fs::create_dir_all(root)
-        .map_err(|error| format!("Could not create {}: {error}", root.display()))?;
+        .map_err(|error| format!("无法创建 {}：{error}", root.display()))?;
     let secs = now_secs();
     let archive = reserve_archive(root, secs)?;
     let id = archive.trim_end_matches(".zip").to_owned();
@@ -1358,12 +1354,12 @@ fn new_slot(root: &Path, name: &str, note: &str) -> Result<Value, String> {
 
 fn import_into(root: &Path, source: &Path, name: &str, note: &str) -> Result<String, String> {
     if !source.is_dir() && !source.is_file() {
-        return Err("That file or folder is not there.".to_owned());
+        return Err("文件或文件夹不存在。".to_owned());
     }
     let mut slot = new_slot(root, name, note)?;
     let target = root.join(text(&slot, "archive"));
     let result = if source.is_dir() && !has_files(source) {
-        Err("There are no save files in that folder.".to_owned())
+        Err("此文件夹中没有存档文件。".to_owned())
     } else if source.is_dir() {
         zip_dir(&save_base(source), &target)
     } else {
@@ -1415,7 +1411,7 @@ pub(crate) fn load_entries(path: &Path, key: &str) -> Vec<Value> {
                 .map_or(0, |span| span.as_secs() as i64);
             json!({
                 "id": id,
-                "name": format!("Recovered {id}"),
+                "name": format!("已找回的存档 {id}"),
                 "note": "",
                 "reason": "recovered backup",
                 "created": format!("{}Z", store::iso_seconds(made)),
@@ -1568,9 +1564,9 @@ fn zip_options() -> FileOptions {
 fn zip_dir(folder: &Path, target: &Path) -> Result<(), String> {
     let result = (|| {
         let files = collect_files(folder)
-            .map_err(|error| format!("Could not read {}: {error}", folder.display()))?;
+            .map_err(|error| format!("无法读取 {}：{error}", folder.display()))?;
         let file = File::create(target)
-            .map_err(|error| format!("Could not create {}: {error}", target.display()))?;
+            .map_err(|error| format!("无法创建 {}：{error}", target.display()))?;
         let mut writer = ZipWriter::new(file);
         for (rel, path) in files {
             let name = zip_name(&rel);
@@ -1579,15 +1575,15 @@ fn zip_dir(folder: &Path, target: &Path) -> Result<(), String> {
             }
             writer
                 .start_file(name, zip_options())
-                .map_err(|error| format!("Could not write the save archive: {error}"))?;
+                .map_err(|error| format!("无法写入存档压缩包：{error}"))?;
             let mut input = File::open(&path)
-                .map_err(|error| format!("Could not open {}: {error}", path.display()))?;
+                .map_err(|error| format!("无法打开 {}：{error}", path.display()))?;
             io::copy(&mut input, &mut writer)
-                .map_err(|error| format!("Could not write the save archive: {error}"))?;
+                .map_err(|error| format!("无法写入存档压缩包：{error}"))?;
         }
         writer
             .finish()
-            .map_err(|error| format!("Could not finish the save archive: {error}"))?;
+            .map_err(|error| format!("无法完成存档压缩：{error}"))?;
         Ok(())
     })();
     if result.is_err() {
@@ -1600,21 +1596,21 @@ fn zip_dir(folder: &Path, target: &Path) -> Result<(), String> {
 fn write_normalized(source: &Path, target: &Path) -> Result<(), String> {
     let result: Result<(), String> = (|| {
         let file = File::open(source)
-            .map_err(|error| format!("That archive could not be opened: {error}"))?;
+            .map_err(|error| format!("无法打开此压缩包：{error}"))?;
         if file.metadata().map(|meta| meta.len() == 0).unwrap_or(false) {
-            return Err("That archive is empty.".to_owned());
+            return Err("此压缩包为空。".to_owned());
         }
         let mut archive = ZipArchive::new(file)
-            .map_err(|error| format!("That archive could not be read: {error}"))?;
+            .map_err(|error| format!("无法读取此压缩包：{error}"))?;
         if archive.is_empty() {
-            return Err("That archive is empty.".to_owned());
+            return Err("此压缩包为空。".to_owned());
         }
 
         let mut names: Vec<(usize, String)> = Vec::new();
         for index in 0..archive.len() {
             let entry = archive
                 .by_index(index)
-                .map_err(|error| format!("That archive could not be read: {error}"))?;
+                .map_err(|error| format!("无法读取此压缩包：{error}"))?;
             if entry.name().is_empty() || entry.is_dir() {
                 continue;
             }
@@ -1628,7 +1624,7 @@ fn write_normalized(source: &Path, target: &Path) -> Result<(), String> {
             });
 
         let file = File::create(target)
-            .map_err(|error| format!("Could not create {}: {error}", target.display()))?;
+            .map_err(|error| format!("无法创建 {}：{error}", target.display()))?;
         let mut output = ZipWriter::new(file);
         let mut written = 0usize;
         for (index, name) in names {
@@ -1642,20 +1638,20 @@ fn write_normalized(source: &Path, target: &Path) -> Result<(), String> {
             }
             let mut entry = archive
                 .by_index(index)
-                .map_err(|error| format!("That archive could not be read: {error}"))?;
+                .map_err(|error| format!("无法读取此压缩包：{error}"))?;
             output
                 .start_file(name, zip_options())
-                .map_err(|error| format!("Could not write the save archive: {error}"))?;
+                .map_err(|error| format!("无法写入存档压缩包：{error}"))?;
             io::copy(&mut entry, &mut output)
-                .map_err(|error| format!("Could not write the save archive: {error}"))?;
+                .map_err(|error| format!("无法写入存档压缩包：{error}"))?;
             written += 1;
         }
         if written == 0 {
-            return Err("That archive has no save files in it.".to_owned());
+            return Err("此压缩包中没有存档文件。".to_owned());
         }
         output
             .finish()
-            .map_err(|error| format!("Could not finish the save archive: {error}"))?;
+            .map_err(|error| format!("无法完成存档压缩：{error}"))?;
         Ok(())
     })();
     if result.is_err() {
@@ -1672,30 +1668,30 @@ fn safe_zip_name(name: &str) -> bool {
 
 fn extract_zip(source: &Path, dest: &Path) -> Result<(), String> {
     let file =
-        File::open(source).map_err(|error| format!("That archive could not be opened: {error}"))?;
+        File::open(source).map_err(|error| format!("无法打开此压缩包：{error}"))?;
     let mut archive = ZipArchive::new(file)
-        .map_err(|error| format!("That archive could not be read: {error}"))?;
+        .map_err(|error| format!("无法读取此压缩包：{error}"))?;
     for index in 0..archive.len() {
         let mut entry = archive
             .by_index(index)
-            .map_err(|error| format!("That archive could not be read: {error}"))?;
+            .map_err(|error| format!("无法读取此压缩包：{error}"))?;
         let Some(relative) = store::safe_zip_path(entry.name()) else {
-            return Err("That archive has a file outside its folders.".to_owned());
+            return Err("压缩包中的某个文件路径超出了目标文件夹的范围。".to_owned());
         };
         let out = dest.join(relative);
         if entry.is_dir() {
             fs::create_dir_all(&out)
-                .map_err(|error| format!("Could not create {}: {error}", out.display()))?;
+                .map_err(|error| format!("无法创建 {}：{error}", out.display()))?;
             continue;
         }
         if let Some(parent) = out.parent() {
             fs::create_dir_all(parent)
-                .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
+                .map_err(|error| format!("无法创建 {}：{error}", parent.display()))?;
         }
         let mut target = File::create(&out)
-            .map_err(|error| format!("Could not create {}: {error}", out.display()))?;
+            .map_err(|error| format!("无法创建 {}：{error}", out.display()))?;
         io::copy(&mut entry, &mut target)
-            .map_err(|error| format!("Could not extract {}: {error}", out.display()))?;
+            .map_err(|error| format!("无法解压 {}：{error}", out.display()))?;
     }
     Ok(())
 }
@@ -1710,7 +1706,7 @@ pub fn move_shared(old_output: &Path, new_output: &Path) -> Result<(), String> {
         return Ok(());
     }
     fs::create_dir_all(new_output)
-        .map_err(|error| format!("Could not create {}: {error}", new_output.display()))?;
+        .map_err(|error| format!("无法创建 {}：{error}", new_output.display()))?;
     if fs::rename(&old, &new).is_ok() {
         return Ok(());
     }
@@ -1718,7 +1714,7 @@ pub fn move_shared(old_output: &Path, new_output: &Path) -> Result<(), String> {
     let half = new_output.join("shared-saves.part");
     copy_tree(&old, &half)?;
     fs::rename(&half, &new)
-        .map_err(|error| format!("Could not create {}: {error}", new.display()))?;
+        .map_err(|error| format!("无法创建 {}：{error}", new.display()))?;
     // The old copy is only spare now.
     let _ = fs::remove_dir_all(&old);
     Ok(())
@@ -1726,15 +1722,15 @@ pub fn move_shared(old_output: &Path, new_output: &Path) -> Result<(), String> {
 
 fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
     let files = collect_files(from)
-        .map_err(|error| format!("Could not read {}: {error}", from.display()))?;
+        .map_err(|error| format!("无法读取 {}：{error}", from.display()))?;
     for (rel, path) in files {
         let target = to.join(&rel);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)
-                .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
+                .map_err(|error| format!("无法创建 {}：{error}", parent.display()))?;
         }
         fs::copy(&path, &target)
-            .map_err(|error| format!("Could not copy {}: {error}", path.display()))?;
+            .map_err(|error| format!("无法复制 {}：{error}", path.display()))?;
     }
     Ok(())
 }
@@ -1742,11 +1738,11 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
 fn copy_overwrite(from: &Path, to: &Path) -> Result<(), String> {
     if let Some(parent) = to.parent().filter(|parent| !parent.as_os_str().is_empty()) {
         fs::create_dir_all(parent)
-            .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
+            .map_err(|error| format!("无法创建 {}：{error}", parent.display()))?;
     }
     fs::copy(from, to)
         .map(|_| ())
-        .map_err(|error| format!("Could not write {}: {error}", to.display()))
+        .map_err(|error| format!("无法写入 {}：{error}", to.display()))
 }
 
 fn temp_path(tag: &str) -> PathBuf {
@@ -1913,7 +1909,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             write_normalized(&empty, &root.join("out.zip")),
-            Err("That archive is empty.".to_owned())
+            Err("此压缩包为空。".to_owned())
         );
         let _ = fs::remove_dir_all(root);
     }
@@ -2053,7 +2049,7 @@ mod tests {
         for bad in [&local, &store::output_root(&local, &Settings::empty())] {
             let error = set_save_folder(&local, &catalog, "demo", Some(&bad.to_string_lossy()))
                 .expect_err("protected folders must be refused as save folders");
-            assert!(error.contains("Pick a saves folder"), "{error}");
+            assert!(error.contains("请选择专用的存档文件夹"), "{error}");
         }
 
         let live = root.join("live-saves");
@@ -2128,7 +2124,7 @@ mod tests {
         // capture with no saves
         assert_eq!(
             capture(&local, &settings, &catalog, "empty", "", "", &progress),
-            Err("This port has no saves to keep yet.".to_owned())
+            Err("此移植版暂无可备份的存档。".to_owned())
         );
 
         // restore replaces saves and backs up the previous ones
@@ -2201,7 +2197,7 @@ mod tests {
                 "",
                 &progress
             ),
-            Err("That file or folder is not there.".to_owned())
+            Err("文件或文件夹不存在。".to_owned())
         );
         let empty_zip = root.join("empty.zip");
         ZipWriter::new(File::create(&empty_zip).unwrap())
@@ -2211,7 +2207,7 @@ mod tests {
             import(
                 &local, &settings, &catalog, "demo", &empty_zip, "x", "", &progress
             ),
-            Err("That archive is empty.".to_owned())
+            Err("此压缩包为空。".to_owned())
         );
 
         // rename
@@ -2247,7 +2243,7 @@ mod tests {
             .iter()
             .find(|slot| text(slot, "name") == "Premade")
             .unwrap();
-        assert_eq!(text(premade_slot, "note"), "Pre-made save.");
+        assert_eq!(text(premade_slot, "note"), "预制存档");
         assert_eq!(
             read_zip(&local.join("saves/demo").join(text(premade_slot, "archive"))),
             vec![("p1.txt".to_owned(), "p".to_owned())]
@@ -2301,7 +2297,7 @@ mod tests {
             &progress,
         )
         .unwrap();
-        assert!(auto_msg.contains("Restored the backup"), "{auto_msg}");
+        assert!(auto_msg.contains("已恢复备份"), "{auto_msg}");
         let auto_export = root.join("auto-export.zip");
         export_auto(&local, &settings, "demo", &auto_archive, &auto_export).unwrap();
         assert!(auto_export.is_file());
@@ -2348,7 +2344,7 @@ mod tests {
         );
         assert_eq!(
             import_saves(&local, &settings, &catalog, "demo", &demo_saves, &progress),
-            Err("That is the save folder itself.".to_owned())
+            Err("所选路径是当前存档文件夹本身。".to_owned())
         );
 
         // save folder override settings
@@ -2467,7 +2463,7 @@ mod tests {
         assert!(!save_sync_enabled(&disabled));
         assert_eq!(
             set_save_sync_assignment(&local, "../evil", Some(("demo", &archive))),
-            Err("That port id is not safe.".to_owned())
+            Err("此移植版 ID 不安全。".to_owned())
         );
         let _ = fs::remove_dir_all(root);
     }

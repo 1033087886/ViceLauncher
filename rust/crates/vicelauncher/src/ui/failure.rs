@@ -26,27 +26,27 @@ pub enum FailureFix {
 impl FailureFix {
     fn label(self) -> &'static str {
         match self {
-            Self::RetryInstall => "Retry install",
-            Self::TryAgain => "Try again",
-            Self::TurnOffMod => "Turn off this mod",
-            Self::PlayWithoutMods => "Play without mods",
-            Self::OpenPortFolder => "Open port folder",
-            Self::OpenLatestLog => "Open latest log",
-            Self::CheckTools => "Check tools",
-            Self::InstallVcRuntime => "Install VC++ runtime",
+            Self::RetryInstall => "重试安装",
+            Self::TryAgain => "重试",
+            Self::TurnOffMod => "停用此模组",
+            Self::PlayWithoutMods => "禁用模组启动",
+            Self::OpenPortFolder => "打开移植版文件夹",
+            Self::OpenLatestLog => "打开最新日志",
+            Self::CheckTools => "检查工具",
+            Self::InstallVcRuntime => "安装 VC++ 运行库",
         }
     }
 
     fn about(self) -> &'static str {
         match self {
-            Self::RetryInstall => "Download and install the port again.",
-            Self::TryAgain => "Start the port once more.",
-            Self::TurnOffMod => "Turn off the mod that was named, and keep its files.",
-            Self::PlayWithoutMods => "Start once with every mod off, to see if one is the cause.",
-            Self::OpenPortFolder => "Look at the files of the port.",
-            Self::OpenLatestLog => "Read what the port wrote last.",
-            Self::CheckTools => "See if the runtime packs and tools are all there.",
-            Self::InstallVcRuntime => "Install the Microsoft runtime that the port needs.",
+            Self::RetryInstall => "重新下载并安装此移植版。",
+            Self::TryAgain => "再次启动此移植版。",
+            Self::TurnOffMod => "停用提示中提到的模组，同时保留其文件。",
+            Self::PlayWithoutMods => "临时停用所有模组并启动一次游戏，确认问题是否由模组引起。",
+            Self::OpenPortFolder => "查看此移植版的文件。",
+            Self::OpenLatestLog => "查看移植版最后写入的日志。",
+            Self::CheckTools => "检查运行库和工具是否齐全。",
+            Self::InstallVcRuntime => "安装移植版所需的 Microsoft 运行库。",
         }
     }
 
@@ -119,7 +119,7 @@ impl LauncherApp {
         let results = self.port_update_results.clone();
         self.start_task(
             CHECK_PORT,
-            "Checking for a newer version of the port",
+            "正在检查移植版是否有更新",
             None,
             vl_services::progress::RefreshKind::None,
             cx,
@@ -216,9 +216,9 @@ impl LauncherApp {
 FailureView {
                     port_id,
                     title,
-                    header: "Something went wrong".to_owned(),
+                    header: "出现问题".to_owned(),
                     subtitle: format!(
-                        "{name} did not install. Try the steps below first. If it keeps happening, a report is ready to send."
+                        "{name} 安装失败。请先尝试以下步骤。如果问题仍然存在，可以提交已生成的报告。"
                     ),
                     details: body,
                     status: String::new(),
@@ -234,22 +234,22 @@ cx,
             }
             let stripped = svc::strip(message);
             let mut details = format!(
-                "Install failed for {name} ({repo}).\n\n{}.\n\n{}\n\n{}\n\nError:\n{}",
-                info.reason,
+                "{name}（{repo}）安装失败。\n\n{}。\n\n{}\n\n{}\n\n错误信息：\n{}",
+                info.display_reason,
                 info.explanation,
                 info.advice,
                 stripped.trim()
             );
             if !log_tail_for_body.trim().is_empty() {
                 details.push_str(&format!(
-                    "\n\nLog (last lines, colour codes removed):\n{}",
+                    "\n\n日志末尾（已移除颜色代码）：\n{}",
                     svc::tail(&log_tail_for_body, 80)
                 ));
             }
             let header = if info.kind == svc::FailureKind::Port {
-                "This is the project, not the launcher"
+                "问题出在移植版项目中"
             } else {
-                "This is the machine or the network, not the launcher"
+                "请检查本机环境或网络连接"
             };
             let mut fixes = vec![
                 FailureFix::RetryInstall,
@@ -263,7 +263,7 @@ cx,
             self.show_failure_view(
                 FailureView {
                     port_id,
-                    title: format!("Install failed for {name}"),
+                    title: format!("{name} 安装失败"),
                     header: header.to_owned(),
                     subtitle: format!("{} {}", info.explanation, info.advice),
                     details,
@@ -310,9 +310,9 @@ cx,
 FailureView {
             port_id,
             title,
-            header: "Something went wrong".to_owned(),
+            header: "出现问题".to_owned(),
             subtitle: format!(
-                "{name} did not start. Try the steps below first. If it keeps happening, a report is ready to send."
+                "{name} 启动失败。请先尝试以下步骤。如果问题仍然存在，可以提交已生成的报告。"
             ),
             details,
             status: String::new(),
@@ -357,11 +357,11 @@ cx,
         let suspect = vl_services::mod_sets::suspect(&local_root, port_id, output);
         if let Some(suspect) = &suspect {
             info.explanation = format!(
-                "The mod {} is named in the last thing the port wrote: \u{201c}{}\u{201d}",
+                "移植版最后的输出提到了模组 {}：“{}”",
                 suspect.name, suspect.line
             );
             info.advice =
-                "Turn it off and play again. Its files are kept, and the Installed page under Mods switches it back on."
+                "请停用该模组后重试。模组文件会保留，可在“模组”的“已安装”页面重新启用。"
                     .to_owned();
         }
         if info.offer_issue() && suspect.is_none() {
@@ -391,9 +391,9 @@ cx,
 FailureView {
                 port_id: port_id.to_owned(),
                 title,
-                header: "Something went wrong".to_owned(),
+                header: "出现问题".to_owned(),
                 subtitle: format!(
-                    "{name} did not start. Try the steps below first. If it keeps happening, a report is ready to send."
+                    "{name} 启动失败。请先尝试以下步骤。如果问题仍然存在，可以提交已生成的报告。"
                 ),
                 details: body,
                 status: String::new(),
@@ -416,25 +416,25 @@ cx,
         let code = exit_code as u32;
         let history = svc::history_note(&local_root, exit_code, output);
         let mut details = format!(
-            "Launch failed for {name} ({repo}).\nExit code {exit_code} (0x{code:08X}) - {}.\nRan for {elapsed_secs} seconds.\n\n{}\n\n{}",
-            info.reason, info.explanation, info.advice
+            "{name}（{repo}）启动失败。\n退出代码 {exit_code}（0x{code:08X}）- {}。\n已运行 {elapsed_secs} 秒。\n\n{}\n\n{}",
+            info.display_reason, info.explanation, info.advice
         );
         if let Some(history) = history {
             details.push_str(&format!("\n\n{history}\n"));
         }
         let tail = svc::tail(output, 300);
-        details.push_str("\n\nLast output, colour codes removed:\n");
+        details.push_str("\n\n最后的输出（已移除颜色代码）：\n");
         details.push_str(if tail.trim().is_empty() {
-            "(no output)"
+            "（无输出）"
         } else {
             &tail
         });
         let header = if suspect.is_some() {
-            "A mod probably stopped the game"
+            "游戏可能因模组而停止运行"
         } else if info.kind == svc::FailureKind::Port {
-            "This is the port, not the launcher"
+            "问题出在移植版中"
         } else {
-            "A dependency is missing, not a launcher bug"
+            "缺少运行所需的依赖项"
         };
         let mut fixes = Vec::new();
         if info.needs_vc_runtime {
@@ -461,7 +461,7 @@ cx,
         self.show_failure_view(
             FailureView {
                 port_id: port_id.to_owned(),
-                title: format!("Launch failed for {name}"),
+                title: format!("{name} 启动失败"),
                 header: header.to_owned(),
                 subtitle: format!("{} {}", info.explanation, info.advice),
                 details,
@@ -490,7 +490,7 @@ cx,
                 {
                     self.install_port(&port_id, &recipe, cx);
                 } else {
-                    self.show_info("No recipe", "This port has no install recipe.");
+                    self.show_info("缺少安装配置", "此移植版没有安装配置。");
                 }
             }
             FailureFix::TryAgain => {
@@ -513,10 +513,10 @@ cx,
                 match svc::latest_port_log(&local_root, &settings, &port_id) {
                     Some(path) => {
                         if let Err(error) = vl_platform::open_path(&path) {
-                            self.show_info("Could not open the log", error);
+                            self.show_info("无法打开日志", error);
                         }
                     }
-                    None => self.show_info("No log yet", "This port has no log file yet."),
+                    None => self.show_info("暂无日志", "此移植版尚未生成日志文件。"),
                 }
             }
             FailureFix::CheckTools => {
@@ -525,7 +525,7 @@ cx,
                 self.select_app_tab(super::state::Tab::Settings, cx);
             }
             FailureFix::InstallVcRuntime => {
-                self.install_dep("vcredist", "Visual C++ runtime", cx);
+                self.install_dep("vcredist", "Visual C++ 运行库", cx);
             }
         }
         cx.notify();
@@ -543,14 +543,14 @@ cx,
         match result {
             Ok(()) => {
                 let message = if view.external_url.is_empty() {
-                    "Opened in your browser. Review it, then submit."
+                    "已在浏览器中打开，请检查内容后再提交。"
                 } else {
-                    "Opened the port page in your browser."
+                    "已在浏览器中打开移植版项目页面。"
                 };
                 self.set_failure_status(message, cx);
             }
             Err(error) => {
-                self.set_failure_status(format!("Could not open the browser: {error}"), cx)
+                self.set_failure_status(format!("无法打开浏览器：{error}"), cx)
             }
         }
     }
@@ -562,11 +562,11 @@ cx,
         let url = svc::search_issues_url(&view.details, &view.title);
         match vl_platform::open_url(&url) {
             Ok(()) => self.set_failure_status(
-                "Opened the issue search - check the list before filing a new one.",
+                "已打开问题搜索页。提交新问题前请先查看已有问题。",
                 cx,
             ),
             Err(error) => {
-                self.set_failure_status(format!("Could not open the browser: {error}"), cx)
+                self.set_failure_status(format!("无法打开浏览器：{error}"), cx)
             }
         }
     }
@@ -580,11 +580,11 @@ cx,
         }
         match vl_platform::open_url(&view.port_report_url) {
             Ok(()) => self.set_failure_status(
-                "Opened the port-crash form with the exit code and log filled in.",
+                "已打开移植版崩溃报告表单，退出代码和日志已填好。",
                 cx,
             ),
             Err(error) => {
-                self.set_failure_status(format!("Could not open the browser: {error}"), cx)
+                self.set_failure_status(format!("无法打开浏览器：{error}"), cx)
             }
         }
     }
@@ -594,7 +594,7 @@ cx,
             return;
         };
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(view.details));
-        self.set_failure_status("Details copied.", cx);
+        self.set_failure_status("已复制详细信息。", cx);
     }
 
     pub fn failure_action_diagnostics(&mut self, cx: &mut Context<Self>) {
@@ -605,8 +605,8 @@ cx,
         let settings = self.snapshot.settings.clone();
         let message =
             match svc::save_diagnostics(&local_root, &settings, &view.port_id, &view.details) {
-                Some(path) => format!("Saved to {}", path.display()),
-                None => "Could not write the diagnostics file.".to_owned(),
+                Some(path) => format!("已保存至 {}", path.display()),
+                None => "无法写入诊断文件。".to_owned(),
             };
         self.set_failure_status(message, cx);
     }
@@ -629,7 +629,7 @@ fn newer_versions(app: &LauncherApp, port_id: &str) -> Vec<Newer> {
     if let Some(info) = &app.app_update {
         found.push(Newer {
             text: format!(
-                "ViceLauncher {} is out. You have {}.",
+                "ViceLauncher {} 已发布，当前版本为 {}。",
                 info.version.trim_start_matches(['v', 'V']),
                 env!("CARGO_PKG_VERSION")
             ),
@@ -643,7 +643,7 @@ fn newer_versions(app: &LauncherApp, port_id: &str) -> Vec<Newer> {
     {
         found.push(Newer {
             text: format!(
-                "{} {} is out. You have {}.",
+                "{} {} 已发布，当前版本为 {}。",
                 row.name,
                 vl_services::updater::short(&info.latest),
                 vl_services::updater::short(row.installed_ref.trim())
@@ -700,7 +700,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
         .any(|task| app.tasks.contains_key(*task));
     let update_first = !newer.is_empty();
 
-    let mut steps = section("Update first", p);
+    let mut steps = section("先检查更新", p);
     for (index, item) in newer.iter().enumerate() {
         let port = item.port.clone();
         steps = steps.child(advice(
@@ -708,7 +708,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
             widgets::action_button(
                 SharedString::from(format!("failure-update-{index}")),
                 Some("icons/download.svg"),
-                "Update",
+                "更新",
                 true,
                 p,
             )
@@ -727,15 +727,15 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
         ));
     }
     steps = steps.child(small(if update_first {
-        "This may already be fixed in the newer version. Update and try again before you send a report."
+        "新版本可能已经修复此问题。请先更新并重试，再决定是否提交报告。"
             .to_owned()
     } else if checking {
-        "Looking for newer versions…".to_owned()
+        "正在检查新版本…".to_owned()
     } else {
-        "No newer version was found, so there is nothing to update.".to_owned()
+        "暂无可用更新。".to_owned()
     }));
 
-    let mut fixes = section("Try this", p);
+    let mut fixes = section("尝试以下方法", p);
     for (index, fix) in view.fixes.iter().enumerate() {
         let fix = *fix;
         fixes = fixes.child(advice(
@@ -753,11 +753,11 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
         ));
     }
 
-    let mut report = section("Still broken?", p);
+    let mut report = section("问题仍未解决？", p);
     let mut buttons = div().flex().flex_wrap().gap(px(8.0));
     if view.offer_issue {
         report = report.child(small(
-            "Send a report to ViceLauncher. Look through the known issues first. GitHub opens in your browser, and nothing is sent until you submit it there. Your user name and folders are replaced with placeholders."
+            "向 ViceLauncher 提交报告前，请先查看已知问题。GitHub 将在浏览器中打开，只有你在网页上确认提交后才会发送报告。用户名和文件夹路径将替换为占位符。"
                 .to_owned(),
         ));
         buttons = buttons
@@ -765,7 +765,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 widgets::action_button(
                     "failure-search",
                     Some("icons/search.svg"),
-                    "Known issues",
+                    "已知问题",
                     false,
                     p,
                 )
@@ -777,9 +777,9 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                     "failure-issue",
                     Some("icons/github.svg"),
                     if update_first {
-                        "Report it anyway"
+                        "仍要报告"
                     } else {
-                        "Report it"
+                        "报告问题"
                     },
                     !update_first && view.fixes.is_empty(),
                     p,
@@ -789,7 +789,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
             );
     } else {
         report = report.child(small(
-            "ViceLauncher cannot fix this one. The people who make the port can, so tell them."
+            "此问题需要移植版开发者修复，请向他们反馈。"
                 .to_owned(),
         ));
         if !view.external_url.is_empty() {
@@ -797,7 +797,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 widgets::action_button(
                     "failure-port-page",
                     Some("icons/arrow-up-right.svg"),
-                    "Open the port's page",
+                    "打开移植版项目页面",
                     false,
                     p,
                 )
@@ -810,7 +810,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 widgets::action_button(
                     "failure-port-report",
                     Some("icons/github.svg"),
-                    "Send a crash report",
+                    "提交崩溃报告",
                     false,
                     p,
                 )
@@ -859,7 +859,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 ),
         )
         .child(
-            widgets::action_button("failure-close", None, "Close", false, p)
+            widgets::action_button("failure-close", None, "关闭", false, p)
                 .flex_none()
                 .on_click(cx.listener(|this, _, _, cx| this.close_failure_view(cx)))
                 .pad_focus(),
@@ -903,18 +903,18 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
                         .child(if view.offer_issue {
-                            "What the report says"
+                            "报告内容"
                         } else {
-                            "Details"
+                            "详细信息"
                         }),
                 )
                 .child(
-                    widgets::ghost_button("failure-copy", "Copy", p)
+                    widgets::ghost_button("failure-copy", "复制", p)
                         .on_click(cx.listener(|this, _, _, cx| this.failure_action_copy(cx)))
                         .pad_focus(),
                 )
                 .child(
-                    widgets::ghost_button("failure-diagnostics", "Save to a file", p)
+                    widgets::ghost_button("failure-diagnostics", "保存到文件", p)
                         .on_click(cx.listener(|this, _, _, cx| this.failure_action_diagnostics(cx)))
                         .pad_focus(),
                 ),

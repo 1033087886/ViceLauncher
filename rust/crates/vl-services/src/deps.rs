@@ -61,17 +61,17 @@ fn nv_heap_needed() -> u32 {
 pub fn raise_nv_heap() -> Result<String, String> {
     let mb = nv_heap_needed();
     vl_platform::nvidia::raise_shader_heap(&NV_HEAP_EXES, mb)?;
-    Ok(format!("NVIDIA shader heap set to {mb} MB."))
+    Ok(format!("NVIDIA 着色器堆已设为 {mb} MB。"))
 }
 
 fn dep_name(id: &str) -> &'static str {
     match id {
         "git" => "Git",
         "rust" => "Rust",
-        "vcredist" => "Visual C++ runtime",
+        "vcredist" => "Visual C++ 运行库",
         "dxc" => "DirectX Shader Compiler",
-        NV_HEAP => "NVIDIA shader heap",
-        _ => "Dependency",
+        NV_HEAP => "NVIDIA 着色器堆",
+        _ => "依赖组件",
     }
 }
 
@@ -132,14 +132,14 @@ fn check_nv_heap() -> Option<DepItem> {
     let needed = nv_heap_needed();
     let ok = lowest >= needed;
     let detail = if ok {
-        format!("{lowest} MB for LARP ports")
+        format!("已为 LARP 系列移植版分配 {lowest} MB")
     } else {
         format!(
-            "LARP ports need {needed} MB and the driver gives them {lowest} MB, so they can crash. {}",
+            "LARP 系列移植版需要 {needed} MB，但驱动程序仅分配了 {lowest} MB，运行时可能崩溃。{}",
             if vl_platform::is_administrator() {
-                "Windows asks for permission once."
+                "Windows 会请求一次授权。"
             } else {
-                "Your Windows account is not an administrator, so changing it needs the password of one."
+                "当前 Windows 账号没有管理员权限，修改该设置需要管理员密码。"
             }
         )
     };
@@ -158,20 +158,20 @@ fn nv_heap_script(launcher: &std::path::Path) -> String {
 #[cfg(target_os = "windows")]
 fn install_nv_heap(progress: &Reporter) -> Result<String, String> {
     let launcher = std::env::current_exe().map_err(|error| error.to_string())?;
-    progress.progress(None, "Waiting for the Windows administrator prompt…");
+    progress.progress(None, "正在等待 Windows 管理员授权…");
     let mut command = vl_platform::command("powershell");
     command.args(["-NoProfile", "-NonInteractive", "-Command"]);
     command.arg(nv_heap_script(&launcher));
     let ran = run_streaming(command, progress);
     // The driver has the last word, whatever the program answered.
     match check_nv_heap() {
-        Some(heap) if heap.ok => Ok(format!("NVIDIA shader heap set: {}.", heap.detail)),
+        Some(heap) if heap.ok => Ok(format!("NVIDIA 着色器堆已设置。{}。", heap.detail)),
         _ => Err(format!(
-            "The NVIDIA shader heap was not changed, so LARP ports may crash. {}{}",
+            "NVIDIA 着色器堆未更改，LARP 系列移植版可能崩溃。{}{}",
             if vl_platform::is_administrator() {
-                "Press Fix in Settings, Runtime and say yes to the Windows prompt."
+                "请在“设置 → 运行环境”中点击“修复”，并在 Windows 提示时允许操作。"
             } else {
-                "Changing it needs the password of a Windows administrator."
+                "更改此设置需要 Windows 管理员密码。"
             },
             ran.err()
                 .map(|error| format!(" {error}"))
@@ -214,7 +214,7 @@ fn check_git(winget: bool) -> DepItem {
         None => item(
             "git",
             false,
-            missing_detail("git", "Not found on PATH."),
+            missing_detail("git", "在 PATH 中未找到。"),
             installable_for("git", winget),
         ),
     }
@@ -277,7 +277,7 @@ fn check_rust(winget: bool) -> DepItem {
     item(
         "rust",
         false,
-        missing_detail("rust", "Not found (no cargo or rustc)."),
+        missing_detail("rust", "未找到 cargo 或 rustc。"),
         installable,
     )
 }
@@ -290,14 +290,14 @@ fn check_vcredist(winget: bool) -> DepItem {
             item(
                 "vcredist",
                 true,
-                "Installed (vcruntime140.dll, msvcp140.dll)",
+                "已安装（vcruntime140.dll、msvcp140.dll）",
                 installable,
             )
         } else {
             item(
                 "vcredist",
                 false,
-                "Missing vcruntime140.dll / msvcp140.dll in System32",
+                "System32 中缺少 vcruntime140.dll 或 msvcp140.dll",
                 installable,
             )
         }
@@ -305,7 +305,7 @@ fn check_vcredist(winget: bool) -> DepItem {
     #[cfg(not(target_os = "windows"))]
     {
         let _ = installable;
-        item("vcredist", true, "Not needed on this system", false)
+        item("vcredist", true, "当前系统无需安装", false)
     }
 }
 
@@ -327,7 +327,7 @@ fn check_dxc(winget: bool) -> DepItem {
         None => item(
             "dxc",
             false,
-            missing_detail("dxc", "No recent enough dxc found."),
+            missing_detail("dxc", "未找到符合版本要求的 dxc。"),
             installable_for("dxc", winget),
         ),
     }
@@ -425,18 +425,18 @@ fn missing_detail(id: &str, reason: &str) -> String {
 fn linux_hint(id: &str) -> &'static str {
     match id {
         "git" => {
-            "Install Git with your package manager (sudo apt-get install -y git, sudo dnf install -y git, or sudo pacman -S --noconfirm git)."
+            "请通过系统包管理器安装 Git（sudo apt-get install -y git、sudo dnf install -y git 或 sudo pacman -S --noconfirm git）。"
         }
         "rust" => {
-            "Install Rust with rustup (https://rustup.rs), or from your distro's rust/cargo package."
+            "请使用 rustup（https://rustup.rs）或发行版提供的 rust/cargo 软件包安装 Rust。"
         }
         "vcredist" => {
-            "The Visual C++ runtime is Windows-only; Linux builds use the system libraries."
+            "Visual C++ 运行库仅用于 Windows。Linux 版本使用系统库。"
         }
         "dxc" => {
-            "Install the DirectX Shader Compiler from https://github.com/microsoft/DirectXShaderCompiler/releases or your distro's dxcompiler package."
+            "请从 https://github.com/microsoft/DirectXShaderCompiler/releases 或发行版的 dxcompiler 软件包安装 DirectX Shader Compiler。"
         }
-        _ => "Install it with your system package manager.",
+        _ => "请通过系统包管理器安装。",
     }
 }
 
@@ -446,13 +446,13 @@ fn linux_hint(id: &str) -> &'static str {
 pub fn install(id: &str, progress: &Reporter) -> Result<String, String> {
     let id = id.trim().to_ascii_lowercase();
     if !IDS.contains(&id.as_str()) {
-        return Err(format!("unknown dependency: {id}"));
+        return Err(format!("未知的依赖组件：{id}"));
     }
     #[cfg(not(target_os = "windows"))]
     {
         let _ = progress;
         Err(format!(
-            "{} is managed by your Linux distribution. {}",
+            "{} 由 Linux 发行版管理。{}",
             dep_name(&id),
             linux_hint(&id)
         ))
@@ -463,7 +463,7 @@ pub fn install(id: &str, progress: &Reporter) -> Result<String, String> {
             && current.ok
         {
             return Ok(format!(
-                "{} is already installed ({}).",
+                "{} 已安装（{}）。",
                 current.name, current.detail
             ));
         }
@@ -473,7 +473,7 @@ pub fn install(id: &str, progress: &Reporter) -> Result<String, String> {
             "vcredist" => install_vcredist(progress),
             "dxc" => install_dxc(progress),
             NV_HEAP => install_nv_heap(progress),
-            _ => Err(format!("unknown dependency: {id}")),
+            _ => Err(format!("未知的依赖组件：{id}")),
         }
     }
 }
@@ -547,7 +547,7 @@ fn run_streaming(mut command: Command, progress: &Reporter) -> Result<(i32, Vec<
     let program = command.get_program().to_string_lossy().to_string();
     let mut child = command
         .spawn()
-        .map_err(|error| format!("could not start {program}: {error}"))?;
+        .map_err(|error| format!("无法启动 {program}。{error}"))?;
     let mut handles = Vec::new();
     if let Some(stdout) = child.stdout.take() {
         let reporter = progress.clone();
@@ -595,7 +595,7 @@ fn download_with_progress(
     progress: &Reporter,
 ) -> Result<(), String> {
     let mut last = -1_i64;
-    progress.progress(Some(0.0), format!("Downloading {label}…"));
+    progress.progress(Some(0.0), format!("正在下载 {label}…"));
     // These addresses always serve the newest installer, so half of an older one is no use.
     let _ = std::fs::remove_file(crate::net::part_path(dest));
     crate::net::download_to_resume(url, dest, None, &mut |done, total| match total
@@ -605,20 +605,20 @@ fn download_with_progress(
             let whole = ((done as f64 * 100.0 / total as f64).round() as i64).min(100);
             if whole != last {
                 last = whole;
-                progress.progress(Some(whole as f64), format!("Downloading {label}: {whole}%"));
+                progress.progress(Some(whole as f64), format!("正在下载 {label}，已完成 {whole}%"));
             }
         }
-        None => progress.progress(None, format!("Downloading {label}: {done} bytes")),
+        None => progress.progress(None, format!("正在下载 {label}，已下载 {done} 字节")),
     })
 }
 
 #[cfg(target_os = "windows")]
 fn winget_install(package: &str, progress: &Reporter) -> Result<(), String> {
     if !has_winget() {
-        return Err("winget is not available on this PC.".to_owned());
+        return Err("这台电脑上无法使用 winget。".to_owned());
     }
     let args = winget_args(package);
-    progress.progress(None, format!("Installing {package} with winget…"));
+    progress.progress(None, format!("正在使用 winget 安装 {package}…"));
     progress.log(format!("winget {}", args.join(" ")));
     let mut command = Command::new("winget");
     command.args(&args);
@@ -636,17 +636,17 @@ fn winget_install(package: &str, progress: &Reporter) -> Result<(), String> {
     if already {
         return Ok(());
     }
-    Err(format!("winget exited with code {code} for {package}."))
+    Err(format!("使用 winget 安装 {package} 时出错，退出码为 {code}。"))
 }
 
 #[cfg(target_os = "windows")]
 fn install_git(progress: &Reporter) -> Result<String, String> {
     winget_install("Git.Git", progress)?;
     if let Some(version) = find_git_version() {
-        return Ok(format!("Git installed ({version})."));
+        return Ok(format!("已安装 Git（{version}）。"));
     }
     Err(
-        "Git was installed, but this running launcher cannot see it on PATH yet. Restart ViceLauncher and check again."
+        "Git 已安装，但当前的启动器还无法通过 PATH 找到它。请重启 ViceLauncher 后重新检查。"
             .to_owned(),
     )
 }
@@ -654,21 +654,21 @@ fn install_git(progress: &Reporter) -> Result<String, String> {
 #[cfg(target_os = "windows")]
 fn install_rust(progress: &Reporter) -> Result<String, String> {
     if has_winget() {
-        progress.progress(None, "Installing rustup with winget…");
+        progress.progress(None, "正在使用 winget 安装 rustup…");
         if let Err(error) = winget_install("Rustlang.Rustup", progress) {
-            progress.log(format!("winget could not install Rust: {error}"));
+            progress.log(format!("winget 未能安装 Rust。{error}"));
         }
     }
     if check_rust(true).ok {
         ensure_default_toolchain(progress)?;
-        return Ok("Rust installed.".to_owned());
+        return Ok("Rust 已安装。".to_owned());
     }
-    progress.progress(None, "Downloading rustup-init.exe…");
+    progress.progress(None, "正在下载 rustup-init.exe…");
     install_rustup_direct(progress)?;
     if check_rust(true).ok {
-        return Ok("Rust installed.".to_owned());
+        return Ok("Rust 已安装。".to_owned());
     }
-    Err("Rust could not be installed automatically. Install it from https://rustup.rs, then check again.".to_owned())
+    Err("Rust could not be installed automatically. 请从 https://rustup.rs 手动安装，然后重新检查。".to_owned())
 }
 
 #[cfg(target_os = "windows")]
@@ -690,14 +690,14 @@ fn ensure_default_toolchain(progress: &Reporter) -> Result<(), String> {
     if listed.to_ascii_lowercase().contains("stable") {
         return Ok(());
     }
-    progress.log("Installing Rust's stable toolchain…");
+    progress.log("正在安装 Rust 稳定版工具链…");
     let mut command = Command::new(&rustup);
     command.args(["toolchain", "install", "stable", "--profile", "minimal"]);
     let (code, _) = run_streaming(command, progress)?;
     if code == 0 {
         Ok(())
     } else {
-        Err(format!("rustup toolchain install exited with code {code}."))
+        Err(format!("rustup toolchain install 退出，退出码为 {code}。"))
     }
 }
 
@@ -713,9 +713,9 @@ fn install_rustup_direct(progress: &Reporter) -> Result<(), String> {
     let published = crate::net::get_text(&format!("{url}.sha256"), None)?;
     let expected = published.split_whitespace().next().unwrap_or("");
     crate::updater::verify_sha256_file(&exe, expected).map_err(|_| {
-        "The rustup download did not match its published SHA-256, so it was not run.".to_owned()
+        "下载的 rustup 与官方公布的 SHA-256 校验值不符，已取消运行。".to_owned()
     })?;
-    progress.log("rustup-init.exe matches its published SHA-256.");
+    progress.log("rustup-init.exe 与官方公布的 SHA-256 校验值一致。");
     let mut command = Command::new(&exe);
     command
         .args([
@@ -730,7 +730,7 @@ fn install_rustup_direct(progress: &Reporter) -> Result<(), String> {
     if code == 0 {
         Ok(())
     } else {
-        Err(format!("rustup-init exited with code {code}."))
+        Err(format!("rustup-init 退出，退出码为 {code}。"))
     }
 }
 
@@ -746,40 +746,40 @@ fn install_vcredist(progress: &Reporter) -> Result<String, String> {
         "vc_redist.x64.exe",
         progress,
     )?;
-    progress.progress(None, "Starting the Visual C++ installer…");
+    progress.progress(None, "正在启动 Visual C++ 安装程序…");
     let mut command = Command::new(&exe);
     command.args(["/install", "/quiet", "/norestart"]);
     let (code, _) = run_streaming(command, progress)?;
     let _ = fs::remove_file(&exe);
     if code == 3010 {
         return Ok(
-            "Visual C++ runtime installed. Windows needs a restart before ports can use it."
+            "Visual C++ 运行库已安装。重启 Windows 后移植版才能使用该运行库。"
                 .to_owned(),
         );
     }
     if vc_runtime_installed() {
-        return Ok("Visual C++ runtime installed.".to_owned());
+        return Ok("Visual C++ 运行库已安装。".to_owned());
     }
     if code == 0 {
         return Err(
-            "The Visual C++ installer finished, but the runtime was not found afterwards."
+            "Visual C++ 安装程序已结束，但仍未检测到运行库。"
                 .to_owned(),
         );
     }
     Err(format!(
-        "The Visual C++ installer exited with code {code}. If Windows asked for permission and refused it, run ViceLauncher as administrator and try again."
+        "Visual C++ 安装程序退出，退出码为 {code}。如果 Windows 拒绝了授权请求，请以管理员身份运行 ViceLauncher 后重试。"
     ))
 }
 
 #[cfg(target_os = "windows")]
 fn install_dxc(progress: &Reporter) -> Result<String, String> {
-    progress.progress(None, "Finding the latest DirectX Shader Compiler release…");
+    progress.progress(None, "正在查找最新版 DirectX Shader Compiler…");
     let root = crate::net::get_json(
         "https://api.github.com/repos/microsoft/DirectXShaderCompiler/releases/latest",
         None,
     )?;
     let (name, url, digest) = dxc_asset(&root).ok_or_else(|| {
-        "The DirectX Shader Compiler release carried no Windows x64 zip.".to_owned()
+        "DirectX Shader Compiler 发布页中没有 Windows x64 的 ZIP 压缩包。".to_owned()
     })?;
     let dir = std::env::temp_dir().join("ViceLauncher-tools");
     fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
@@ -791,7 +791,7 @@ fn install_dxc(progress: &Reporter) -> Result<String, String> {
         let _ = fs::remove_file(&zip);
         return Err(error);
     }
-    progress.progress(None, "Extracting dxc.exe…");
+    progress.progress(None, "正在解压 dxc.exe…");
     let folder = vl_platform::app_local_root().join("tools").join("dxc");
     if let Err(error) = extract_dxc(&zip, &folder) {
         let _ = fs::remove_file(&zip);
@@ -799,7 +799,7 @@ fn install_dxc(progress: &Reporter) -> Result<String, String> {
     }
     let _ = fs::remove_file(&zip);
     Ok(format!(
-        "DirectX Shader Compiler installed to {}.",
+        "DirectX Shader Compiler 已安装到 {}。",
         folder.display()
     ))
 }
@@ -809,7 +809,7 @@ fn extract_dxc(zip_path: &std::path::Path, folder: &std::path::Path) -> Result<(
     let file =
         fs::File::open(zip_path).map_err(|error| format!("{}: {error}", zip_path.display()))?;
     let mut archive = zip::ZipArchive::new(file)
-        .map_err(|error| format!("{}: not a zip: {error}", zip_path.display()))?;
+        .map_err(|error| format!("{} 不是有效的 ZIP 文件。{error}", zip_path.display()))?;
     fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     let wanted = ["dxc.exe", "dxcompiler.dll", "dxil.dll"];
     let mut found = [false; 3];
@@ -833,7 +833,7 @@ fn extract_dxc(zip_path: &std::path::Path, folder: &std::path::Path) -> Result<(
     }
     match found.iter().position(|ok| !ok) {
         Some(slot) => Err(format!(
-            "The DirectX Shader Compiler zip did not carry bin/x64/{}.",
+            "DirectX Shader Compiler 压缩包缺少 bin/x64/{}。",
             wanted[slot]
         )),
         None => Ok(()),

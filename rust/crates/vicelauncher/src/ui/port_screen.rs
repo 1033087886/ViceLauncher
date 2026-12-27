@@ -20,12 +20,12 @@ pub enum Part {
 
 pub fn back_label(tab: Tab) -> &'static str {
     match tab {
-        Tab::Play => "Back to Play",
-        Tab::Ports => "Back to Ports",
-        Tab::Mods => "Back to Mods",
-        Tab::Controllers => "Back to Input",
-        Tab::Statistics => "Back to Stats",
-        Tab::Settings => "Back to Settings",
+        Tab::Play => "返回开始游戏",
+        Tab::Ports => "返回移植版",
+        Tab::Mods => "返回模组",
+        Tab::Controllers => "返回手柄",
+        Tab::Statistics => "返回统计",
+        Tab::Settings => "返回设置",
     }
 }
 
@@ -83,8 +83,8 @@ fn part_button(
     cx: &mut Context<LauncherApp>,
 ) -> Stateful<Div> {
     let (id, label, icon) = match part {
-        Part::Options => ("port-part-options", "Options", "icons/sliders.svg"),
-        Part::Tools => ("port-part-tools", "Tools", "icons/wrench.svg"),
+        Part::Options => ("port-part-options", "选项", "icons/sliders.svg"),
+        Part::Tools => ("port-part-tools", "工具", "icons/wrench.svg"),
     };
     let on = part == now;
     let port_id = port_id.to_owned();
@@ -216,8 +216,8 @@ pub fn frame(
         ),
         None => (
             match part {
-                Part::Options => "Changes count from the next time you start this port.",
-                Part::Tools => "These only touch this port.",
+                Part::Options => "更改将在下次启动此移植版时生效。",
+                Part::Tools => "这些操作仅影响此移植版。",
             }
             .into(),
             p.muted,
@@ -249,7 +249,7 @@ pub fn frame(
         )
         .child(app.primary_button_ext(
             done_id,
-            "Done",
+            "完成",
             Some("icons/check.svg"),
             p,
             13.0,

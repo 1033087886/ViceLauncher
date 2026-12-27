@@ -50,7 +50,7 @@ fn game_folder_checks_explain_empty_missing_files_roots_and_valid_folders() {
     assert_eq!(check_game_folder("   "), GameFolderCheck::Empty);
     assert_eq!(
         check_game_folder("   ").reason(),
-        Some("Pick the folder that holds GTA VI to continue.")
+        Some("请选择 GTA VI 的安装文件夹以继续。")
     );
     assert!(!check_game_folder("   ").ready());
 
@@ -62,7 +62,7 @@ fn game_folder_checks_explain_empty_missing_files_roots_and_valid_folders() {
     );
     assert_eq!(
         check_game_folder(&missing.to_string_lossy()).reason(),
-        Some("That folder does not exist.")
+        Some("该文件夹不存在。")
     );
 
     let file = root.join("not-a-folder.txt");
@@ -73,7 +73,7 @@ fn game_folder_checks_explain_empty_missing_files_roots_and_valid_folders() {
     );
     assert_eq!(
         check_game_folder(&file.to_string_lossy()).reason(),
-        Some("That path is not a folder.")
+        Some("此路径并非文件夹。")
     );
 
     #[cfg(windows)]
@@ -83,7 +83,7 @@ fn game_folder_checks_explain_empty_missing_files_roots_and_valid_folders() {
     assert_eq!(check_game_folder(root_path), GameFolderCheck::Root);
     assert_eq!(
         check_game_folder(root_path).reason(),
-        Some("Pick the folder that holds the game files, not the root of the system.")
+        Some("请选择存放游戏文件的文件夹，不能选择系统根目录。")
     );
 
     let empty_game = root.join("empty-game");
@@ -93,7 +93,7 @@ fn game_folder_checks_explain_empty_missing_files_roots_and_valid_folders() {
     assert_eq!(scan_check.reason(), None);
     let scan = scan_check.scan().expect("ready check carries a scan");
     assert!(!scan.looks_like_game());
-    assert_eq!(scan.summary(), "No GTA VI files found in this folder.");
+    assert_eq!(scan.summary(), "此文件夹中没有 GTA VI 游戏文件。");
 
     let _ = fs::remove_dir_all(root);
 }
@@ -123,8 +123,8 @@ fn game_scan_detects_config_archives_executables_and_summarizes() {
     );
     let summary = scan.summary();
     assert!(summary.contains("GAME_SCARLETT_MASTER.EXE"), "{summary}");
-    assert!(summary.contains("2 .rpf"), "{summary}");
-    assert!(summary.contains("5 files"), "{summary}");
+    assert!(summary.contains("2 个 .rpf 文件"), "{summary}");
+    assert!(summary.contains("共 5 个文件"), "{summary}");
 
     let _ = fs::remove_dir_all(root);
 }
@@ -223,31 +223,31 @@ fn ports_folder_validation_explains_and_accepts_a_sibling_folder() {
 
     assert_eq!(
         check_ports_folder(&game_text, "  "),
-        Err("Pick a folder for ports.".to_owned())
+        Err("请选择移植版文件夹。".to_owned())
     );
     assert!(
         check_ports_folder("", &root.join("ports").to_string_lossy())
             .unwrap_err()
-            .contains("Pick a valid game folder")
+            .contains("请先选择有效的游戏文件夹")
     );
     assert!(
         check_ports_folder(&game_text, &game.join("ports").to_string_lossy())
             .unwrap_err()
-            .contains("inside your game folder")
+            .contains("位于游戏文件夹内")
     );
     assert!(
         check_ports_folder(&game_text, &root_text)
             .unwrap_err()
-            .contains("contains your game folder")
+            .contains("包含游戏文件夹")
     );
     assert_eq!(
         check_ports_folder(&game_text, &game_text).unwrap_err(),
-        "The ports folder cannot be the game folder."
+        "移植版文件夹不能与游戏文件夹相同。"
     );
 
     let sibling = root.join("ports");
     let ok = check_ports_folder(&game_text, &sibling.to_string_lossy()).unwrap();
-    assert!(ok.contains("Ready"), "{ok}");
+    assert!(ok.contains("已就绪"), "{ok}");
 
     let _ = fs::remove_dir_all(root);
 }
@@ -368,7 +368,7 @@ fn save_folders_writes_workspace_and_keeps_unknown_keys() {
         &invalid_ports.to_string_lossy(),
     )
     .unwrap_err();
-    assert!(err.contains("inside your game folder"), "{err}");
+    assert!(err.contains("位于游戏文件夹内"), "{err}");
     assert!(!invalid_ports.exists());
     assert_eq!(
         serde_json::from_str::<Value>(&fs::read_to_string(local.join("settings.json")).unwrap())

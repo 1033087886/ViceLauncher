@@ -108,7 +108,7 @@ pub fn collect_in(
             let bytes = dir_size(&archive);
             if bytes > 0 {
                 dirs.push(CacheDir {
-                    label: "Download archive".to_owned(),
+                    label: "下载压缩包".to_owned(),
                     path: archive,
                     bytes,
                     keep_root: false,
@@ -127,7 +127,7 @@ pub fn collect_in(
             {
                 continue;
             }
-            for (label, path, bytes) in cache_children(&root, 1, "Local cache") {
+            for (label, path, bytes) in cache_children(&root, 1, "本地缓存") {
                 push_dir(&mut dirs, &shared_paths, &label, path, bytes, false);
             }
         }
@@ -137,7 +137,7 @@ pub fn collect_in(
         for child in &data_children {
             let key = normalize_key(&child_name(child));
             if port_keys.contains(&key) {
-                for (label, path, bytes) in cache_children(child, 2, "Port cache") {
+                for (label, path, bytes) in cache_children(child, 2, "移植版缓存") {
                     push_dir(&mut dirs, &shared_paths, &label, path, bytes, false);
                 }
             }
@@ -146,7 +146,7 @@ pub fn collect_in(
         for child in &roaming_children {
             let key = normalize_key(&child_name(child));
             if port_keys.contains(&key) {
-                for (label, path, bytes) in cache_children(child, 2, "Shader cache") {
+                for (label, path, bytes) in cache_children(child, 2, "着色器缓存") {
                     push_dir(&mut dirs, &shared_paths, &label, path, bytes, false);
                 }
                 let cache_dir_txt = child.join("cache-dir.txt");
@@ -156,7 +156,7 @@ pub fn collect_in(
                         let path = PathBuf::from(store::expand_env(text));
                         if path.is_dir() {
                             let bytes = dir_size(&path);
-                            push_dir(&mut dirs, &shared_paths, "Shader cache", path, bytes, true);
+                            push_dir(&mut dirs, &shared_paths, "着色器缓存", path, bytes, true);
                         }
                     }
                 }
@@ -208,7 +208,7 @@ pub fn clear_entry(
     let report = collect(local_root, settings, catalog, rows);
     let entry = report
         .find(id)
-        .ok_or_else(|| "That cache is already gone.".to_owned())?;
+        .ok_or_else(|| "此缓存已不存在。".to_owned())?;
     remove_entry(entry)
 }
 
@@ -243,7 +243,7 @@ pub fn reset_all(
         Ok((freed, cleared))
     } else {
         Err(format!(
-            "Cleared {} ({}), but not everything. {}",
+            "已清除 {}（{}），部分缓存未能清除。{}",
             count_text(cleared, "folder"),
             human_bytes(freed),
             errors.join(" ")
@@ -276,13 +276,13 @@ fn remove_cache_dir(dir: &CacheDir) -> Result<u64, String> {
     };
     if !is_safe_cache_path(path) {
         return Err(format!(
-            "Refused to clear {} because it is not inside a known cache location.",
+            "无法清除 {}，该路径不在已知缓存位置内。",
             path.display()
         ));
     }
     if dir.keep_root && !child_name(path).to_ascii_lowercase().contains("cache") {
         return Err(format!(
-            "Refused to clear {} because the folder name does not look like a cache folder.",
+            "无法清除 {}，该文件夹名称不符合缓存目录的命名规则。",
             path.display()
         ));
     }
@@ -457,13 +457,13 @@ fn shared_entries(settings: &Settings, data_home: &Path) -> (Vec<PortCache>, Has
     // LARP engine cache (shaders, pipelines and DirectStorage), shared by LARP-family ports.
     let larp_root = data_home.join("larp-epoch3-frontier");
     let mut larp_dirs: Vec<(String, PathBuf, u64, bool)> = Vec::new();
-    for (label, path, bytes) in cache_children(&larp_root, 1, "LARP engine cache") {
+    for (label, path, bytes) in cache_children(&larp_root, 1, "LARP 引擎缓存") {
         larp_dirs.push((label, path, bytes, false));
     }
     let larp_cache = data_home.join("larp").join("cache");
     if larp_cache.is_dir() {
         larp_dirs.push((
-            "LARP engine cache".to_owned(),
+            "LARP 引擎缓存".to_owned(),
             larp_cache.clone(),
             dir_size(&larp_cache),
             false,
@@ -482,29 +482,29 @@ fn shared_entries(settings: &Settings, data_home: &Path) -> (Vec<PortCache>, Has
         let key = path_key(&path);
         if !larp_dirs.iter().any(|(_, dir, _, _)| path_key(dir) == key) {
             let bytes = dir_size(&path);
-            larp_dirs.push(("Custom port cache folder".to_owned(), path, bytes, true));
+            larp_dirs.push(("自定义移植版缓存文件夹".to_owned(), path, bytes, true));
         }
     }
     if !larp_dirs.is_empty() {
         add(
             "larp",
-            "LARP engine cache",
-            "Shared shaders, pipelines and DirectStorage cache used by LARP-family ports such as Larp, MiniXS, VODKA, Whiskey and CNF.",
+            "LARP 引擎缓存",
+            "Larp、MiniXS、VODKA、Whiskey 和 CNF 等 LARP 系列移植版共用的着色器、管线及 DirectStorage 缓存。",
             larp_dirs,
         );
     }
 
     // Coroq keeps its shaders outside its own folder too.
     let coroq_dirs: Vec<(String, PathBuf, u64, bool)> =
-        cache_children(&data_home.join("Coroq"), 1, "Coroq shader cache")
+        cache_children(&data_home.join("Coroq"), 1, "Coroq 着色器缓存")
             .into_iter()
             .map(|(label, path, bytes)| (label, path, bytes, false))
             .collect();
     if coroq_dirs.iter().any(|(_, _, bytes, _)| *bytes > 0) {
         add(
             "coroq",
-            "Coroq shader cache",
-            "Shaders Coroq has prepared. After deleting them, prepare the shaders again or expect stutter.",
+            "Coroq 着色器缓存",
+            "Coroq 已预处理的着色器。删除后请重新预处理，否则游戏可能卡顿。",
             coroq_dirs,
         );
     }
@@ -514,10 +514,10 @@ fn shared_entries(settings: &Settings, data_home: &Path) -> (Vec<PortCache>, Has
     if suspect_bytes > 0 {
         add(
             "suspect",
-            "VIctory Suspect cache",
-            "Shaders VIctory Suspect has prepared. The next start takes longer after deleting them.",
+            "VIctory Suspect 缓存",
+            "VIctory Suspect 已预处理的着色器。删除后下次启动耗时会更长。",
             vec![(
-                "VIctory Suspect cache".to_owned(),
+                "VIctory Suspect 缓存".to_owned(),
                 suspect_cache,
                 suspect_bytes,
                 false,
@@ -528,15 +528,15 @@ fn shared_entries(settings: &Settings, data_home: &Path) -> (Vec<PortCache>, Has
     // VIctory's shared shader cache.
     let victory_root = data_home.join("victory");
     let victory_dirs: Vec<(String, PathBuf, u64, bool)> =
-        cache_children(&victory_root, 1, "VIctory engine cache")
+        cache_children(&victory_root, 1, "VIctory 引擎缓存")
             .into_iter()
             .map(|(label, path, bytes)| (label, path, bytes, false))
             .collect();
     if victory_dirs.iter().any(|(_, _, bytes, _)| *bytes > 0) {
         add(
             "victory",
-            "VIctory engine cache",
-            "Shared shader cache used by VIctory-family ports such as VIctory, Foxhound and OceanDrive.",
+            "VIctory 引擎缓存",
+            "VIctory、Foxhound 和 OceanDrive 等 VIctory 系列移植版共用的着色器缓存。",
             victory_dirs,
         );
     }

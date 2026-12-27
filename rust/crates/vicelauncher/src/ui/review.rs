@@ -12,31 +12,31 @@ use super::palette::Palette;
 use super::widgets;
 
 pub const VERDICTS: [(i64, &str); 5] = [
-    (1, "Broken"),
-    (2, "Poor"),
-    (3, "Playable"),
-    (4, "Good"),
-    (5, "Great"),
+    (1, "无法运行"),
+    (2, "体验较差"),
+    (3, "可以游玩"),
+    (4, "体验良好"),
+    (5, "体验出色"),
 ];
 
 pub const STAGES: [(&str, &str); 4] = [
-    ("menu", "Menu only"),
-    ("prologue", "Prologue"),
-    ("ingame", "In-game"),
-    ("mission", "Missions"),
+    ("menu", "仅到菜单"),
+    ("prologue", "序章"),
+    ("ingame", "进入游戏"),
+    ("mission", "进行任务"),
 ];
 
 pub const ISSUES: [(&str, &str); 10] = [
-    ("crash", "Crashes"),
-    ("fps", "Very low fps"),
-    ("stutter", "Stutter"),
-    ("black", "Black screen"),
-    ("missing", "Missing faces"),
-    ("stretched", "Stretched shapes"),
-    ("lighting", "Lighting"),
-    ("audio", "Audio"),
-    ("controller", "Controller"),
-    ("loading", "Stuck loading"),
+    ("crash", "崩溃"),
+    ("fps", "帧率极低"),
+    ("stutter", "卡顿"),
+    ("black", "黑屏"),
+    ("missing", "面部缺失"),
+    ("stretched", "模型拉伸"),
+    ("lighting", "光照异常"),
+    ("audio", "音频异常"),
+    ("controller", "手柄异常"),
+    ("loading", "加载卡住"),
 ];
 
 #[derive(Debug, Clone, Default)]
@@ -216,7 +216,7 @@ impl LauncherApp {
             cx.notify();
         };
         if view.verdict == 0 {
-            fail(self, "Pick how it ran first.", cx);
+            fail(self, "请先评价运行表现。", cx);
             return;
         }
         let fps = if view.fps.trim().is_empty() {
@@ -227,7 +227,7 @@ impl LauncherApp {
                 _ => {
                     fail(
                         self,
-                        "Frames per second should be a number between 1 and 2000, or left empty.",
+                        "帧率请填写 1 到 2000 之间的整数，也可留空。",
                         cx,
                     );
                     return;
@@ -243,7 +243,7 @@ impl LauncherApp {
         if !share_on {
             fail(
                 self,
-                "Turn on sharing on the General page of Settings before sending a review to the Vice Board.",
+                "请先在“设置”→“常规”中开启分享，再向 Vice Board 提交评价。",
                 cx,
             );
             return;
@@ -273,12 +273,12 @@ impl LauncherApp {
         let task = format!("review:{port_id}");
         self.start_task(
             &task,
-            format!("Sending the review for {}", view.port_name),
+            format!("正在提交对 {} 的评价", view.port_name),
             None,
             RefreshKind::None,
             cx,
             move |reporter| {
-                reporter.progress(None, "Sending the review");
+                reporter.progress(None, "正在提交评价");
                 vl_services::board::submit_review(&local_root, &settings, &request)
             },
         );
@@ -336,7 +336,7 @@ fn input_box(
             reduce_motion,
         )
     } else if value.is_empty() {
-        div().text_color(rgb(p.muted)).child("Optional")
+        div().text_color(rgb(p.muted)).child("选填")
     } else {
         div().child(value.to_owned())
     };
@@ -366,7 +366,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     let reduce_motion = cx.reduce_motion();
     let machine = vl_services::board::review_machine_line(&app.snapshot.settings);
     let public_line = format!(
-        "This review is public, and shows the machine it ran on: {machine}. It carries no name and no address, and you can write another for this port tomorrow."
+        "这条评价将公开显示，并附上你的硬件信息（{machine}）。评价不包含姓名和地址。明天你可以再次评价此移植版。"
     );
     let mut card = div()
         .flex()
@@ -376,7 +376,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 .text_size(px(24.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.text))
-                .child("How did it run?"),
+                .child("运行体验如何？"),
         )
         .child(
             div()
@@ -392,7 +392,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                 .text_size(px(13.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.text))
-                .child("How it ran"),
+                .child("运行表现"),
         );
 
     let mut verdict_row = div().flex().items_center().gap(px(8.0));
@@ -425,7 +425,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
             .text_size(px(13.0))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(p.text))
-            .child("How far it got"),
+            .child("游戏进度"),
     );
     let mut stage_row = div().flex().items_center().gap(px(8.0));
     for (id, label) in STAGES {
@@ -466,7 +466,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                         .mb(px(4.0))
                         .text_size(px(11.0))
                         .text_color(rgb(p.muted))
-                        .child("Frames per second (optional)"),
+                        .child("帧率（选填）"),
                 )
                 .child(
                     input_box(
@@ -493,7 +493,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
                         .mb(px(4.0))
                         .text_size(px(11.0))
                         .text_color(rgb(p.muted))
-                        .child("Resolution (optional)"),
+                        .child("分辨率（选填）"),
                 )
                 .child(
                     input_box(
@@ -518,7 +518,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
             .text_size(px(13.0))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(p.text))
-            .child("What went wrong (optional)"),
+            .child("遇到的问题（选填）"),
     );
     let mut issues = div()
         .mt(px(8.0))
@@ -602,7 +602,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
         .justify_end()
         .gap(px(8.0));
     buttons = buttons.child(
-        widgets::action_button("review-cancel", None, "Cancel", false, p)
+        widgets::action_button("review-cancel", None, "取消", false, p)
             .when(view.sending, |this| this.opacity(0.5))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.close_review_view(cx);
@@ -614,9 +614,9 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
             "review-send",
             None,
             if view.sending {
-                "Sending…"
+                "正在提交…"
             } else {
-                "Send review"
+                "提交评价"
             },
             true,
             p,

@@ -19,7 +19,9 @@ pub enum FailureKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FailureInfo {
     pub kind: FailureKind,
+    /// Stable English classification used by the existing run-report format.
     pub reason: String,
+    pub display_reason: String,
     pub explanation: String,
     pub advice: String,
     pub needs_vc_runtime: bool,
@@ -33,12 +35,14 @@ impl FailureInfo {
 
 fn port(
     reason: impl Into<String>,
+    display_reason: impl Into<String>,
     explanation: impl Into<String>,
     advice: impl Into<String>,
 ) -> FailureInfo {
     FailureInfo {
         kind: FailureKind::Port,
         reason: reason.into(),
+        display_reason: display_reason.into(),
         explanation: explanation.into(),
         advice: advice.into(),
         needs_vc_runtime: false,
@@ -47,12 +51,14 @@ fn port(
 
 fn env(
     reason: impl Into<String>,
+    display_reason: impl Into<String>,
     explanation: impl Into<String>,
     advice: impl Into<String>,
 ) -> FailureInfo {
     FailureInfo {
         kind: FailureKind::Environment,
         reason: reason.into(),
+        display_reason: display_reason.into(),
         explanation: explanation.into(),
         advice: advice.into(),
         needs_vc_runtime: false,
@@ -92,7 +98,7 @@ pub fn tail(output: &str, lines: usize) -> String {
 
 fn status_text(code: u32) -> String {
     if code < 0x100 && code != 0 {
-        format!("code {code}")
+        format!("代码 {code}")
     } else {
         format!("0x{code:08X}")
     }
@@ -169,43 +175,51 @@ fn signal_failure(signal: i32) -> FailureInfo {
     match signal {
         11 => port(
             "the game crashed with a segmentation fault (SIGSEGV)",
-            "The port touched memory it does not own and Linux stopped it. This happens inside the game or its graphics driver path, not in the launcher.",
-            "Look for a newer build of the port, or try another Proton version in Settings.",
+            "游戏因段错误崩溃（SIGSEGV）",
+            "移植版访问了无权访问的内存，Linux 因此终止了游戏。问题出在游戏或显卡驱动的运行过程中。",
+            "请查找移植版的新版本，或在“设置”中尝试其他 Proton 版本。",
         ),
         6 => port(
             "the game aborted itself (SIGABRT)",
-            "Something inside the port (or a library it loaded) decided it could not continue and called abort().",
-            "Try a newer build of the port; its log has the line that stopped it.",
+            "游戏自行中止（SIGABRT）",
+            "移植版或其加载的库无法继续运行，调用了 abort()。",
+            "请尝试更新移植版。导致中止的具体信息可在移植版日志中查看。",
         ),
         4 => port(
             "the game used a CPU instruction this PC cannot run (SIGILL)",
-            "The port was built for a newer instruction set than this processor provides.",
-            "Use another build of the port.",
+            "游戏使用了当前 CPU 不支持的指令（SIGILL）",
+            "构建此移植版所用的指令集超出了当前处理器的支持范围。",
+            "请改用此移植版的其他构建版本。",
         ),
         8 => port(
             "the game divided by zero (SIGFPE)",
-            "A calculation inside the port failed.",
-            "Try a newer build of the port.",
+            "游戏中出现除零错误（SIGFPE）",
+            "移植版内部计算出错。",
+            "请尝试更新移植版。",
         ),
         7 => env(
             "the game hit a bus error (SIGBUS)",
-            "A memory-mapped file disappeared or the disk returned an error while the game read it.",
-            "Check the drive and the game folder, and keep the ports folder on a local disk.",
+            "游戏遇到总线错误（SIGBUS）",
+            "游戏读取文件时，内存映射文件丢失或磁盘返回错误。",
+            "请检查驱动器和游戏文件夹，并将移植版文件夹放在本地磁盘上。",
         ),
         9 => env(
             "the game was killed (SIGKILL)",
-            "Something outside the port ended it at once, most often the kernel's out-of-memory killer when RAM and swap ran out.",
-            "Close other programs, add swap, or pick a port profile that uses less memory. `journalctl -k | grep -i oom` shows whether memory ran out.",
+            "游戏被强制终止（SIGKILL）",
+            "外部程序强制终止了游戏。最常见的情况是内存和交换空间耗尽，内核触发了内存不足处理机制。",
+            "请关闭其他程序、增加交换空间，或选择内存占用更少的移植版配置。可以使用 `journalctl -k | grep -i oom` 查看是否曾耗尽内存。",
         ),
         1 | 2 | 15 => env(
             "the game was stopped from outside",
-            "The process received a request to quit from the system or another program.",
-            "Launch it again; if it keeps happening, check what else is closing it.",
+            "游戏被外部程序终止",
+            "游戏进程收到了系统或其他程序发出的退出请求。",
+            "请重新启动游戏。如果问题反复出现，请检查哪些程序可能在关闭游戏。",
         ),
         _ => port(
             format!("the game was stopped by signal {signal}"),
-            "The process ended on a signal rather than exiting by itself.",
-            "Try a newer build of the port.",
+            format!("游戏收到信号 {signal} 后终止"),
+            "游戏进程因收到信号而退出。",
+            "请尝试更新移植版。",
         ),
     }
 }
@@ -214,31 +228,35 @@ fn unknown_failure(exit_code: i32, text: &str) -> FailureInfo {
     if contains_ci(text, "panicked at") {
         return port(
             "the port panicked",
-            "The port's own code hit a panic and stopped itself. Panics are bugs in the port.",
-            "Try a newer build of the port.",
+            "移植版触发了 panic",
+            "移植版的代码触发 panic 并停止运行。这是移植版本身的程序错误。",
+            "请尝试更新移植版。",
         );
     }
     let code = exit_code as u32;
     if code > 0 && code <= 0xFFFF {
         return port(
             format!("the game stopped itself with code {code}"),
-            "The process ended on its own with a normal exit code; the launcher did not stop it. Ports use this for missing files, bad settings or an unhandled error.",
-            "Open the port's log in its folder and read the first error, then try another build.",
+            format!("游戏自行退出，退出代码为 {code}"),
+            "游戏进程主动返回了退出代码。移植版常用这种方式处理文件缺失、设置错误或未处理的异常。",
+            "请打开移植版目录中的日志，查看第一条错误，并尝试其他构建版本。",
         );
     }
     if code >= 0x8000_0000 {
         return port(
             format!("the game was stopped by Windows (0x{code:08X})"),
-            "Windows ended the game process with an exception status. The launcher only starts the process and reads its output, so the fault is inside the port or a library it loads.",
-            "Read the first error line in the port's log, then try a newer build of the port.",
+            format!("Windows 终止了游戏（0x{code:08X}）"),
+            "Windows 因异常状态终止了游戏进程。启动器只负责启动进程并读取输出，问题可能出在移植版或其加载的库中。",
+            "请查看移植版日志中的第一条错误，并尝试更新移植版。",
         );
     }
     FailureInfo {
         kind: FailureKind::Unknown,
         reason: format!("exit code {exit_code} (0x{code:08X})"),
-        explanation: "The launcher does not recognise this exit code, so it may be its own fault."
+        display_reason: format!("退出代码 {exit_code}（0x{code:08X}）"),
+        explanation: "启动器无法识别此退出代码，问题可能来自启动器本身。"
             .to_owned(),
-        advice: "A report with the log below is the fastest way to find out.".to_owned(),
+        advice: "提交包含下方日志的报告有助于尽快找出原因。".to_owned(),
         needs_vc_runtime: false,
     }
 }
@@ -250,8 +268,9 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
     if contains_ci(&text, "cannot run the translated shaders") {
         return env(
             "this Direct3D 12 cannot run the translated shaders",
-            "The port needs Shader Model 6.6 with directly indexed descriptor heaps. Windows 10's own Direct3D 12 does not provide it (Windows 11 does, or Windows 10 with the Agility SDK beside the executable). Under Proton it depends on the vkd3d-proton build the Proton version carries.",
-            "On Windows, use Windows 11 or keep the port's D3D12\\D3D12Core.dll beside its exe. On Linux, try Proton Experimental or a newer Proton; Whiplash also asks for a high-end AMD card and 64 GB of RAM, and an integrated GPU is below it.",
+            "当前 Direct3D 12 无法运行转换后的着色器",
+            "此移植版需要支持描述符堆直接索引的 Shader Model 6.6。Windows 10 自带的 Direct3D 12 不支持此功能。Windows 11 或在程序旁配有 Agility SDK 的 Windows 10 可提供支持。在 Proton 下则取决于其自带的 vkd3d-proton 版本。",
+            "Windows 用户请使用 Windows 11，或在移植版 EXE 所在目录保留 D3D12\\D3D12Core.dll。Linux 用户可尝试 Proton Experimental 或更新的 Proton 版本。Whiplash 还要求高端 AMD 显卡和 64 GB 内存，集成显卡达不到要求。",
         );
     }
     if contains_ci(&text, "os error 4551")
@@ -259,8 +278,9 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
     {
         return env(
             "Windows blocked the build scripts the port uses",
-            "Windows Application Control refused to run the small programs cargo builds for its dependencies (\"An Application Control policy has blocked this file\", os error 4551). This is Windows Smart App Control, or a WDAC policy from work or school, and it is not a problem with the port.",
-            "On a personal PC, turn off Smart App Control: Windows Security > App & browser control > Smart App Control > Off, then press Retry install. On a managed PC the WDAC policy is set by IT.",
+            "Windows 阻止了移植版所需的构建脚本",
+            "Windows 应用程序控制阻止了 Cargo 为依赖组件生成的辅助程序（An Application Control policy has blocked this file，系统错误 4551）。这通常由智能应用控制或单位、学校的 WDAC 策略引起。",
+            "个人电脑可在“Windows 安全中心 → 应用和浏览器控制 → 智能应用控制”中查看拦截信息。受管理的电脑由 IT 部门配置 WDAC 策略。解决后点击“重试安装”。",
         );
     }
     if contains_ci(&text, "Repository unavailable due to DMCA")
@@ -268,8 +288,9 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
     {
         return env(
             "GitHub took this port's repository down (DMCA)",
-            "GitHub answered the clone with a 403 and a takedown notice: the repository no longer exists for anyone. Nothing on this PC is at fault, and retrying the same address cannot work.",
-            "The launcher looked for a copy and found none, or copies are switched off in Settings, Updates. Open Tools and use Change repository link to point it at a copy, or wait for the port to be updated.",
+            "GitHub 因 DMCA 请求下架了此移植版仓库",
+            "克隆仓库时，GitHub 返回了 403 和下架通知。该仓库已无法访问，重试原地址无法解决问题。",
+            "启动器未找到镜像，或“设置 → 更新”中的镜像选项已关闭。可以在“工具”中更改仓库链接，指向可用的副本，或等待移植版更新。",
         );
     }
     if code != 0 && contains_ci(&text, "memory allocation of") && contains_ci(&text, "bytes failed")
@@ -280,20 +301,22 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
             .and_then(|caps| caps.get(1))
             .and_then(|m| m.as_str().parse::<u64>().ok())
             .map(|bytes| format!("{} MB", bytes / 1024 / 1024))
-            .unwrap_or_else(|| "a block".to_owned());
+            .unwrap_or_else(|| "一块内存".to_owned());
         return port(
             "the port ran out of memory",
+            "移植版内存不足",
             format!(
-                "The port's allocator asked for {amount} and Windows had no commit left to give it, so the runtime aborted. These ports map tens of gigabytes of title memory, and on a machine whose graphics share the system RAM, or one with little free commit, a small request is what fails first."
+                "移植版申请 {amount} 时，Windows 已无可用的内存提交额度，运行时因此中止。此类移植版会映射数十 GB 的游戏内存。显卡与系统共享内存或提交额度所剩无几时，即使很小的申请也可能失败。"
             ),
-            "Close browsers, overlays and other games, keep the Windows page file system-managed (and large), and lower the in-game resolution and settings. On 16 GB or an integrated GPU, another port with a smaller memory footprint is the realistic answer.",
+            "请关闭浏览器、叠加层和其他游戏，将 Windows 分页文件设为系统管理并预留足够空间，再降低游戏分辨率和画质。若电脑只有 16 GB 内存或使用集成显卡，可改用占用内存更少的移植版。",
         );
     }
     if code != 0 && (contains_ci(&text, "panicked at") || contains_ci(&text, "RUST_BACKTRACE=1")) {
         return port(
             "the port panicked and aborted",
-            "The port's own Rust code hit a panic - an unexpected value, a failed check, or memory it could not allocate - and aborted the process. Windows records an abort as 0xC0000409 (\"fail fast\"), which is why the exit code looks like a security error. It is a bug in the port.",
-            "Try a newer build of the port. The line just above the RUST_BACKTRACE note names the panic, and that port's own issue tracker is the right place to send it.",
+            "移植版因 panic 而中止",
+            "移植版的 Rust 代码遇到异常值、检查失败或内存分配失败等情况，触发 panic 并中止进程。Windows 将其记录为 0xC0000409（快速失败），因此看起来像安全错误。问题出在移植版内部。",
+            "请尝试更新移植版。日志中 RUST_BACKTRACE 提示的上一行会列出 panic 原因，可将其提交给该移植版的维护者。",
         );
     }
     if contains_ci(&text, "of the game's archives are not beside") {
@@ -310,15 +333,16 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
         let listed = if listed == text { "" } else { listed };
         return port(
             "the port cannot find the game's archives in its folder",
+            "移植版在自身目录中找不到游戏资源包",
             format!(
-                "Before starting, the port checks that the game's archives sit beside the title exe and stopped because {} are missing. The launcher links your game folder into the port when it installs, so this means the game folder did not have them then, or the port's folder is out of date. Antivirus often quarantines parts of a repack, which looks exactly like this.",
+                "移植版启动前会检查游戏主程序旁的资源包，此次因缺少 {} 而停止。安装时，启动器会在移植版目录中创建游戏文件的链接。出现此问题可能是安装时游戏目录就缺少相关文件，或移植版目录已过期。安全软件隔离部分文件时也可能出现这种情况。",
                 if listed.is_empty() {
-                    "some of them"
+                    "部分资源包"
                 } else {
                     listed
                 }
             ),
-            "Check your game folder for those files (Windows Security > Protection history shows quarantined items), then use Tools > Check game files > Repair install so they are linked in. If they are missing from the game folder too, re-extract them from your download.",
+            "请在游戏文件夹中检查这些文件，并查看“Windows 安全中心 → 保护历史记录”中的隔离记录。然后进入“工具 → 检查游戏文件 → 修复安装”重新建立链接。若游戏文件夹中也缺少文件，请从下载的压缩包中重新解压。",
         );
     }
     if code != 0
@@ -332,15 +356,16 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
         .any(|sign| contains_ci(&text, sign))
     {
         let advice = if contains_ci(&text, "larp") && contains_ci(&text, "RADV") {
-            "In the port's options, turn on \"Radeon crash fix (Linux)\". If it started after an update, also set \"New speed options\" to off. On integrated graphics, use the Series S profile, 1280x720 and lower texture detail."
+            "请在移植版选项中开启“Radeon crash fix (Linux)”。如果更新后才出现此问题，请同时关闭“New speed options”。集成显卡可尝试使用 Series S 配置、1280×720 分辨率并降低纹理细节。"
         } else if contains_ci(&text, "larp") {
-            "If it started after an update, set \"New speed options\" to off in the port's options. Otherwise lower the resolution and texture detail, and update the graphics driver."
+            "如果更新后才出现此问题，请在移植版选项中关闭“New speed options”。其他情况可尝试降低分辨率和纹理细节，并更新显卡驱动。"
         } else {
-            "Lower the resolution and texture detail, turn off overclocks, and update the graphics driver. If it started after an update of the port, go back to the version before it."
+            "请降低分辨率和纹理细节，关闭超频并更新显卡驱动。若问题始于移植版更新，请回退到之前的版本。"
         };
         return port(
             "the graphics card stopped responding",
-            "The graphics driver reset the card while the port was using it. That happens when a frame takes too long, video memory runs out, or the port sends the card something its driver cannot handle.",
+            "显卡停止响应",
+            "移植版运行时，驱动程序重置了显卡。可能的原因包括单帧耗时过长、显存耗尽，或移植版向显卡发送了驱动程序无法处理的指令。",
             advice,
         );
     }
@@ -357,41 +382,51 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
         }
         if !module.is_empty() || dump.is_some() || crash_log.is_some() {
             let what = if !module.is_empty() {
-                format!("The port faulted inside {module}")
+                format!("移植版在 {module} 内发生故障")
             } else {
-                "The port faulted and its handler wrote a crash report".to_owned()
+                "移植版发生故障，崩溃处理程序已写入报告".to_owned()
             };
             let dump_note = dump
                 .as_ref()
-                .map(|path| format!(" Its crash handler saved a minidump at {path}; that file carries the faulting thread."))
+                .map(|path| format!("崩溃处理程序已将包含故障线程信息的小型转储文件保存到 {path}。"))
                 .unwrap_or_default();
             let log_note = crash_log
                 .as_ref()
-                .map(|path| format!(" It also wrote a crash log at {path}."))
+                .map(|path| format!("崩溃日志已写入 {path}。"))
                 .unwrap_or_default();
             let attach = match (dump.is_some(), crash_log.is_some()) {
                 (true, true) => {
-                    "Attach that .dmp and that crash log to the port's own issue tracker. "
+                    "请在该移植版的问题跟踪页面附上 .dmp 文件和崩溃日志。"
                 }
-                (true, false) => "Attach that .dmp to the port's own issue tracker. ",
-                (false, true) => "Attach that crash log to the port's own issue tracker. ",
+                (true, false) => "请在该移植版的问题跟踪页面附上 .dmp 文件。",
+                (false, true) => "请在该移植版的问题跟踪页面附上崩溃日志。",
                 (false, false) => "",
             };
-            let reason = if !module.is_empty() {
-                format!("the port crashed inside {module}")
+            let (reason, display_reason) = if !module.is_empty() {
+                (
+                    format!("the port crashed inside {module}"),
+                    format!("移植版在 {module} 内崩溃"),
+                )
             } else if dump.is_some() {
-                "the port crashed and wrote a dump".to_owned()
+                (
+                    "the port crashed and wrote a dump".to_owned(),
+                    "移植版崩溃，已生成转储文件".to_owned(),
+                )
             } else {
-                "the port crashed and wrote a report".to_owned()
+                (
+                    "the port crashed and wrote a report".to_owned(),
+                    "移植版崩溃，已生成报告".to_owned(),
+                )
             };
             return port(
                 reason,
+                display_reason,
                 format!(
-                    "{what}, then the process ended with {}.{dump_note}{log_note} The Backtrace upload in the log is that same handler trying to send the report and failing; a blocked upload is a consequence of the crash, not its cause, and nothing the launcher does runs inside that code.",
+                    "{what}，进程随后以 {} 退出。{dump_note}{log_note}日志中的 Backtrace 上传失败来自同一处理程序，发生于崩溃之后。启动器没有参与该模块的执行。",
                     status_text(code)
                 ),
                 format!(
-                    "{attach}Try a newer build of the port first. Lowering the resolution and the settings that lean on video memory is worth a try on a card with little of it."
+                    "{attach}请先尝试更新移植版。若显存较小，可降低分辨率和占用显存较多的画质设置。"
                 ),
             );
         }
@@ -404,15 +439,17 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
     {
         return port(
             "the port crashed inside its own runtime",
-            "The port's own crash reporter (Backtrace/Breakpad, built into the runtime) wrote its report, then Windows ended the process with an exception status. The crash is inside the port.",
-            "Look for the crash report in the port's folder, try a newer build, and send it to that port's own tracker.",
+            "移植版的运行时发生崩溃",
+            "移植版内置的崩溃报告程序（Backtrace/Breakpad）生成了报告，随后 Windows 因异常状态终止进程。崩溃发生在移植版内部。",
+            "请在移植版文件夹中查找崩溃报告，尝试更新版本，并将报告提交到该移植版的问题跟踪页面。",
         );
     }
     if code == 0x8000_0003 || code == 0x8000_0004 {
         return port(
             "the game hit a debug break and stopped",
-            "The port called a debug break - an assertion, a guard in its own code, or its crash handler deciding it could not continue. Windows reports that as 0x80000003. Nothing outside the port asked for it.",
-            "Try a newer build of the port. The line just before the break in the log names what failed; the port's own tracker is the right place for it.",
+            "游戏触发调试中断并停止运行",
+            "移植版内部的断言、保护逻辑或崩溃处理程序触发了调试中断。Windows 将其报告为 0x80000003。",
+            "请尝试更新移植版。日志中断前的最后一行会说明出错位置，可将其提交到该移植版的问题跟踪页面。",
         );
     }
     #[cfg(unix)]
@@ -427,102 +464,121 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
     match code {
         0xC000_0005 => port(
             "the game crashed with an access violation",
-            "The port read or wrote memory it does not own. This happens inside the game: a missing shader, a renderer path, or running out of video memory. The launcher only starts the process and reads its output, so it cannot prevent or catch this.",
-            "Look for a newer build of the port, and try a different port if it happens again.",
+            "游戏因访问冲突崩溃",
+            "移植版读写了无权访问的内存。可能的原因包括缺少着色器、渲染路径异常或显存不足。启动器只负责启动进程并读取输出，无法拦截游戏内部的此类错误。",
+            "请尝试更新移植版。如果问题再次出现，可改用其他移植版。",
         ),
         0xC000_001D => port(
             "the game used a CPU instruction this PC cannot run",
-            "The port was built for a newer instruction set than this processor provides.",
-            "Use another build of the port; nothing on the launcher side can change this.",
+            "游戏使用了当前 CPU 不支持的指令",
+            "构建此移植版所用的指令集超出了当前处理器的支持范围。",
+            "请改用此移植版的其他构建版本。启动器无法改变处理器支持的指令集。",
         ),
         0xC000_0094 => port(
             "the game divided by zero",
-            "A calculation inside the port failed. That is a bug in the port.",
-            "Try a newer build of the port.",
+            "游戏中出现除零错误",
+            "移植版内部计算出错，出现了除零操作。",
+            "请尝试更新移植版。",
         ),
         0xC000_00FD => port(
             "the game ran out of stack",
-            "The port recursed until Windows stopped it. That is a bug in the port.",
-            "Try a newer build of the port.",
+            "游戏调用栈溢出",
+            "移植版递归调用过深，Windows 因此终止了进程。这是移植版的程序错误。",
+            "请尝试更新移植版。",
         ),
         0xC000_0096 => port(
             "the game tried an instruction Windows does not allow here",
-            "The port executed a privileged instruction, which a normal user process cannot do.",
-            "Try a newer build of the port.",
+            "游戏执行了 Windows 不允许的指令",
+            "移植版执行了普通用户进程无权执行的特权指令。",
+            "请尝试更新移植版。",
         ),
         0xC000_0602 => port(
             "the game failed fast",
-            "The port's runtime decided it could not continue and asked Windows to end it immediately.",
-            "Try a newer build of the port; its log has the line that stopped it.",
+            "游戏触发快速失败",
+            "移植版的运行时判定无法继续，要求 Windows 立即终止进程。",
+            "请尝试更新移植版。导致中止的具体信息可在移植版日志中查看。",
         ),
         0xC000_0017 => env(
             "the PC ran out of memory",
-            "Windows could not give the port any more memory. Close what is running and try again.",
-            "Close other games and browsers, check the page file is system-managed, then launch again.",
+            "电脑内存不足",
+            "Windows 无法再为移植版分配内存。请关闭其他正在运行的程序后重试。",
+            "请关闭其他游戏和浏览器，确认分页文件由系统管理，然后重新启动游戏。",
         ),
         0xC000_0139 => env(
             "a DLL the port needs is the wrong version",
-            "A library the port loads was found but does not export what the port expects, usually a mismatched Visual C++ runtime or an old copy beside the exe.",
-            "Install the Visual C++ x64 redistributable and remove stray DLLs from the port folder.",
+            "移植版所需的 DLL 版本不匹配",
+            "移植版找到了所需的库，但该库没有导出预期的函数。常见原因是 Visual C++ 运行库版本不匹配，或程序目录内存在旧版 DLL。",
+            "请安装 Visual C++ x64 可再发行组件，并清理移植版文件夹中多余的 DLL。",
         ),
         0xC000_0374 => port(
             "the game corrupted its own heap",
-            "The port damaged its memory bookkeeping and Windows terminated it.",
-            "Try a newer build of the port; this is not something the launcher causes.",
+            "游戏破坏了自身的堆内存",
+            "移植版损坏了自身的内存管理数据，Windows 因此终止了进程。",
+            "请尝试更新移植版。此问题发生在移植版内部。",
         ),
         0xC000_0409 => port(
             "the game aborted itself",
-            "Windows stopped the port with a fail-fast abort - the same exit code a Rust panic produces. Something inside the port decided it could not continue.",
-            "Try a newer build of the port; its log has the line that stopped it.",
+            "游戏自行中止",
+            "Windows 以快速失败状态终止了移植版，退出代码与 Rust panic 相同。移植版内部出现了无法继续运行的情况。",
+            "请尝试更新移植版。导致中止的具体信息可在移植版日志中查看。",
         ),
         3011 => port(
             "Coroq closed so it can start again",
-            "A setting you changed in its menu only takes effect after a restart.",
-            "Press Play again.",
+            "Coroq 为重新启动而退出",
+            "你在菜单中更改的某个设置需要重启游戏后才能生效。",
+            "请再次点击“开始游戏”。",
         ),
         1_313_817_424 => env(
             "this processor is too old for the port",
-            "Coroq needs a processor with AVX2, and this one does not have it.",
-            "Pick another port for this PC.",
+            "当前处理器不满足移植版要求",
+            "Coroq 需要 AVX2 指令集，当前处理器不支持。",
+            "请为这台电脑选择其他移植版。",
         ),
         0xC000_041D => port(
             "the game threw an exception in a callback and was stopped",
-            "The port reported a fatal error to Windows itself.",
-            "Try a newer build of the port.",
+            "游戏在回调函数中发生异常并停止运行",
+            "移植版向 Windows 报告了致命错误。",
+            "请尝试更新移植版。",
         ),
         0xC000_007B => port(
             "the game binary has the wrong architecture",
-            "The port is a 32-bit or otherwise incompatible binary for this system.",
-            "Use another build of the port.",
+            "游戏程序架构不兼容",
+            "此移植版是 32 位程序或使用了与当前系统不兼容的其他架构。",
+            "请改用此移植版的其他构建版本。",
         ),
         0xC000_0135 => FailureInfo {
             kind: FailureKind::Environment,
             reason: "a DLL the port needs is missing".to_owned(),
-            explanation: "Windows could not find a library the port links against, usually the Microsoft Visual C++ x64 runtime.".to_owned(),
-            advice: "Install the Visual C++ x64 redistributable from aka.ms/vs/17/release/vc_redist.x64.exe, then launch again.".to_owned(),
+            display_reason: "缺少移植版所需的 DLL".to_owned(),
+            explanation: "Windows 找不到移植版依赖的库，通常缺少的是 Microsoft Visual C++ x64 运行库。".to_owned(),
+            advice: "请从 aka.ms/vs/17/release/vc_redist.x64.exe 安装 Visual C++ x64 可再发行组件，然后重新启动游戏。".to_owned(),
             needs_vc_runtime: true,
         },
         0xC000_0142 => FailureInfo {
             kind: FailureKind::Environment,
             reason: "a DLL failed to start".to_owned(),
-            explanation: "A library the port loads could not initialise.".to_owned(),
-            advice: "Install the Visual C++ x64 redistributable and reboot if it repeats.".to_owned(),
+            display_reason: "DLL 初始化失败".to_owned(),
+            explanation: "移植版加载的某个库无法初始化。".to_owned(),
+            advice: "请安装 Visual C++ x64 可再发行组件。如问题再次出现，请重启电脑。".to_owned(),
             needs_vc_runtime: true,
         },
         0xC000_0006 => env(
             "a file could not be read from disk",
-            "Windows hit an I/O error while the game was reading its files.",
-            "Check the drive for errors and verify the game folder.",
+            "无法从磁盘读取文件",
+            "游戏读取文件时，Windows 遇到 I/O 错误。",
+            "请检查驱动器是否有错误，并验证游戏文件夹。",
         ),
         0xFFFF_FFFF => env(
             "the port stopped with -1",
-            "The port reported a failure of its own.",
-            "Check the port's log in its folder for the first error line.",
+            "移植版以代码 -1 退出",
+            "移植版报告了内部错误。",
+            "请打开移植版文件夹中的日志，查看第一条错误信息。",
         ),
         _ if contains_ci(&text, "Xalia") && contains_ci(&text, "Win32 exception ignored") => env(
             "the port stopped, and its log ends in a harmless Wine-Mono warning",
-            "The last lines are Xalia, the accessibility layer inside Wine-Mono, saying it ignored a Win32 exception. It is noise: Xalia logs it whenever a window it watches closes. The run stopped for a reason earlier in the log.",
-            "Scroll up in the log to the first error or the last line before the Xalia warning; that is the cause. If nothing else looks wrong, run the port again with the log open.",
+            "移植版已停止，日志末尾的 Wine-Mono 警告可忽略",
+            "日志最后几行来自 Wine-Mono 的辅助功能组件 Xalia，提示忽略了 Win32 异常。每当所监视的窗口关闭，Xalia 都会记录此警告。真正的停止原因需要在更早的日志中查找。",
+            "请向上查看日志中的第一条错误，或 Xalia 警告前的最后一行。若没有其他异常，请打开日志并重新运行移植版。",
         ),
         _ => unknown_failure(exit_code, &text),
     }
@@ -535,8 +591,9 @@ pub fn classify_install(message: &str) -> FailureInfo {
     if text.contains(crate::virus::STOPPED) {
         return port(
             "the virus check found something in the download",
+            "病毒扫描发现下载文件存在风险",
             format!("{}.", text.trim().trim_end_matches('.')),
-            "Look at the port's page to see if others report the same. Only its author can say what the file does.",
+            "请查看移植版页面上其他用户是否报告了相同问题。文件的实际用途需由作者确认。",
         );
     }
     if contains_ci(&text, "Repository unavailable due to DMCA")
@@ -544,8 +601,9 @@ pub fn classify_install(message: &str) -> FailureInfo {
     {
         return env(
             "GitHub took this port's repository down (DMCA)",
+            "GitHub 因 DMCA 请求下架了此移植版仓库",
             "GitHub answered the clone with a 403 and a takedown notice: the repository no longer exists for anyone. Nothing on this PC is at fault, and retrying the same address cannot work.",
-            "The launcher looked for a copy and found none, or copies are switched off in Settings, Updates. Open Tools and use Change repository link to point it at a copy, or wait for the port to be updated.",
+            "启动器未找到镜像，或“设置 → 更新”中的镜像选项已关闭。可以在“工具”中更改仓库链接，指向可用的副本，或等待移植版更新。",
         );
     }
     // Found and first fixed by timorjay in pull request 350.
@@ -556,15 +614,17 @@ pub fn classify_install(message: &str) -> FailureInfo {
     {
         return env(
             "the download is blocked for legal reasons (HTTP 451)",
-            "The site that hosts this port reported a legal restriction, so the file cannot be fetched from there. Nothing on this PC is at fault, and retrying the same address will not help.",
-            "The launcher looked for a copy and found none, or copies are switched off in Settings, Updates. Open Tools and use Change repository link to point it at a copy, or wait for the port to be updated.",
+            "出于法律原因，下载受限（HTTP 451）",
+            "托管此移植版的网站报告了法律限制，无法从该地址获取文件。重试同一地址无法解决问题。",
+            "启动器未找到镜像，或“设置 → 更新”中的镜像选项已关闭。可以在“工具”中更改仓库链接，指向可用的副本，或等待移植版更新。",
         );
     }
     if contains_ci(&text, "rate limit") || text.contains("403") {
         return env(
             "GitHub's hourly limit was reached",
-            "GitHub allows a limited number of requests per hour from one connection. The install stopped before anything was placed.",
-            "Wait until the limit resets - usually within an hour - then press Retry install.",
+            "已达到 GitHub 每小时请求上限",
+            "GitHub 会限制同一连接每小时可发出的请求数。此次安装在写入文件之前已停止。",
+            "请等待限额重置后点击“重试安装”，通常需要等候一小时以内。",
         );
     }
     if contains_ci(&text, "SSL")
@@ -574,8 +634,9 @@ pub fn classify_install(message: &str) -> FailureInfo {
     {
         return env(
             "the secure connection to GitHub was interrupted",
-            "Something between this PC and GitHub ended or rewrote the TLS handshake: an antivirus that inspects HTTPS, a corporate proxy, or a VPN.",
-            "Allow github.com in that tool, or turn off HTTPS scanning for it, then press Retry install.",
+            "与 GitHub 的安全连接中断",
+            "这台电脑与 GitHub 之间的某个环节中断或改写了 TLS 握手，可能涉及检查 HTTPS 的安全软件、企业代理或 VPN。",
+            "请检查相关工具中 github.com 的访问权限和 HTTPS 检查设置，确认连接恢复后点击“重试安装”。",
         );
     }
     if contains_ci(&text, "checksum")
@@ -584,8 +645,9 @@ pub fn classify_install(message: &str) -> FailureInfo {
     {
         return env(
             "the download did not match its published checksum",
-            "The file arrived but was not the file GitHub published for it, so it was deleted before anything was unpacked. A proxy or a cache that rewrites downloads does this.",
-            "Press Retry install. If it happens twice, allow github.com in your antivirus or proxy first.",
+            "下载文件与发布的校验和不符",
+            "收到的文件与 GitHub 发布的文件不符，启动器已在解压前将其删除。代理或缓存改写下载内容时可能出现此问题。",
+            "请点击“重试安装”。如果连续出现两次，请先检查安全软件或代理是否允许访问 github.com。",
         );
     }
     if contains_ci(&text, "no space")
@@ -598,8 +660,9 @@ pub fn classify_install(message: &str) -> FailureInfo {
     {
         return env(
             "the drive ran out of space",
-            "A source build needs about 15 GB free before it links, and the ports folder has less.",
-            "Free space on the drive that holds the ports folder, or move the ports folder in Settings.",
+            "驱动器空间不足",
+            "从源码构建时，链接前需要约 15 GB 的可用空间。移植版文件夹所在驱动器的可用空间不足。",
+            "请清理移植版所在的驱动器，或在“设置”中更改移植版文件夹位置。",
         );
     }
     if contains_ci(&text, "too long")
@@ -607,8 +670,9 @@ pub fn classify_install(message: &str) -> FailureInfo {
     {
         return env(
             "a file path is too long for this folder",
-            "The port's folder nested deeper than Windows can address. Long paths are enabled in the launcher's own manifest, but a port that copies its own tree can still exceed the limit.",
-            "Move the ports folder closer to the drive root (for example D:\\Ports) and press Retry install.",
+            "文件路径过长",
+            "移植版文件夹的嵌套层数超出了 Windows 的路径限制。虽然启动器已启用长路径支持，但移植版复制自身目录时仍可能超过限制。",
+            "请将移植版文件夹移到更靠近驱动器根目录的位置（例如 D:\\Ports），然后点击“重试安装”。",
         );
     }
     if contains_ci(&text, "corrupt")
@@ -617,8 +681,9 @@ pub fn classify_install(message: &str) -> FailureInfo {
     {
         return env(
             "the downloaded archive was damaged",
-            "The archive unpacked only partly, so the install stopped before placing it.",
-            "Press Retry install; the launcher deletes the bad archive first.",
+            "下载的压缩包损坏",
+            "压缩包只能部分解压，安装程序已在写入目标目录前停止。",
+            "请点击“重试安装”，启动器会先删除损坏的压缩包。",
         );
     }
     if text.contains("404")
@@ -627,8 +692,9 @@ pub fn classify_install(message: &str) -> FailureInfo {
     {
         return port(
             "the project or its release is gone",
-            "The repository or its latest release no longer exists. Projects in this scene are removed regularly.",
-            "Look for another build of the same project, or another port on the board.",
+            "项目或其发布版本已被移除",
+            "仓库或最新发布的版本已不存在。此类项目时常被移除。",
+            "请查找同一项目的其他构建版本，或在 Vice Board 上选择其他移植版。",
         );
     }
     if contains_ci(&text, "network")
@@ -642,8 +708,9 @@ pub fn classify_install(message: &str) -> FailureInfo {
     {
         return env(
             "the download could not reach GitHub",
-            "The connection failed or was blocked before any file arrived.",
-            "Check the network, a proxy or a firewall, then press Retry install.",
+            "下载时无法连接 GitHub",
+            "连接失败或遭到阻止，尚未收到任何文件。",
+            "请检查网络、代理或防火墙，然后点击“重试安装”。",
         );
     }
     if contains_ci(&text, "automatically")
@@ -651,22 +718,25 @@ pub fn classify_install(message: &str) -> FailureInfo {
     {
         return env(
             "a build tool could not be installed",
-            "The launcher installs git and Rust itself, and that step failed.",
-            "Install the named tool once by hand, then press Retry install.",
+            "无法安装构建工具",
+            "启动器在自动安装 Git 或 Rust 时出错。",
+            "请先手动安装提示中指定的工具，然后点击“重试安装”。",
         );
     }
     if contains_ci(&text, "denied") || contains_ci(&text, "disk") || contains_ci(&text, "space") {
         return env(
             "a file or folder could not be written",
-            "The drive refused a write: permissions, free space or a file in use.",
-            "Check free space and that the ports folder is writable, then retry.",
+            "无法写入文件或文件夹",
+            "驱动器拒绝写入。可能原因有权限不足、可用空间不足或文件被占用。",
+            "请检查磁盘可用空间，确保移植版文件夹可写，然后重试。",
         );
     }
     FailureInfo {
         kind: FailureKind::Unknown,
         reason: "the install failed unexpectedly".to_owned(),
-        explanation: "The launcher does not recognise this error, so a report with the log may be the fastest way to find out.".to_owned(),
-        advice: "A prefilled report is ready.".to_owned(),
+        display_reason: "安装意外失败".to_owned(),
+        explanation: "启动器无法识别此错误。提交包含日志的报告有助于尽快查明原因。".to_owned(),
+        advice: "已为你预填报告。".to_owned(),
         needs_vc_runtime: false,
     }
 }
@@ -732,7 +802,7 @@ pub fn history_note(local_root: &Path, exit_code: i32, output: &str) -> Option<S
         90..2880 => vl_core::count_text(minutes / 60, "hour"),
         _ => vl_core::count_text(minutes / 1440, "day"),
     };
-    Some(format!("The same failure happened {ago} ago."))
+    Some(format!("{ago}前也出现过相同故障。"))
 }
 
 fn parse_iso_seconds(raw: &str) -> Option<i64> {
@@ -1100,6 +1170,7 @@ mod tests {
         let info = classify(0xC000_0005u32 as i32, "");
         assert_eq!(info.kind, FailureKind::Port);
         assert!(info.reason.contains("access violation"));
+        assert_eq!(info.display_reason, "游戏因访问冲突崩溃");
 
         let info = classify(-1, "\x1b[31mRepository unavailable due to DMCA\x1b[0m");
         assert_eq!(info.kind, FailureKind::Environment);
@@ -1118,6 +1189,7 @@ mod tests {
         ] {
             let info = classify_install(blocked);
             assert!(info.reason.contains("451"));
+            assert!(info.display_reason.contains("451"));
             assert!(!info.offer_issue());
         }
         assert!(classify_install("unexpected reply for build-451.zip").offer_issue());

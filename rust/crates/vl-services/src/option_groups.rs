@@ -30,27 +30,27 @@ impl Group {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Picture => "Picture",
-            Self::Upscaling => "Upscaling and frames",
-            Self::Speed => "Speed and memory",
-            Self::Controls => "Controls",
-            Self::Game => "In the game",
-            Self::Mods => "Mods",
-            Self::Fixes => "Fix problems",
-            Self::Advanced => "Advanced",
+            Self::Picture => "画面",
+            Self::Upscaling => "超分辨率与帧生成",
+            Self::Speed => "性能与内存",
+            Self::Controls => "操作",
+            Self::Game => "游戏内设置",
+            Self::Mods => "模组",
+            Self::Fixes => "故障排查",
+            Self::Advanced => "高级",
         }
     }
 
     pub fn about(self) -> &'static str {
         match self {
-            Self::Picture => "Resolution, screen mode, HDR, ray tracing and detail.",
-            Self::Upscaling => "DLSS, FSR, XeSS, generated frames and input delay.",
-            Self::Speed => "Frame rate cap, shader preparation, memory and processor use.",
-            Self::Controls => "Controller, mouse, keyboard and button prompts.",
-            Self::Game => "Language, intro, radar, crowds and traffic.",
-            Self::Mods => "How this port loads mods.",
-            Self::Fixes => "Safe modes, checks and logs. Use these when something breaks.",
-            Self::Advanced => "Folders and low-level switches. Leave these unless a guide says so.",
+            Self::Picture => "分辨率、显示模式、HDR、光线追踪和画面细节。",
+            Self::Upscaling => "DLSS、FSR、XeSS、帧生成和输入延迟。",
+            Self::Speed => "帧率上限、着色器准备、内存和处理器占用。",
+            Self::Controls => "手柄、鼠标、键盘和按键提示。",
+            Self::Game => "语言、开场动画、雷达、人群和交通。",
+            Self::Mods => "设置此移植版加载模组的方式。",
+            Self::Fixes => "安全模式、检查和日志，用于排查运行问题。",
+            Self::Advanced => "文件夹和底层开关。建议按照相关指南进行调整。",
         }
     }
 }
@@ -272,7 +272,9 @@ pub fn is_common(flag: &FlagSpec) -> bool {
 /// Every word typed has to turn up somewhere: name, explanation, group, key or a choice.
 pub fn matches(flag: &FlagSpec, query: &str) -> bool {
     let mut text = format!(
-        "{} {} {} {} {}",
+        "{} {} {} {} {} {} {}",
+        option_menu::display_label(flag.label.trim()),
+        option_menu::display_description(flag.desc.trim()),
         flag.label,
         flag.desc,
         flag.key,
@@ -283,6 +285,8 @@ pub fn matches(flag: &FlagSpec, query: &str) -> bool {
     for choice in option_menu::choices_for(flag).unwrap_or_default() {
         text.push(' ');
         text.push_str(&choice.label.to_lowercase());
+        text.push(' ');
+        text.push_str(&option_menu::display_label(&choice.label).to_lowercase());
     }
     query
         .to_lowercase()
@@ -356,6 +360,7 @@ mod tests {
     fn search_needs_every_word_and_reads_the_choices() {
         let upscaler = flag("LARP_UPSCALER", "Upscaler", "Upscaling");
         assert!(matches(&upscaler, "xess"));
+        assert!(matches(&upscaler, "超分辨率 XeSS"));
         assert!(matches(&upscaler, "UPSC intel xess") == matches(&upscaler, "intel"));
         assert!(!matches(&upscaler, "upscaler mouse"));
         assert!(matches(&upscaler, "  "));
