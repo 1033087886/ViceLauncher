@@ -71,6 +71,12 @@ fn topic(flag: &FlagSpec) -> String {
 }
 
 pub fn group_of(flag: &FlagSpec) -> Group {
+    // A recipe that sorts its options itself knows best.
+    if let Some(named) = flag.extra.get("group").and_then(|group| group.as_str())
+        && let Some(group) = Group::ALL.into_iter().find(|group| group.label() == named)
+    {
+        return group;
+    }
     let key = topic(flag);
     let label = flag.label.trim().to_lowercase();
     let section = flag.section.trim().to_lowercase();

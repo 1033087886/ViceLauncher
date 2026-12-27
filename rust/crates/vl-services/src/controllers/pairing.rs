@@ -155,6 +155,7 @@ fn is_controller(name: &str, class: Option<u32>) -> bool {
         "controller",
         "gamepad",
         "joy-con",
+        "steam ctrl",
         "8bitdo",
         "gamesir",
     ]

@@ -42,10 +42,10 @@ mod platform {
             ok,
             installable: !ok,
             detail: if ok {
-                "Installed. Remapped buttons and Switch 2 controllers reach games as an Xbox pad."
+                "Installed. Remapped buttons, Switch 2 and Steam Controllers reach games as an Xbox pad."
                     .to_owned()
             } else {
-                "Not installed. Needed so games see remapped buttons (and Switch 2 controllers)."
+                "Not installed. Needed so games see remapped buttons (and Switch 2 and Steam Controllers)."
                     .to_owned()
             },
             action: (!ok).then(|| "Install ViGEmBus".to_owned()),

@@ -16,6 +16,8 @@ mod linux_ble;
 mod pairing;
 pub mod profiles;
 pub mod reports;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+mod steam;
 mod tilt;
 #[cfg(target_os = "windows")]
 mod win;

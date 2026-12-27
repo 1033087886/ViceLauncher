@@ -7,6 +7,7 @@ use super::engine::{PadSource, PairState, PolledPad, VirtualSink};
 use super::hidhide::HidHide;
 use super::pairing::AutoPair;
 use super::reports::{self, DUALSENSE_PIDS, SONY_VENDOR};
+use super::steam::SteamSource;
 use hidapi::{HidApi, HidDevice};
 use std::collections::HashSet;
 use std::ffi::CString;
@@ -56,6 +57,7 @@ struct WinSource {
     ignored: HashSet<String>,
     last_scan: Option<Instant>,
     ble: Switch2Source,
+    steam: SteamSource,
     radio: AutoPair,
     /// When each XInput slot was last found empty; asking an empty slot is slow.
     empty_slots: [Option<Instant>; 4],
@@ -76,6 +78,7 @@ impl WinSource {
             ignored: HashSet::new(),
             last_scan: None,
             ble: Switch2Source::start(radio.link.clone()),
+            steam: SteamSource::start(),
             radio,
             empty_slots: [None; 4],
         }
@@ -191,6 +194,7 @@ impl PadSource for WinSource {
             });
         }
         pads.extend(self.ble.poll());
+        pads.extend(self.steam.poll());
         pads.retain(|pad| !self.ignored.contains(&pad.id));
         pads
     }
@@ -200,6 +204,7 @@ impl PadSource for WinSource {
         if id.starts_with("switch2:") {
             self.ble.disconnect(id);
         }
+        self.steam.disconnect(id);
         self.dualsense
             .retain(|pad| format!("dualsense:{}", pad.path.to_string_lossy()) != id);
     }
@@ -216,6 +221,7 @@ impl PadSource for WinSource {
         if on {
             self.ble.click(id);
         }
+        self.steam.buzz(id, on);
         if let Some(slot) = id
             .strip_prefix("xinput:")
             .and_then(|slot| slot.parse().ok())
@@ -258,6 +264,7 @@ impl PadSource for WinSource {
         self.ignored.clear();
         self.last_scan = None;
         self.ble.reconnect();
+        self.steam.reconnect();
     }
 
     fn note(&self) -> String {

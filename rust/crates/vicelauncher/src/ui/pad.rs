@@ -431,6 +431,19 @@ pub(crate) fn glyphs(kind: ControllerKind) -> Glyphs {
             sections: "L2 / R2",
             settings: "Options",
         },
+        ControllerKind::Steam => Glyphs {
+            select: "A",
+            back: "B",
+            main: "X",
+            done: "Y",
+            tabs: "L1 / R1",
+            sections: "L2 / R2",
+            settings: "Menu",
+        },
+        ControllerKind::Steam2015 => Glyphs {
+            settings: "Start",
+            ..glyphs(ControllerKind::Xbox)
+        },
         kind if kind.is_switch() => Glyphs {
             select: "A",
             back: "B",

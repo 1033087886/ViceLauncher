@@ -155,6 +155,10 @@ fn rule(flags: &[FlagSpec], flag: &FlagSpec, level: usize, card: &Card) -> Optio
         _ => {}
     }
 
+    if let Some(name) = key.strip_prefix("VICTORY_FORCE_") {
+        return bogdy_rule(name, level, card, size, scale, generate);
+    }
+
     let name = FAMILIES
         .iter()
         .find_map(|family| key.strip_prefix(family))?;
@@ -239,6 +243,44 @@ fn rule(flags: &[FlagSpec], flag: &FlagSpec, level: usize, card: &Card) -> Optio
         "RT_Q3_PROBES" => To(["8", "8", "16", "32", "32"][level]),
         _ => return None,
     })
+}
+
+/// victory-bogdy takes every row of its own settings file. Each level says all of them outright,
+/// since one left alone would keep what that file holds.
+fn bogdy_rule(
+    name: &str,
+    level: usize,
+    card: &Card,
+    size: &'static str,
+    scale: &'static str,
+    generate: bool,
+) -> Option<Set> {
+    let quality = ["low", "low", "medium", "high", "ultra"][level];
+    Some(To(match name {
+        "RESOLUTION" => size,
+        "UPSCALER" if card.vendor == "INTEL" => "xess",
+        "UPSCALER" => "fsr",
+        "UPSCALER_MODE" => scale,
+        "FRAME_GENERATION" if generate => "2x",
+        "FRAME_GENERATION" => "off",
+        "FRAME_RATE" if level == 0 => "120",
+        "FRAME_RATE" => "60",
+        "TEXTURE_DETAIL" => match (level, card.vram <= 8) {
+            (0, _) => "2 levels down",
+            (1, _) | (2, true) => "1 level down",
+            _ => "full",
+        },
+        "ANISOTROPY" => ["4x", "8x", "16x", "16x", "16x"][level],
+        "RAY_TRACING" => match (level, card.vram <= 8) {
+            (0 | 1, _) => "off",
+            (2, _) | (_, true) => "lite",
+            _ => "full",
+        },
+        "DRAW_SCALE" => ["50%", "70%", "100%", "125%", "150%"][level],
+        "CROWD_DENSITY" | "TRAFFIC_DENSITY" => ["50%", "75%", "100%", "100%", "100%"][level],
+        "DIRECTIONAL_SHADOW_QUALITY" | "LOCAL_SHADOW_QUALITY" | "REFLECTION_QUALITY" => quality,
+        _ => return None,
+    }))
 }
 
 fn name_family(key: &str) -> &str {
@@ -415,6 +457,26 @@ mod tests {
             }
         }
         assert!(with_presets >= 20 * rigs.len(), "{with_presets}");
+    }
+
+    #[test]
+    fn victory_bogdy_knows_every_value_a_preset_picks() {
+        let ports = shipped();
+        let (_, flags) = ports
+            .iter()
+            .find(|(name, _)| name.ends_with("victory-bogdy.json"))
+            .unwrap();
+        for rig in [
+            rig("AMD Radeon RX 9070 XT", "AMD", 16),
+            rig("AMD Radeon RX 6600", "AMD", 8),
+            rig("Intel Arc B580", "INTEL", 12),
+        ] {
+            for level in 0..LEVELS.len() {
+                let set = options_for(flags, &rig, level).options;
+                // An unknown value would have been left out.
+                assert_eq!(set.len(), 2 * 14, "{} {level}: {set:?}", rig.gpu_name);
+            }
+        }
     }
 
     #[test]

@@ -634,13 +634,12 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         .border_1()
                         .border_color(rgb(p.line))
                         .overflow_hidden()
-                        .child(
-                            div()
-                                .h_full()
-                                .w(gpui::relative(value))
-                                .rounded(px(99.0))
-                                .bg(rgb(p.success)),
-                        ),
+                        .child(widgets::glide_width(
+                            "saves-story",
+                            value,
+                            true,
+                            div().h_full().rounded(px(99.0)).bg(rgb(p.success)),
+                        )),
                 ),
         );
     }

@@ -8,7 +8,8 @@ taskkill /IM vicelauncher.exe /F >nul 2>&1
 if not errorlevel 1 timeout /t 1 /nobreak >nul
 
 echo Building latest Rust code...
-cargo +stable-x86_64-pc-windows-gnu build -p vicelauncher
+rem The libraries are built fast, so animations run as smoothly as in a release.
+cargo +stable-x86_64-pc-windows-gnu build -p vicelauncher --config "profile.dev.package.'*'.opt-level=2"
 if errorlevel 1 (
     echo.
     echo Build failed. Press any key to close.

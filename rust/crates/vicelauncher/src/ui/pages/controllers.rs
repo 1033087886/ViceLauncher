@@ -493,7 +493,11 @@ fn live_page(
     }
     if device.kind != ControllerKind::Switch2JoyConLeft {
         plots = plots.child(stick(
-            "RIGHT STICK",
+            if device.kind == ControllerKind::Steam2015 {
+                "RIGHT TRACKPAD"
+            } else {
+                "RIGHT STICK"
+            },
             (state.right_x, state.right_y),
             shaped.1,
             sticks.right_dead,
@@ -1030,9 +1034,9 @@ fn tilt_page(
     ));
     let Some((device, tilt)) = device.and_then(|device| Some((device, device.tilt?))) else {
         let line = match device.map(|device| device.kind) {
-            None => "Connect a PlayStation or Switch 2 controller to use this.",
+            None => "Connect a PlayStation, Switch 2 or Steam Controller to use this.",
             Some(ControllerKind::Xbox) => {
-                "Xbox controllers have no motion sensor, so they cannot do this. PlayStation and Switch 2 controllers can."
+                "Xbox controllers have no motion sensor, so they cannot do this. PlayStation, Switch 2 and Steam Controllers can."
             }
             Some(_) => {
                 "This controller is not sending any motion yet. Move it, or connect it again."
@@ -1529,7 +1533,7 @@ fn setup_page(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         page.child(widgets::meta_text(summary, p))
     })
     .child(widgets::meta_text(
-        "Switch 2 support uses the protocol from CareyScott/switch2controllerpc (MIT). Changed buttons work in games while ViceLauncher is open.",
+        "Switch 2 support uses the protocol from CareyScott/switch2controllerpc (MIT), Steam Controller support that from SDL (zlib). Changed buttons work in games while ViceLauncher is open.",
         p,
     ))
 }
@@ -1544,6 +1548,11 @@ fn sight_line(device: &DeviceSnapshot, p: &Palette, cx: &mut Context<LauncherApp
             "icons/check.svg",
             p.success,
             "Games can use this controller.",
+        ),
+        GameSight::Virtual if device.kind.is_steam() => (
+            "icons/check.svg",
+            p.success,
+            "Games see it as an Xbox 360 controller while ViceLauncher is open. Close Steam while you play, or Steam presses buttons of its own.",
         ),
         GameSight::Virtual => (
             "icons/check.svg",
@@ -1668,7 +1677,7 @@ fn search_line(app: &LauncherApp, p: &Palette) -> Div {
 }
 
 /// How to put each kind of controller in pairing mode.
-const PAIR_STEPS: [(&str, &str); 4] = [
+const PAIR_STEPS: [(&str, &str); 5] = [
     (
         "PS5",
         "Hold Create and the PS button until the light bar flashes.",
@@ -1680,6 +1689,10 @@ const PAIR_STEPS: [(&str, &str); 4] = [
     (
         "Switch 2",
         "Hold the small sync button until the lights run back and forth.",
+    ),
+    (
+        "Steam",
+        "Plug it in, or use its puck or receiver. For Bluetooth, switch it on with Steam, B and R1 held, or Steam and Y on the one from 2015.",
     ),
     (
         "Others",

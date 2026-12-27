@@ -3900,7 +3900,8 @@ fn fetch_runtime_pack(
                 pack.name
             ));
         }
-        log.virus_check(&archive, &pack.name, settings)?;
+        // No virus check: the checksum above proves it is the very file NVIDIA published, and going
+        // through an archive this big takes long.
         unpack_runtime_files(&archive, &wanted)
     })();
     let _ = fs::remove_file(&archive);

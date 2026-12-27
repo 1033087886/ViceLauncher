@@ -79,13 +79,15 @@ fn length(v: Vec3) -> f32 {
     v.iter().map(|part| part * part).sum::<f32>().sqrt()
 }
 
-/// Sensor axes to the shared frame. Switch 2 controllers count y away from the player and z up.
+/// Sensor axes to the shared frame. Switch 2 and Steam Controllers count y away from the player and z up.
 fn framed(kind: ControllerKind, [x, y, z]: Vec3) -> Vec3 {
     match kind {
         ControllerKind::Switch2Pro
         | ControllerKind::Switch2JoyConLeft
         | ControllerKind::Switch2JoyConRight
-        | ControllerKind::Switch2JoyConPair => [x, z, -y],
+        | ControllerKind::Switch2JoyConPair
+        | ControllerKind::Steam
+        | ControllerKind::Steam2015 => [x, z, -y],
         _ => [x, y, z],
     }
 }

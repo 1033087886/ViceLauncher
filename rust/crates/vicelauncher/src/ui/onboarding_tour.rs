@@ -15,7 +15,7 @@ pub(super) fn render(updated: bool, p: &Palette) -> AnyElement {
     let new = vec![
         card(
             "Any controller, by itself",
-            "PS5, Xbox and Switch 2 controllers are found, paired and ready to use.",
+            "PS5, Xbox, Switch 2 and Steam Controllers are found, paired and ready to use.",
             pad(p),
             p,
         ),

@@ -159,13 +159,15 @@ pub(crate) fn stepper(
                         .h(px(4.0))
                         .rounded(px(2.0))
                         .bg(rgb(p.line))
-                        .child(
+                        .child(widgets::glide_width(
+                            format!("{id}-bar"),
+                            fraction.clamp(0.0, 1.0),
+                            true,
                             div()
                                 .h_full()
-                                .w(gpui::relative(fraction.clamp(0.0, 1.0)))
                                 .rounded(px(2.0))
                                 .bg(rgb(widgets::chart_ink(p))),
-                        ),
+                        )),
                 ),
         )
         .child(more)

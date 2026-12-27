@@ -15,7 +15,7 @@
   "files": [
     {
       "path": "run-vicelauncher.cmd",
-      "text": "@echo off\r\nsetlocal\r\nset \"ROOT=%~dp0\"\r\nif \"%~1\"==\"\" (\r\n  echo victory-bogdy needs the game executable, which ViceLauncher passes.\r\n  exit /b 2\r\n)\r\nfor %%I in (\"%~1\") do set \"GAME_DIR=%%~dpI\"\r\nif \"%GAME_DIR:~-1%\"==\"\\\" set \"GAME_DIR=%GAME_DIR:~0,-1%\"\r\nif not exist \"%GAME_DIR%\" (\r\n  echo Game folder not found: %GAME_DIR%\r\n  exit /b 3\r\n)\r\nset \"BOGDY_GAME_DIR=%GAME_DIR%\"\r\nif not defined BOGDY_DATA_DIR set \"BOGDY_DATA_DIR=%LOCALAPPDATA%\\VIctoryBogdy\\data\"\r\nset \"BOGDY_CACHE_DIR=%LOCALAPPDATA%\\VIctoryBogdy\\bogdy-cache\"\r\nif not exist \"%BOGDY_DATA_DIR%\\7952987A\" mkdir \"%BOGDY_DATA_DIR%\\7952987A\"\r\nif not exist \"%BOGDY_CACHE_DIR%\" mkdir \"%BOGDY_CACHE_DIR%\"\r\nif not exist \"%BOGDY_DATA_DIR%\\7952987A\\settings.ini\" if exist \"%ROOT%scripts\\default-settings.ini\" copy /y \"%ROOT%scripts\\default-settings.ini\" \"%BOGDY_DATA_DIR%\\7952987A\\settings.ini\" >nul\r\npushd \"%ROOT%\"\r\n\"%ROOT%victory-amd.exe\" run \"%~1\" --execute --console series-x %2 %3 %4 %5 %6 %7 %8 %9\r\nset \"RC=%ERRORLEVEL%\"\r\npopd\r\nexit /b %RC%\r\n"
+      "text": "@echo off\r\nsetlocal\r\nset \"ROOT=%~dp0\"\r\nif \"%~1\"==\"\" (\r\n  echo victory-bogdy needs the game executable, which ViceLauncher passes.\r\n  exit /b 2\r\n)\r\nfor %%I in (\"%~1\") do set \"GAME_DIR=%%~dpI\"\r\nif \"%GAME_DIR:~-1%\"==\"\\\" set \"GAME_DIR=%GAME_DIR:~0,-1%\"\r\nif not exist \"%GAME_DIR%\" (\r\n  echo Game folder not found: %GAME_DIR%\r\n  exit /b 3\r\n)\r\nset \"BOGDY_GAME_DIR=%GAME_DIR%\"\r\nif not defined BOGDY_DATA_DIR set \"BOGDY_DATA_DIR=%LOCALAPPDATA%\\VIctoryBogdy\\data\"\r\nset \"BOGDY_CACHE_DIR=%LOCALAPPDATA%\\VIctoryBogdy\\bogdy-cache\"\r\nif not exist \"%BOGDY_DATA_DIR%\\7952987A\" mkdir \"%BOGDY_DATA_DIR%\\7952987A\"\r\nif not exist \"%BOGDY_CACHE_DIR%\" mkdir \"%BOGDY_CACHE_DIR%\"\r\nif not exist \"%BOGDY_DATA_DIR%\\7952987A\\settings.ini\" if exist \"%ROOT%scripts\\default-settings.ini\" copy /y \"%ROOT%scripts\\default-settings.ini\" \"%BOGDY_DATA_DIR%\\7952987A\\settings.ini\" >nul\r\nset \"CONSOLE=series-x\"\r\nif /i \"%VICTORY_FORCE_PICTURE_MODE%\"==\"series-s\" set \"CONSOLE=series-s\"\r\nif /i \"%VICTORY_FORCE_PICTURE_MODE%\"==\"series-s-fsr\" set \"CONSOLE=series-s\"\r\npushd \"%ROOT%\"\r\n\"%ROOT%victory-amd.exe\" run \"%~1\" --execute --console %CONSOLE% %2 %3 %4 %5 %6 %7 %8 %9\r\nset \"RC=%ERRORLEVEL%\"\r\npopd\r\nexit /b %RC%\r\n"
     }
   ],
   "program": "app\\victory-amd.exe",
@@ -23,6 +23,9 @@
     "exe": "app\\run-vicelauncher.cmd",
     "args": "\"{gameExe}\"",
     "workingDir": "app"
+  },
+  "launchEnv": {
+    "BOGDY_FSR_PATH": "{app}\\fsr"
   },
   "flags": [
     {
@@ -33,9 +36,3025 @@
       "default": "",
       "value": "0",
       "section": "Performance"
+    },
+    {
+      "key": "VICTORY_FORCE_LANGUAGE",
+      "label": "Interface language",
+      "desc": "The language of the port's own menus and overlay.",
+      "kind": "Env",
+      "default": "",
+      "value": "en",
+      "section": "In the game",
+      "group": "In the game",
+      "choices": [
+        "en|English",
+        "es|Spanish",
+        "fr|French"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PICTURE_MODE",
+      "label": "Picture mode",
+      "desc": "A ready-made mix of console model, size and upscaling. Series S with FSR is the fastest, native 1440p the sharpest.",
+      "kind": "Env",
+      "default": "",
+      "value": "series-s-fsr",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "series-s-fsr|Series S with FSR",
+        "series-s|Series S",
+        "1080p-to-1440p|Series X, 1080p to 1440p",
+        "1080p-fsr|Series X, 1080p to 1440p with FSR",
+        "native-1440p|Series X, native 1440p",
+        "series-x|Series X"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_RESOLUTION",
+      "label": "Output resolution",
+      "desc": "The size of the picture. The first start after a change prepares shaders again.",
+      "kind": "Env",
+      "default": "",
+      "value": "2560x1440",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "5120x1440",
+        "3840x2400",
+        "3840x2160",
+        "3840x1600",
+        "3440x1440",
+        "2560x1600",
+        "2560x1440",
+        "2560x1080",
+        "1920x1200",
+        "1920x1080",
+        "1680x1050",
+        "1664x936",
+        "1280x800",
+        "1280x720"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_ULTRAWIDE",
+      "label": "Ultrawide",
+      "desc": "Fits the picture and menus to a wide screen. Automatic only does it on screens wider than 16:9.",
+      "kind": "Env",
+      "default": "",
+      "value": "on",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "auto|Automatic",
+        "on|On",
+        "off|Off"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_DISPLAY_MODE",
+      "label": "Display mode",
+      "desc": "Borderless fills the screen, windowed gives a normal window. Alt+Enter switches while you play.",
+      "kind": "Env",
+      "default": "",
+      "value": "borderless",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "borderless|Borderless",
+        "windowed|Windowed"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_HDR",
+      "label": "HDR10 output",
+      "desc": "Needs an HDR screen. Automatic follows the HDR switch in Windows.",
+      "kind": "Env",
+      "default": "",
+      "value": "on",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "auto|Automatic",
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_HDR_PAPER_WHITE",
+      "label": "HDR menu brightness",
+      "desc": "How bright menus and text are in HDR, in nits. Normal is 150.",
+      "kind": "Env",
+      "default": "",
+      "value": "203",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "80",
+        "100",
+        "150",
+        "203",
+        "250",
+        "300",
+        "400",
+        "500"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_HDR_PEAK_NITS",
+      "label": "HDR peak brightness",
+      "desc": "The brightest your screen can go, in nits. Go lower if bright spots lose their detail.",
+      "kind": "Env",
+      "default": "",
+      "value": "1000",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "400",
+        "600",
+        "800",
+        "1000",
+        "1500",
+        "2000",
+        "4000"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_FRAME_RATE",
+      "label": "Frame-rate cap",
+      "desc": "The most frames per second the game aims for.",
+      "kind": "Env",
+      "default": "",
+      "value": "60",
+      "section": "Speed and memory",
+      "group": "Speed and memory",
+      "choices": [
+        "20",
+        "30",
+        "40",
+        "60",
+        "120",
+        "unlimited|No cap"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_VSYNC",
+      "label": "VSync",
+      "desc": "Stops tearing by waiting for the screen, which adds a little input delay.",
+      "kind": "Env",
+      "default": "",
+      "value": "on",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_ANTILAG2_MAX_FPS",
+      "label": "Anti-Lag 2 frame limit",
+      "desc": "A frame limit in the driver that only counts while Anti-Lag 2 is on.",
+      "kind": "Env",
+      "default": "",
+      "value": "60",
+      "section": "Upscaling and frames",
+      "group": "Upscaling and frames",
+      "choices": [
+        "off|Off",
+        "30",
+        "40",
+        "60",
+        "90",
+        "120",
+        "144"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_UPSCALER",
+      "label": "Upscaler",
+      "desc": "FSR suits Radeon cards, XeSS suits Intel. Off uses the game's own.",
+      "kind": "Env",
+      "default": "",
+      "value": "fsr",
+      "section": "Upscaling and frames",
+      "group": "Upscaling and frames",
+      "choices": [
+        "off|Off",
+        "fsr|FSR",
+        "xess|XeSS"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_UPSCALER_MODE",
+      "label": "Upscaler quality",
+      "desc": "How large the picture is before it is upscaled. Lower is faster and softer.",
+      "kind": "Env",
+      "default": "",
+      "value": "quality",
+      "section": "Upscaling and frames",
+      "group": "Upscaling and frames",
+      "choices": [
+        "native|Full size",
+        "ultra quality|Ultra quality",
+        "high quality|High quality",
+        "quality|Quality",
+        "balanced|Balanced",
+        "performance|Performance",
+        "ultra performance|Ultra performance"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_UPSCALER_SHARPENING",
+      "label": "Sharpening",
+      "desc": "Sharpens the upscaled picture.",
+      "kind": "Env",
+      "default": "",
+      "value": "0.3",
+      "section": "Upscaling and frames",
+      "group": "Upscaling and frames",
+      "choices": [
+        "off|Off",
+        "0.1",
+        "0.2",
+        "0.3",
+        "0.4",
+        "0.5",
+        "0.6",
+        "0.7",
+        "0.8",
+        "0.9",
+        "1"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_FRAME_GENERATION",
+      "label": "Frame generation",
+      "desc": "Adds made-up frames between the real ones. It looks smoother but does not make the game react faster. 3x and 4x also need the Bogdy generator or more FSR frames, set below.",
+      "kind": "Env",
+      "default": "",
+      "value": "2x",
+      "section": "Upscaling and frames",
+      "group": "Upscaling and frames",
+      "choices": [
+        "off|Off",
+        "2x",
+        "3x",
+        "4x"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_FRAME_GENERATOR",
+      "label": "Frame generator",
+      "desc": "What makes the extra frames. Bogdy is experimental and is the one for 3x and 4x.",
+      "kind": "Env",
+      "default": "",
+      "value": "fsr",
+      "section": "Upscaling and frames",
+      "group": "Upscaling and frames",
+      "choices": [
+        "fsr|FSR",
+        "xess|XeSS",
+        "bogdy|Bogdy (experimental)"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_ANTILAG2",
+      "label": "AMD Anti-Lag 2",
+      "desc": "Lowers input delay on Radeon cards. It can cost some frames.",
+      "kind": "Env",
+      "default": "",
+      "value": "on",
+      "section": "Upscaling and frames",
+      "group": "Upscaling and frames",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_FSR_VERSION",
+      "label": "FSR version",
+      "desc": "FSR 4 needs an RX 6000 card or newer. FSR 3.1 runs on every card.",
+      "kind": "Env",
+      "default": "",
+      "value": "4",
+      "section": "Upscaling and frames",
+      "group": "Upscaling and frames",
+      "choices": [
+        "4|FSR 4",
+        "3.1|FSR 3.1"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_FSR_HUDLESS",
+      "label": "Keep the HUD out of FSR frames",
+      "desc": "A test option for Radeon cards that stops the HUD from leaving ghosts while frames are generated.",
+      "kind": "Env",
+      "default": "",
+      "value": "on",
+      "section": "Upscaling and frames",
+      "group": "Upscaling and frames",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_FSR_FG_GENERATED",
+      "label": "FSR frames for each real one",
+      "desc": "Experimental. Two or three allow 3x and 4x, with more picture errors.",
+      "kind": "Env",
+      "default": "",
+      "value": "2",
+      "section": "Upscaling and frames",
+      "group": "Upscaling and frames",
+      "choices": [
+        "1",
+        "2",
+        "3"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_FG_OWN_MULTI",
+      "label": "Bogdy 3x and 4x",
+      "desc": "Experimental. Adds frames of its own on top of FSR, with more picture errors.",
+      "kind": "Env",
+      "default": "",
+      "value": "on",
+      "section": "Upscaling and frames",
+      "group": "Upscaling and frames",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_FG_OWN_MULTI_MIN_FPS",
+      "label": "Lowest frame rate for 3x and 4x",
+      "desc": "Below this many real frames per second it goes back to 2x.",
+      "kind": "Env",
+      "default": "",
+      "value": "40",
+      "section": "Upscaling and frames",
+      "group": "Upscaling and frames",
+      "choices": [
+        "30",
+        "40",
+        "50",
+        "60",
+        "70"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_CPU_PROFILE",
+      "label": "Processor use",
+      "desc": "The stronger one uses more threads and is the normal choice. Pick the safe one if you see problems.",
+      "kind": "Env",
+      "default": "",
+      "value": "safe",
+      "section": "Speed and memory",
+      "group": "Speed and memory",
+      "choices": [
+        "safe|Safe",
+        "aggressive|Strong"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_CORE_V3",
+      "label": "New memory handling",
+      "desc": "Experimental. A newer way to manage video memory. In the port's own tests it used more of it.",
+      "kind": "Env",
+      "default": "",
+      "value": "on",
+      "section": "Speed and memory",
+      "group": "Speed and memory",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_CORE_V3_PIPELINES",
+      "label": "Prepare shaders with it",
+      "desc": "Experimental, and only with the new memory handling on. Trees and explosions may show up late.",
+      "kind": "Env",
+      "default": "",
+      "value": "on",
+      "section": "Speed and memory",
+      "group": "Speed and memory",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_LIST_FENCE_EARLY",
+      "label": "Free finished work early",
+      "desc": "How much finished work may wait before its memory is given back. Normal is 512, and 0 turns it off.",
+      "kind": "Env",
+      "default": "",
+      "value": "256",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "0",
+        "256",
+        "512",
+        "1024"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_LIST_FENCE_ALARM_MB",
+      "label": "Free finished work at",
+      "desc": "Memory in MB that finished work may hold before it is given back. Normal is 512.",
+      "kind": "Env",
+      "default": "",
+      "value": "256",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "256",
+        "512",
+        "1024"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_FG_VRAM_RESERVE_MB",
+      "label": "Memory kept for frame generation",
+      "desc": "Video memory in MB that textures leave free for generated frames. Normal is 256.",
+      "kind": "Env",
+      "default": "",
+      "value": "384",
+      "section": "Speed and memory",
+      "group": "Speed and memory",
+      "choices": [
+        "0",
+        "128",
+        "256",
+        "384",
+        "512"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_EXPOSURE",
+      "label": "Brightness",
+      "desc": "Makes the finished picture darker or brighter.",
+      "kind": "Env",
+      "default": "",
+      "value": "+0.25",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "-2.0",
+        "-1.5",
+        "-1.0",
+        "-0.75",
+        "-0.5",
+        "-0.25",
+        "0.0",
+        "+0.25",
+        "+0.5",
+        "+0.75",
+        "+1.0",
+        "+1.5",
+        "+2.0"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_IMAGE_PRESET",
+      "label": "Clear picture",
+      "desc": "Takes away blur, dark corners and heat shimmer, and sharpens a little. The second one also makes trees and roads finer.",
+      "kind": "Env",
+      "default": "",
+      "value": "clarity",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "off|Off",
+        "clarity|Clear",
+        "clarity-trees|Clear, finer trees"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_BOGDY_PRESET",
+      "label": "PS5 quality",
+      "desc": "Radeon only. Raises shadows, light and water to about console level. Costs speed and video memory.",
+      "kind": "Env",
+      "default": "",
+      "value": "ps5",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "off|Off",
+        "ps5|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_FPS_MODE",
+      "label": "FPS mode",
+      "desc": "Fewer people and cars and simpler shadows and reflections. Maximum goes further.",
+      "kind": "Env",
+      "default": "",
+      "value": "on",
+      "section": "Speed and memory",
+      "group": "Speed and memory",
+      "choices": [
+        "off|Off",
+        "on|On",
+        "max|Maximum"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TEXTURE_DETAIL",
+      "label": "Texture detail",
+      "desc": "Each level down frees a lot of video memory. One level down suits 8 GB cards.",
+      "kind": "Env",
+      "default": "",
+      "value": "1 level down",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "full|Full",
+        "1 level down|One level down",
+        "2 levels down|Two levels down"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_DEPTH_OF_FIELD",
+      "label": "Depth of field",
+      "desc": "Experimental. The blur on things out of focus.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_FIRST_PERSON",
+      "label": "First-person view",
+      "desc": "See through the eyes of the character. F7 switches it while you play. Needs game build 1.0.2.1.",
+      "kind": "Env",
+      "default": "",
+      "value": "on",
+      "section": "In the game",
+      "group": "In the game",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_FIRST_PERSON_FOV",
+      "label": "First-person field of view",
+      "desc": "How wide you see in first person, in degrees.",
+      "kind": "Env",
+      "default": "",
+      "value": "90",
+      "section": "In the game",
+      "group": "In the game",
+      "choices": [
+        "70",
+        "71",
+        "72",
+        "73",
+        "74",
+        "75",
+        "76",
+        "77",
+        "78",
+        "79",
+        "80",
+        "81",
+        "82",
+        "83",
+        "84",
+        "85",
+        "86",
+        "87",
+        "88",
+        "89",
+        "90",
+        "91",
+        "92",
+        "93",
+        "94",
+        "95",
+        "96",
+        "97",
+        "98",
+        "99",
+        "100",
+        "101",
+        "102",
+        "103",
+        "104",
+        "105",
+        "106",
+        "107",
+        "108",
+        "109",
+        "110",
+        "111",
+        "112",
+        "113",
+        "114",
+        "115",
+        "116",
+        "117",
+        "118",
+        "119",
+        "120"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_VIGNETTE",
+      "label": "Vignette",
+      "desc": "Experimental. The darker corners the game draws.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_AIM_VIGNETTE",
+      "label": "Aiming and speed vignette",
+      "desc": "Experimental. The darker edges while you aim or drive fast. Needs game build 1.0.2.1.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_WEATHER_FIX",
+      "label": "Changing weather",
+      "desc": "Experimental. Lets the weather change over time when it seems stuck.",
+      "kind": "Env",
+      "default": "",
+      "value": "on",
+      "section": "In the game",
+      "group": "In the game",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_DISCORD_PRESENCE",
+      "label": "Show on Discord",
+      "desc": "Shows on your Discord profile that you are playing this port. Needs PowerShell 7.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "In the game",
+      "group": "In the game",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_SKIP_INTRO",
+      "label": "Skip the intro",
+      "desc": "Goes past the videos at the start.",
+      "kind": "Env",
+      "default": "",
+      "value": "on",
+      "section": "In the game",
+      "group": "In the game",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_DARK_EDGES",
+      "label": "Dark screen edges",
+      "desc": "Experimental. Leave this alone if square blocks show up with it off.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_HEAT_HAZE",
+      "label": "Heat haze",
+      "desc": "Experimental. The shimmer of hot air.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_DRAW_SCALE",
+      "label": "Draw distance",
+      "desc": "How far away objects and grass keep their detail. Lower is easier on the processor.",
+      "kind": "Env",
+      "default": "",
+      "value": "70%",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "20%",
+        "30%",
+        "40%",
+        "50%",
+        "60%",
+        "70%",
+        "80%",
+        "90%",
+        "100%",
+        "125%",
+        "150%"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_CROWD_DENSITY",
+      "label": "People on the streets",
+      "desc": "Fewer people is easier on the processor. Needs game build 1.0.2.1.",
+      "kind": "Env",
+      "default": "",
+      "value": "75%",
+      "section": "In the game",
+      "group": "In the game",
+      "choices": [
+        "0%",
+        "10%",
+        "25%",
+        "40%",
+        "50%",
+        "65%",
+        "75%",
+        "85%",
+        "100%",
+        "125%",
+        "150%"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TRAFFIC_DENSITY",
+      "label": "Traffic",
+      "desc": "Fewer cars is easier on the processor. Needs game build 1.0.2.1.",
+      "kind": "Env",
+      "default": "",
+      "value": "75%",
+      "section": "In the game",
+      "group": "In the game",
+      "choices": [
+        "0%",
+        "10%",
+        "25%",
+        "40%",
+        "50%",
+        "65%",
+        "75%",
+        "85%",
+        "100%",
+        "125%",
+        "150%"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_SCALING_MODE",
+      "label": "Render scale",
+      "desc": "The game's own render size as a part of the output. FSR and XeSS use their own instead.",
+      "kind": "Env",
+      "default": "",
+      "value": "3/4",
+      "section": "Upscaling and frames",
+      "group": "Upscaling and frames",
+      "choices": [
+        "1/1|Full size",
+        "1/2",
+        "2/3",
+        "3/4",
+        "4/5",
+        "5/6",
+        "7/8",
+        "9/10",
+        "11/12",
+        "14/15",
+        "29/30"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TAA",
+      "label": "Anti-aliasing",
+      "desc": "Smooths edges over several frames.",
+      "kind": "Env",
+      "default": "",
+      "value": "0",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "0|Off",
+        "1|Normal",
+        "2|Higher"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_MOTION_BLUR",
+      "label": "Motion blur",
+      "desc": "The blur the game adds to fast movement.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_MOTION_BLUR_LIMIT",
+      "label": "Longest motion blur",
+      "desc": "How long the blur may get. Normal is 16.",
+      "kind": "Env",
+      "default": "",
+      "value": "8",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "4",
+        "8",
+        "12",
+        "16",
+        "24",
+        "32"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_MOTION_BLUR_SCALE",
+      "label": "Motion blur strength",
+      "desc": "Normal is 1.",
+      "kind": "Env",
+      "default": "",
+      "value": "0.5",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "0.25",
+        "0.5",
+        "0.75",
+        "1",
+        "1.5",
+        "2"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_GAMMA",
+      "label": "Gamma",
+      "desc": "How bright the middle tones are. Normal is 15.",
+      "kind": "Env",
+      "default": "",
+      "value": "15",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "20",
+        "21",
+        "22",
+        "23",
+        "24",
+        "25",
+        "26",
+        "27",
+        "28",
+        "29",
+        "30"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_SYNC_INTERVAL",
+      "label": "Screen refreshes per frame",
+      "desc": "Shows a new frame only every so many refreshes. It only counts without a frame-rate cap.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PANEL_SCALE",
+      "label": "Overlay size",
+      "desc": "The size of the performance overlay on F9.",
+      "kind": "Env",
+      "default": "",
+      "value": "125%",
+      "section": "In the game",
+      "group": "In the game",
+      "choices": [
+        "75%",
+        "100%",
+        "125%",
+        "150%",
+        "200%"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_ANISOTROPY",
+      "label": "Texture filtering",
+      "desc": "Keeps roads and ground sharp at an angle.",
+      "kind": "Env",
+      "default": "",
+      "value": "16x",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "2x",
+        "4x",
+        "8x",
+        "16x"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_MIP_BIAS",
+      "label": "Sharper textures with upscaling",
+      "desc": "Makes up for the smaller picture FSR and XeSS work from. Soft is the normal one.",
+      "kind": "Env",
+      "default": "",
+      "value": "auto",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "off|Off",
+        "auto-soft|Soft",
+        "auto|Full"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_MIP_BIAS_STATIC",
+      "label": "Sharper textures, fixed",
+      "desc": "A fixed step for some textures. Normal is -0.5. The first start after a change prepares shaders again.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "off|Off",
+        "-0.25",
+        "-0.5",
+        "-0.75",
+        "-1"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TEXTURE_PRESET",
+      "label": "Textures and memory",
+      "desc": "Sets texture detail and the memory target together.",
+      "kind": "Env",
+      "default": "",
+      "value": "balanced",
+      "section": "Speed and memory",
+      "group": "Speed and memory",
+      "choices": [
+        "max|Most detail",
+        "balanced|Balanced",
+        "8gb|For 8 GB cards"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_VRAM_TARGET",
+      "label": "Video memory target",
+      "desc": "How much of the card's memory the port tries to stay under. Lower leaves more room but reloads fine textures more often.",
+      "kind": "Env",
+      "default": "",
+      "value": "80%",
+      "section": "Speed and memory",
+      "group": "Speed and memory",
+      "choices": [
+        "60%",
+        "70%",
+        "75%",
+        "80%",
+        "85%",
+        "88%",
+        "90%",
+        "95%"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_RAY_TRACING",
+      "label": "Ray tracing",
+      "desc": "Off keeps ray-traced shadows at their lowest, lite is in between, full is the game's own.",
+      "kind": "Env",
+      "default": "",
+      "value": "lite",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "off|Off",
+        "lite|Lite",
+        "full|Full"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_HOST_RAY_TRACING",
+      "label": "Ray tracing on the card",
+      "desc": "Off removes ray-traced shadows completely. That has frozen some Radeon cards, so try Ray tracing off first.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "Fix problems",
+      "group": "Fix problems",
+      "choices": [
+        "hardware|On",
+        "off|Off"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_DS_TRIGGERS",
+      "label": "DualSense triggers",
+      "desc": "Resistance in the triggers of a PS5 controller. Automatic leaves it to the game.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "Controls",
+      "group": "Controls",
+      "choices": [
+        "on|On",
+        "off|Off",
+        "auto|Automatic"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_DS_HAPTICS",
+      "label": "DualSense vibration",
+      "desc": "The fine vibration of a PS5 controller.",
+      "kind": "Env",
+      "default": "",
+      "value": "on",
+      "section": "Controls",
+      "group": "Controls",
+      "choices": [
+        "auto|Automatic",
+        "on|On",
+        "off|Off"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_DS_LIGHTBAR",
+      "label": "DualSense light",
+      "desc": "The color of the light bar.",
+      "kind": "Env",
+      "default": "",
+      "value": "blue",
+      "section": "Controls",
+      "group": "Controls",
+      "choices": [
+        "blue|Blue",
+        "red|Red",
+        "amber|Amber",
+        "magenta|Magenta",
+        "white|White",
+        "off|Off"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_DS_STRENGTH_LEFT",
+      "label": "Left trigger strength",
+      "desc": "For a PS5 controller. Normal is strong.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Controls",
+      "group": "Controls",
+      "choices": [
+        "strong|Strong",
+        "medium|Medium",
+        "weak|Weak",
+        "off|Off"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_DS_STRENGTH_RIGHT",
+      "label": "Right trigger strength",
+      "desc": "For a PS5 controller. Normal is medium.",
+      "kind": "Env",
+      "default": "",
+      "value": "weak",
+      "section": "Controls",
+      "group": "Controls",
+      "choices": [
+        "medium|Medium",
+        "strong|Strong",
+        "weak|Weak",
+        "off|Off"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PAD_A",
+      "label": "Button: A",
+      "desc": "Which button the game gets when you press this one.",
+      "kind": "Env",
+      "default": "",
+      "value": "B",
+      "section": "Controls",
+      "group": "Controls",
+      "choices": [
+        "A",
+        "B",
+        "X",
+        "Y",
+        "LB",
+        "RB",
+        "LS|Left stick click",
+        "RS|Right stick click",
+        "View",
+        "Menu",
+        "Up|D-pad up",
+        "Down|D-pad down",
+        "Left|D-pad left",
+        "Right|D-pad right"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PAD_B",
+      "label": "Button: B",
+      "desc": "Which button the game gets when you press this one.",
+      "kind": "Env",
+      "default": "",
+      "value": "A",
+      "section": "Controls",
+      "group": "Controls",
+      "choices": [
+        "A",
+        "B",
+        "X",
+        "Y",
+        "LB",
+        "RB",
+        "LS|Left stick click",
+        "RS|Right stick click",
+        "View",
+        "Menu",
+        "Up|D-pad up",
+        "Down|D-pad down",
+        "Left|D-pad left",
+        "Right|D-pad right"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PAD_X",
+      "label": "Button: X",
+      "desc": "Which button the game gets when you press this one.",
+      "kind": "Env",
+      "default": "",
+      "value": "Y",
+      "section": "Controls",
+      "group": "Controls",
+      "choices": [
+        "A",
+        "B",
+        "X",
+        "Y",
+        "LB",
+        "RB",
+        "LS|Left stick click",
+        "RS|Right stick click",
+        "View",
+        "Menu",
+        "Up|D-pad up",
+        "Down|D-pad down",
+        "Left|D-pad left",
+        "Right|D-pad right"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PAD_Y",
+      "label": "Button: Y",
+      "desc": "Which button the game gets when you press this one.",
+      "kind": "Env",
+      "default": "",
+      "value": "X",
+      "section": "Controls",
+      "group": "Controls",
+      "choices": [
+        "A",
+        "B",
+        "X",
+        "Y",
+        "LB",
+        "RB",
+        "LS|Left stick click",
+        "RS|Right stick click",
+        "View",
+        "Menu",
+        "Up|D-pad up",
+        "Down|D-pad down",
+        "Left|D-pad left",
+        "Right|D-pad right"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PAD_LB",
+      "label": "Button: LB",
+      "desc": "Which button the game gets when you press this one.",
+      "kind": "Env",
+      "default": "",
+      "value": "LB",
+      "section": "Controls",
+      "group": "Controls",
+      "choices": [
+        "A",
+        "B",
+        "X",
+        "Y",
+        "LB",
+        "RB",
+        "LS|Left stick click",
+        "RS|Right stick click",
+        "View",
+        "Menu",
+        "Up|D-pad up",
+        "Down|D-pad down",
+        "Left|D-pad left",
+        "Right|D-pad right"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PAD_RB",
+      "label": "Button: RB",
+      "desc": "Which button the game gets when you press this one.",
+      "kind": "Env",
+      "default": "",
+      "value": "RB",
+      "section": "Controls",
+      "group": "Controls",
+      "choices": [
+        "A",
+        "B",
+        "X",
+        "Y",
+        "LB",
+        "RB",
+        "LS|Left stick click",
+        "RS|Right stick click",
+        "View",
+        "Menu",
+        "Up|D-pad up",
+        "Down|D-pad down",
+        "Left|D-pad left",
+        "Right|D-pad right"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PAD_LS",
+      "label": "Button: left stick click",
+      "desc": "Which button the game gets when you press this one.",
+      "kind": "Env",
+      "default": "",
+      "value": "LS",
+      "section": "Controls",
+      "group": "Controls",
+      "choices": [
+        "A",
+        "B",
+        "X",
+        "Y",
+        "LB",
+        "RB",
+        "LS|Left stick click",
+        "RS|Right stick click",
+        "View",
+        "Menu",
+        "Up|D-pad up",
+        "Down|D-pad down",
+        "Left|D-pad left",
+        "Right|D-pad right"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PAD_RS",
+      "label": "Button: right stick click",
+      "desc": "Which button the game gets when you press this one.",
+      "kind": "Env",
+      "default": "",
+      "value": "RS",
+      "section": "Controls",
+      "group": "Controls",
+      "choices": [
+        "A",
+        "B",
+        "X",
+        "Y",
+        "LB",
+        "RB",
+        "LS|Left stick click",
+        "RS|Right stick click",
+        "View",
+        "Menu",
+        "Up|D-pad up",
+        "Down|D-pad down",
+        "Left|D-pad left",
+        "Right|D-pad right"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PAD_VIEW",
+      "label": "Button: View",
+      "desc": "Which button the game gets when you press this one.",
+      "kind": "Env",
+      "default": "",
+      "value": "View",
+      "section": "Controls",
+      "group": "Controls",
+      "choices": [
+        "A",
+        "B",
+        "X",
+        "Y",
+        "LB",
+        "RB",
+        "LS|Left stick click",
+        "RS|Right stick click",
+        "View",
+        "Menu",
+        "Up|D-pad up",
+        "Down|D-pad down",
+        "Left|D-pad left",
+        "Right|D-pad right"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PAD_MENU",
+      "label": "Button: Menu",
+      "desc": "Which button the game gets when you press this one.",
+      "kind": "Env",
+      "default": "",
+      "value": "Menu",
+      "section": "Controls",
+      "group": "Controls",
+      "choices": [
+        "A",
+        "B",
+        "X",
+        "Y",
+        "LB",
+        "RB",
+        "LS|Left stick click",
+        "RS|Right stick click",
+        "View",
+        "Menu",
+        "Up|D-pad up",
+        "Down|D-pad down",
+        "Left|D-pad left",
+        "Right|D-pad right"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PAD_UP",
+      "label": "Button: D-pad up",
+      "desc": "Which button the game gets when you press this one.",
+      "kind": "Env",
+      "default": "",
+      "value": "Up",
+      "section": "Controls",
+      "group": "Controls",
+      "choices": [
+        "A",
+        "B",
+        "X",
+        "Y",
+        "LB",
+        "RB",
+        "LS|Left stick click",
+        "RS|Right stick click",
+        "View",
+        "Menu",
+        "Up|D-pad up",
+        "Down|D-pad down",
+        "Left|D-pad left",
+        "Right|D-pad right"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PAD_DOWN",
+      "label": "Button: D-pad down",
+      "desc": "Which button the game gets when you press this one.",
+      "kind": "Env",
+      "default": "",
+      "value": "Down",
+      "section": "Controls",
+      "group": "Controls",
+      "choices": [
+        "A",
+        "B",
+        "X",
+        "Y",
+        "LB",
+        "RB",
+        "LS|Left stick click",
+        "RS|Right stick click",
+        "View",
+        "Menu",
+        "Up|D-pad up",
+        "Down|D-pad down",
+        "Left|D-pad left",
+        "Right|D-pad right"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PAD_LEFT",
+      "label": "Button: D-pad left",
+      "desc": "Which button the game gets when you press this one.",
+      "kind": "Env",
+      "default": "",
+      "value": "Left",
+      "section": "Controls",
+      "group": "Controls",
+      "choices": [
+        "A",
+        "B",
+        "X",
+        "Y",
+        "LB",
+        "RB",
+        "LS|Left stick click",
+        "RS|Right stick click",
+        "View",
+        "Menu",
+        "Up|D-pad up",
+        "Down|D-pad down",
+        "Left|D-pad left",
+        "Right|D-pad right"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PAD_RIGHT",
+      "label": "Button: D-pad right",
+      "desc": "Which button the game gets when you press this one.",
+      "kind": "Env",
+      "default": "",
+      "value": "Right",
+      "section": "Controls",
+      "group": "Controls",
+      "choices": [
+        "A",
+        "B",
+        "X",
+        "Y",
+        "LB",
+        "RB",
+        "LS|Left stick click",
+        "RS|Right stick click",
+        "View",
+        "Menu",
+        "Up|D-pad up",
+        "Down|D-pad down",
+        "Left|D-pad left",
+        "Right|D-pad right"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_DIRECTIONAL_SHADOW_QUALITY",
+      "label": "Sun shadow quality",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_GLOBAL_ILLUMINATION_QUALITY",
+      "label": "Indirect light",
+      "desc": "Light that bounces off walls and ground.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_LIGHTING_QUALITY",
+      "label": "Lighting quality",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_LOCAL_SHADOW_QUALITY",
+      "label": "Lamp shadow quality",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_MIRROR_QUALITY",
+      "label": "Mirror quality",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PARTICLE_QUALITY",
+      "label": "Smoke, fire and sparks",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_REFLECTION_QUALITY",
+      "label": "Reflection quality",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_SUBSURFACE_SCATTER_QUALITY",
+      "label": "Skin light",
+      "desc": "Light that goes a little way into skin.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TESSELLATION",
+      "label": "Surface shape",
+      "desc": "Adds real depth to surfaces up close.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_VOLUMETRICS_QUALITY",
+      "label": "Fog and light shafts",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_WATER_QUALITY",
+      "label": "Water quality",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_ASYNC_COMPUTE_ENABLED",
+      "label": "Work side by side on the card",
+      "desc": "Lets the card do two kinds of work at once.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_ALPHA_TRANSMISSION",
+      "label": "Light through leaves and cloth",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_BVH_QUALITY",
+      "label": "Ray tracing structure",
+      "desc": "How exact the shapes are that rays are traced against.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_DAMAGE_MODELS_ENABLED",
+      "label": "Damage models",
+      "desc": "Cars and objects show damage.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "In the game",
+      "group": "In the game",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_DECAL_QUALITY",
+      "label": "Marks and stains",
+      "desc": "Bullet holes, dirt and road markings.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_DECORATION_RESOLUTION_SHIFT",
+      "label": "Decoration textures",
+      "desc": "Each step halves their size. 0 is the finest.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "0",
+        "1",
+        "2",
+        "3"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_DEEPSURFACE_QUALITY",
+      "label": "Sand and mud",
+      "desc": "How ground gives way under feet and tires.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_DIRECTIONAL_SCREEN_SPACE_SHADOW_QUALITY",
+      "label": "Small contact shadows",
+      "desc": "Fine sun shadows close to objects. 0 is the lowest.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "0",
+        "1",
+        "2",
+        "3"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_FUR_DISPLAY_QUALITY",
+      "label": "Fur",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_GRASS_LOD",
+      "label": "Grass distance",
+      "desc": "How far away grass keeps its detail. 1 is normal.",
+      "kind": "Env",
+      "default": "",
+      "value": "0.75",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "0.25",
+        "0.5",
+        "0.75",
+        "1",
+        "1.5",
+        "2",
+        "4"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_HAIR_GPU_MEMORY_BUDGET",
+      "label": "Memory for hair",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_HAIR_SIMULATION_QUALITY",
+      "label": "Hair movement",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_LOD_SCALE",
+      "label": "Object distance",
+      "desc": "How far away objects keep their detail. 1 is normal.",
+      "kind": "Env",
+      "default": "",
+      "value": "0.75",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "0.25",
+        "0.5",
+        "0.75",
+        "1",
+        "1.5",
+        "2",
+        "4"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TEX_LOD_SCALE_GLOBAL",
+      "label": "Texture distance: everything",
+      "desc": "How far away these textures stay sharp. Higher needs more video memory.",
+      "kind": "Env",
+      "default": "",
+      "value": "1.5",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "0.25",
+        "0.5",
+        "0.75",
+        "1",
+        "1.5",
+        "2",
+        "4"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TEX_LOD_SCALE_MAT_HIGH",
+      "label": "Texture distance: fine materials",
+      "desc": "How far away these textures stay sharp. Higher needs more video memory.",
+      "kind": "Env",
+      "default": "",
+      "value": "0.25",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "0.0625",
+        "0.125",
+        "0.1875",
+        "0.25",
+        "0.375",
+        "0.5",
+        "1"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TEX_LOD_SCALE_MAT_MED",
+      "label": "Texture distance: medium materials",
+      "desc": "How far away these textures stay sharp. Higher needs more video memory.",
+      "kind": "Env",
+      "default": "",
+      "value": "0.5",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "0.125",
+        "0.25",
+        "0.375",
+        "0.5",
+        "0.75",
+        "1",
+        "2"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TEX_LOD_SCALE_MAT_LOW",
+      "label": "Texture distance: simple materials",
+      "desc": "How far away these textures stay sharp. Higher needs more video memory.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "0.25",
+        "0.5",
+        "0.75",
+        "1",
+        "1.5",
+        "2",
+        "4"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TEX_LOD_SCALE_BUILDINGS",
+      "label": "Texture distance: buildings",
+      "desc": "How far away these textures stay sharp. Higher needs more video memory.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "0.25",
+        "0.5",
+        "0.75",
+        "1",
+        "1.5",
+        "2",
+        "4"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TEX_LOD_SCALE_OBJECTS",
+      "label": "Texture distance: objects",
+      "desc": "How far away these textures stay sharp. Higher needs more video memory.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "0.25",
+        "0.5",
+        "0.75",
+        "1",
+        "1.5",
+        "2",
+        "4"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TEX_LOD_SCALE_HD",
+      "label": "Texture distance: detailed models",
+      "desc": "How far away these textures stay sharp. Higher needs more video memory.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "0.25",
+        "0.5",
+        "0.75",
+        "1",
+        "1.5",
+        "2",
+        "4"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TEX_LOD_SCALE_ORPHAN_HD",
+      "label": "Texture distance: detailed models on their own",
+      "desc": "How far away these textures stay sharp. Higher needs more video memory.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "0.25",
+        "0.5",
+        "0.75",
+        "1",
+        "1.5",
+        "2",
+        "4"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TEX_LOD_SCALE_LOD",
+      "label": "Texture distance: distant models",
+      "desc": "How far away these textures stay sharp. Higher needs more video memory.",
+      "kind": "Env",
+      "default": "",
+      "value": "2",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "0.5",
+        "1",
+        "1.5",
+        "2",
+        "3",
+        "4",
+        "8"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TEX_LOD_SCALE_SLOD1",
+      "label": "Texture distance: far models, step 1",
+      "desc": "How far away these textures stay sharp. Higher needs more video memory.",
+      "kind": "Env",
+      "default": "",
+      "value": "4",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "6",
+        "8",
+        "16"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TEX_LOD_SCALE_SLOD2",
+      "label": "Texture distance: far models, step 2",
+      "desc": "How far away these textures stay sharp. Higher needs more video memory.",
+      "kind": "Env",
+      "default": "",
+      "value": "8",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "2",
+        "4",
+        "6",
+        "8",
+        "12",
+        "16",
+        "32"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TEX_LOD_SCALE_SLOD3",
+      "label": "Texture distance: far models, step 3",
+      "desc": "How far away these textures stay sharp. Higher needs more video memory.",
+      "kind": "Env",
+      "default": "",
+      "value": "16",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "4",
+        "8",
+        "12",
+        "16",
+        "24",
+        "32",
+        "64"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TEX_LOD_SCALE_SLOD4",
+      "label": "Texture distance: far models, step 4",
+      "desc": "How far away these textures stay sharp. Higher needs more video memory.",
+      "kind": "Env",
+      "default": "",
+      "value": "32",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "8",
+        "16",
+        "24",
+        "32",
+        "48",
+        "64",
+        "128"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_SMALL_CULL_THRESHOLD",
+      "label": "Hide small objects",
+      "desc": "Things smaller than this are not drawn. Higher is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "0",
+        "0.5",
+        "1",
+        "2",
+        "4"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_MAX_TEX_UPGRADES_PER_FRAME",
+      "label": "Texture loads per frame",
+      "desc": "More fills in textures sooner but can cause hitches.",
+      "kind": "Env",
+      "default": "",
+      "value": "5",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "1",
+        "2",
+        "5",
+        "10",
+        "20",
+        "40"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TEXTURE_STREAMING_QUALITY",
+      "label": "Texture loading",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_LENS_FLARES_SCREEN_RES_DIV_EXPONENT",
+      "label": "Lens flare size",
+      "desc": "Each step halves the size they are drawn at. 0 is the finest.",
+      "kind": "Env",
+      "default": "",
+      "value": "2",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PED_MAX_TEXTURE_QUALITY",
+      "label": "Textures of people",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_PED_PROP_MAX_TEXTURE_QUALITY",
+      "label": "Textures of what people carry",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_POM_QUALITY",
+      "label": "Surface depth effect",
+      "desc": "Makes flat surfaces look deep, such as brick and gravel.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_RT_DIRECTIONAL_SHADOWS",
+      "label": "Ray-traced sun shadows",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_RT_LOCAL_SHADOWS",
+      "label": "Ray-traced lamp shadows",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_RT_LOD_LIGHT_SHADOWS",
+      "label": "Ray-traced shadows of far lights",
+      "desc": "Off is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_RT_DYNAMIC_SHADOWS",
+      "label": "Ray-traced moving shadows",
+      "desc": "Shadows of people, cars and other things that move.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_SHADOW_ALPHA_SHADOW_QUALITY",
+      "label": "Shadows of see-through things",
+      "desc": "Such as fences and leaves.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_SHADOW_ALPHA_TINTED_SHADOWS",
+      "label": "Colored shadows",
+      "desc": "See-through things give their color to the shadow.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_SHADOW_GRASS_SHADOWS",
+      "label": "Grass shadows",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "low",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_SHADOW_LONG_SHADOWS",
+      "label": "Long shadows",
+      "desc": "Off is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_SHADOW_PARTICLE_SHADOWS",
+      "label": "Smoke and spark shadows",
+      "desc": "Off is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_SHADOW_SOFT_SHADOWS",
+      "label": "Soft shadows",
+      "desc": "How smoothly shadows fade at their edges.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_SSRO_SAMPLE_COUNT",
+      "label": "Reflection samples",
+      "desc": "More is cleaner and slower.",
+      "kind": "Env",
+      "default": "",
+      "value": "2",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "1",
+        "2",
+        "4",
+        "8"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TRANSFER_QUEUES_ENABLED",
+      "label": "Separate copy queue",
+      "desc": "Lets the card copy data beside its other work.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TREE_QUALITY",
+      "label": "Tree quality",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TREE_TESSELLATION_ENABLED",
+      "label": "Rounder trees",
+      "desc": "Adds shape to trunks and branches up close.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_IMPOSTER_QUALITY",
+      "label": "Far trees and buildings",
+      "desc": "The flat stand-ins drawn far away.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_VEHICLE_LOD_BIAS",
+      "label": "Car detail",
+      "desc": "Moves the point where cars switch to a simpler shape. 0 is normal.",
+      "kind": "Env",
+      "default": "",
+      "value": "0",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "-1",
+        "-0.5",
+        "0",
+        "0.5",
+        "1"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_VEHICLE_MAX_TEXTURE_QUALITY",
+      "label": "Textures of cars",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_VEHICLE_HD_COUNT",
+      "label": "Cars in full detail",
+      "desc": "How many cars at once get the finest model.",
+      "kind": "Env",
+      "default": "",
+      "value": "2",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "6",
+        "8"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_VOLUMETRICS_LIGHTING_QUALITY",
+      "label": "Light in fog",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_VOLUMETRICS_RAYMARCH_RESOLUTION_UNCLAMPED",
+      "label": "Fog at full size",
+      "desc": "Finer fog for a lot of speed.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_WATER_LIGHTING_QUALITY",
+      "label": "Light on water",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_WATER_REFLECTION_RES_X",
+      "label": "Water reflection width",
+      "desc": "In pixels.",
+      "kind": "Env",
+      "default": "",
+      "value": "512",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "256",
+        "512",
+        "1024",
+        "2048"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_WATER_REFLECTION_RES_Y",
+      "label": "Water reflection height",
+      "desc": "In pixels.",
+      "kind": "Env",
+      "default": "",
+      "value": "256",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "128",
+        "256",
+        "512",
+        "1024"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_WATER_REFLECTION_SSR",
+      "label": "Water reflects the screen",
+      "desc": "Adds what is on screen to reflections in water.",
+      "kind": "Env",
+      "default": "",
+      "value": "off",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_WATER_SIMULATION_QUALITY",
+      "label": "Water movement",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_WATER_SURFACE_WAVE_SIM_QUALITY",
+      "label": "Waves",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_WATER_TESSELLATION_QUALITY",
+      "label": "Wave shape",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_WEAPON_MAX_TEXTURE_QUALITY",
+      "label": "Textures of weapons",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_WORLD_HEIGHT_SHADOW_QUALITY",
+      "label": "Landscape shadows",
+      "desc": "Shadows of the land itself. 0 is the lowest.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "0",
+        "1",
+        "2",
+        "3"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_MAP_MSAA",
+      "label": "Smoother map",
+      "desc": "Smooths the edges on the map screen.",
+      "kind": "Env",
+      "default": "",
+      "value": "on",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_VRS_ENABLED",
+      "label": "Variable-rate shading",
+      "desc": "Draws parts you hardly notice with less work.",
+      "kind": "Env",
+      "default": "",
+      "value": "on",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "off|Off",
+        "on|On"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_TIMECYCLE_QUALITY",
+      "label": "Time of day effects",
+      "desc": "Lower is faster.",
+      "kind": "Env",
+      "default": "",
+      "value": "medium",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "low|Low",
+        "medium|Medium",
+        "high|High",
+        "ultra|Ultra"
+      ]
+    },
+    {
+      "key": "VICTORY_FORCE_MANUAL_MIP_BIAS",
+      "label": "Texture sharpness by hand",
+      "desc": "Below 0 is sharper, above 0 is softer.",
+      "kind": "Env",
+      "default": "",
+      "value": "-0.5",
+      "section": "Picture",
+      "group": "Picture",
+      "choices": [
+        "-2",
+        "-1",
+        "-0.5",
+        "0",
+        "0.5",
+        "1"
+      ]
+    },
+    {
+      "key": "BOGDY_PIPELINE_FAMILY",
+      "label": "Make shaders in groups",
+      "desc": "When one shader is needed, the ones like it are made in the background too. Meant for cards with 8 GB or less.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Speed and memory",
+      "group": "Speed and memory",
+      "choices": [
+        "1|On",
+        "0|Off"
+      ]
+    },
+    {
+      "key": "BOGDY_PIPELINE_HOLD",
+      "label": "Shaders the menu waits for",
+      "desc": "Waiting only for the ones used before starts sooner. Meant for cards with 8 GB or less.",
+      "kind": "Env",
+      "default": "",
+      "value": "drawn",
+      "section": "Speed and memory",
+      "group": "Speed and memory",
+      "choices": [
+        "all|All of them",
+        "drawn|Used before"
+      ]
+    },
+    {
+      "key": "BOGDY_ZEROED_HEAPS",
+      "label": "Small buffers in main memory",
+      "desc": "Saves video memory on Radeon cards. On by itself with 8 GB or less.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "1|On",
+        "0|Off"
+      ]
+    },
+    {
+      "key": "BOGDY_HEAP_SPARE_SECS",
+      "label": "Keep empty memory for",
+      "desc": "Seconds before unused video memory is given back.",
+      "kind": "Env",
+      "default": "",
+      "value": "5",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "0",
+        "5",
+        "10",
+        "30"
+      ]
+    },
+    {
+      "key": "BOGDY_RESIDENCY_PRIORITY",
+      "label": "Order memory is given up",
+      "desc": "Tells Windows what to move out first when video memory is full. For Radeon cards, on by itself with 8 GB or less.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "1|On",
+        "0|Off"
+      ]
+    },
+    {
+      "key": "BOGDY_ZERO_RETRY",
+      "label": "Try failed buffers again",
+      "desc": "Tries again a frame later when video memory was full. On by itself on Radeon cards with less than 10 GB.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "1|On",
+        "0|Off"
+      ]
+    },
+    {
+      "key": "BOGDY_CRASH_MINIDUMP",
+      "label": "Crash file",
+      "desc": "Writes a small file after a crash that helps the developers. On unless you turn it off here.",
+      "kind": "Env",
+      "default": "",
+      "value": "0",
+      "section": "Fix problems",
+      "group": "Fix problems",
+      "choices": [
+        "0|Off"
+      ]
+    },
+    {
+      "key": "BOGDY_KEEP_COMPUTE",
+      "label": "Drop unused shaders",
+      "desc": "Experimental. Frees shaders that earlier runs never used. Something may be missing for a frame.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "1|On"
+      ]
+    },
+    {
+      "key": "BOGDY_THREAD_CAP",
+      "label": "Limit processor threads",
+      "desc": "Experimental. Leaves more room for other programs.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Speed and memory",
+      "group": "Speed and memory",
+      "choices": [
+        "1|One per core",
+        "4",
+        "6",
+        "8",
+        "12",
+        "16"
+      ]
+    },
+    {
+      "key": "BOGDY_ZERO_UNSET_VIEWS",
+      "label": "Empty missing data",
+      "desc": "Experimental, for finding crashes. Trees can turn blurry.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Fix problems",
+      "group": "Fix problems",
+      "choices": [
+        "1|On"
+      ]
+    },
+    {
+      "key": "BOGDY_CUT_INPUT_VIEWS",
+      "label": "Trim shape data",
+      "desc": "Experimental, for finding crashes. Trees can turn blurry.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Fix problems",
+      "group": "Fix problems",
+      "choices": [
+        "1|On"
+      ]
+    },
+    {
+      "key": "BOGDY_AMD_LEAVE_OUT",
+      "label": "Skip the shader that crashes RX 9000",
+      "desc": "Experimental, only for RX 9000 cards. What that shader draws goes missing.",
+      "kind": "Env",
+      "default": "",
+      "value": "default",
+      "section": "Fix problems",
+      "group": "Fix problems",
+      "choices": [
+        "default|On"
+      ]
+    },
+    {
+      "key": "BOGDY_NV_ALIAS_SHARE_BY_NEED",
+      "label": "NVIDIA: share memory when needed",
+      "desc": "Experimental. Only for NVIDIA cards, and its makers never tried it on one.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "1|On"
+      ]
+    },
+    {
+      "key": "BOGDY_NV_HOLD_FREED_VIEWS",
+      "label": "NVIDIA: free data later",
+      "desc": "Experimental. Only for NVIDIA cards, and its makers never tried it on one.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "1|On"
+      ]
+    },
+    {
+      "key": "BOGDY_NV_DLSSG_RELEASE_WHEN_OFF",
+      "label": "NVIDIA: free DLSS frames when off",
+      "desc": "Experimental. Only for NVIDIA cards, and its makers never tried it on one.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "1|On"
+      ]
+    },
+    {
+      "key": "BOGDY_NV_RESIDENCY_PRIORITY",
+      "label": "NVIDIA: order memory is given up",
+      "desc": "Experimental. Only for NVIDIA cards, and its makers never tried it on one.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "1|On"
+      ]
+    },
+    {
+      "key": "BOGDY_NV_PRELOAD_L3",
+      "label": "NVIDIA: shaders near the cache",
+      "desc": "Experimental. Only for NVIDIA cards, and its makers never tried it on one.",
+      "kind": "Env",
+      "default": "",
+      "value": "1",
+      "section": "Advanced",
+      "group": "Advanced",
+      "choices": [
+        "1|On"
+      ]
     }
   ],
-  "notes": "VIctory Bogdy V3.1.0, the full Windows x64 package (engine, Direct3D 12, FSR, XeSS, SDL3 and replacement shaders), mirrored from the project's release. Repository history and releases are archived at https://git.gtahub.st/ByBogdy/victory-bogdy. AMD Radeon only; the project recommends PowerShell 7 only for its own scripts, which this recipe bypasses. Logs and settings stay in %LOCALAPPDATA%\\VIctoryBogdy.",
+  "notes": "VIctory Bogdy V3.1.0, the full Windows x64 package (engine, Direct3D 12, FSR, XeSS, SDL3 and replacement shaders), mirrored from the project's release. Repository history and releases are archived at https://git.gtahub.st/ByBogdy/victory-bogdy. AMD Radeon only; the project recommends PowerShell 7 only for its own scripts, which this recipe bypasses. Logs and settings stay in %LOCALAPPDATA%\\VIctoryBogdy. An option you set here wins over the port's own F10 menu for that start. One you leave alone keeps what F10 says.",
   "homepage": "https://git.gtahub.st/ByBogdy/victory-bogdy/releases",
   "saves": "%LOCALAPPDATA%/VIctoryBogdy/data/7952987A/saves",
   "dataEnv": "BOGDY_DATA_DIR"

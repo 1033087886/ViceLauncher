@@ -3,6 +3,7 @@
 use super::ble::Switch2Source;
 use super::engine::{PadSource, PairState, PolledPad, VirtualSink};
 use super::pairing::AutoPair;
+use super::steam::{self, SteamSource};
 use evdev::uinput::VirtualDevice;
 use evdev::{
     AbsInfo, AbsoluteAxisCode, AttributeSet, Device, EventSummary, EventType, FFEffect,
@@ -25,7 +26,8 @@ pub const PERMISSION_NOTE: &str = "No permission to read controllers. Add your u
 
 const INPUT_RULE_PATH: &str = "/etc/udev/rules.d/60-vicelauncher-input.rules";
 /// Only controllers: a rule for every event node would let any program read the keyboard.
-const INPUT_RULE: &str = "SUBSYSTEM==\"input\", KERNEL==\"event*\", ENV{ID_INPUT_JOYSTICK}==\"1\", TAG+=\"uaccess\", MODE=\"0660\", GROUP=\"input\"\n";
+/// Steam Controllers are read from their HID node, whose parent is named after maker and product.
+const INPUT_RULE: &str = "SUBSYSTEM==\"input\", KERNEL==\"event*\", ENV{ID_INPUT_JOYSTICK}==\"1\", TAG+=\"uaccess\", MODE=\"0660\", GROUP=\"input\"\nSUBSYSTEM==\"hidraw\", KERNELS==\"*:28DE:*\", TAG+=\"uaccess\", MODE=\"0660\", GROUP=\"input\"\n";
 const UINPUT_RULE_PATH: &str = "/etc/udev/rules.d/60-vicelauncher-uinput.rules";
 const UINPUT_RULE: &str =
     "KERNEL==\"uinput\", SUBSYSTEM==\"misc\", TAG+=\"uaccess\", OPTIONS+=\"static_node=uinput\"\n";
@@ -154,11 +156,15 @@ fn setup_script() -> String {
          udevadm control --reload-rules; \
          udevadm trigger --name-match=uinput >/dev/null 2>&1; \
          udevadm trigger --subsystem-match=input >/dev/null 2>&1; \
+         udevadm trigger --subsystem-match=hidraw >/dev/null 2>&1; \
          udevadm settle; \
          if [ -n \"$user\" ] && [ \"$user\" != root ]; then \
          chown \"$user\" /dev/uinput 2>/dev/null; \
          for node in /dev/input/event*; do \
          udevadm info -q property -n \"$node\" 2>/dev/null | grep -q '^ID_INPUT_JOYSTICK=1' && chown \"$user\" \"$node\" 2>/dev/null; \
+         done; \
+         for node in /dev/hidraw*; do \
+         udevadm info -q path -n \"$node\" 2>/dev/null | grep -q ':28DE:' && chown \"$user\" \"$node\" 2>/dev/null; \
          done; fi; true"
     )
 }
@@ -234,7 +240,7 @@ pub(super) fn enable_uinput(progress: &crate::progress::Reporter) -> Result<Stri
 
 pub(super) fn setup_needed() -> bool {
     let (nodes, readable) = event_access();
-    !super::drivers::installed("uinput") || permission_blocked(nodes, readable)
+    !super::drivers::installed("uinput") || permission_blocked(nodes, readable) || steam::locked()
 }
 
 pub(super) fn auto_setup(progress: &crate::progress::Reporter) -> Result<String, String> {
@@ -444,6 +450,7 @@ struct LinuxSource {
     capture: bool,
     note: String,
     ble: Switch2Source,
+    steam: SteamSource,
     radio: AutoPair,
 }
 
@@ -458,6 +465,7 @@ impl LinuxSource {
             capture: false,
             note: String::new(),
             ble: Switch2Source::start(radio.link.clone()),
+            steam: SteamSource::start(),
             radio,
         }
     }
@@ -505,7 +513,8 @@ impl LinuxSource {
                 evdev::BusType::BUS_BLUETOOTH => "Bluetooth",
                 _ => "USB / Bluetooth",
             };
-            let xbox_layout = matches!(kind, ControllerKind::Xbox | ControllerKind::Generic);
+            let xbox_layout =
+                kind.is_steam() || matches!(kind, ControllerKind::Xbox | ControllerKind::Generic);
             self.pads.push(PhysicalPad {
                 xbox_layout,
                 connection,
@@ -526,7 +535,7 @@ impl LinuxSource {
                 device,
             });
         }
-        if found_any == 0 && permission_blocked(event_nodes, readable_events) {
+        if steam::locked() || found_any == 0 && permission_blocked(event_nodes, readable_events) {
             result_note = PERMISSION_NOTE.to_owned();
         }
         self.note = result_note;
@@ -597,6 +606,10 @@ fn classify(device: &Device, name: &str) -> Option<ControllerKind> {
     // A pad's touchpad, motion sensors and headset are devices of their own with the same name.
     if !has_buttons {
         return None;
+    }
+    // Where its HID node cannot be read, the kernel may still list a Steam Controller here.
+    if let Some(kind) = steam::kind_of(id.vendor(), id.product()) {
+        return Some(kind);
     }
     let known = match (id.vendor(), id.product()) {
         (0x054C, 0x0CE6) | (0x054C, 0x0DF2) => ControllerKind::Ps5,
@@ -784,6 +797,11 @@ impl PadSource for LinuxSource {
             })
             .collect();
         pads.extend(self.ble.poll());
+        let steam = self.steam.poll();
+        if !steam.is_empty() {
+            pads.retain(|pad| !pad.kind.is_steam());
+            pads.extend(steam);
+        }
         pads.retain(|pad| !self.ignored.contains(&pad.id));
         pads
     }
@@ -800,6 +818,7 @@ impl PadSource for LinuxSource {
         if on {
             self.ble.click(id);
         }
+        self.steam.buzz(id, on);
         let Some(pad) = self
             .pads
             .iter_mut()
@@ -838,6 +857,7 @@ impl PadSource for LinuxSource {
         if id.starts_with("switch2:") {
             self.ble.disconnect(id);
         }
+        self.steam.disconnect(id);
         let mut kept = Vec::with_capacity(self.pads.len());
         for mut pad in self.pads.drain(..) {
             if format!("evdev:{}", pad.path.display()) == id {
@@ -871,6 +891,7 @@ impl PadSource for LinuxSource {
         self.ignored.clear();
         self.last_scan = None;
         self.ble.reconnect();
+        self.steam.reconnect();
     }
 
     fn note(&self) -> String {
@@ -1592,6 +1613,7 @@ mod tests {
             "udevadm trigger",
             "SUDO_UID",
             "ID_INPUT_JOYSTICK=1",
+            "KERNELS==\"*:28DE:*\"",
         ] {
             assert!(script.contains(needle), "setup script misses {needle}");
         }

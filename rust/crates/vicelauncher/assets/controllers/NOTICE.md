@@ -1,6 +1,9 @@
 # Controller diagram artwork — attribution
 
-The SVG layers in this folder are derived from the gamepad silhouette SVGs in
+The layers in `steam/` and `steam2015/` were drawn for ViceLauncher after the shape of the two
+Steam Controllers. Steam is a trademark of Valve Corporation, which has no part in this project.
+
+All other SVG layers in this folder are derived from the gamepad silhouette SVGs in
 [makecindy/cindy](https://github.com/makecindy/cindy) (Apache License 2.0):
 
 - `docs/design-rules/playstation-dualsense-gamepad.silhouette.svg`

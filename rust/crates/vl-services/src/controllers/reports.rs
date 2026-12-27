@@ -8,7 +8,7 @@ use vl_core::controller::{ControllerKind, InputId, PadState};
 pub const SONY_VENDOR: u16 = 0x054C;
 pub const DUALSENSE_PIDS: [u16; 2] = [0x0CE6, 0x0DF2];
 
-fn deadzone(value: f32, edge: f32) -> f32 {
+pub(super) fn deadzone(value: f32, edge: f32) -> f32 {
     let value = value.clamp(-1.0, 1.0);
     if value.abs() < edge {
         0.0
@@ -77,7 +77,7 @@ pub fn parse_dualsense_report(report: &[u8]) -> Option<PadState> {
 }
 
 /// Three readings in g.
-fn accelerometer(raw: &[u8], steps: f32) -> [f32; 3] {
+pub(super) fn accelerometer(raw: &[u8], steps: f32) -> [f32; 3] {
     [0, 2, 4].map(|at| i16::from_le_bytes([raw[at], raw[at + 1]]) as f32 / steps)
 }
 

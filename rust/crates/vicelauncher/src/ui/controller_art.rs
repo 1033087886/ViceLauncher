@@ -4,7 +4,7 @@
 //! The line art and press-fill shapes are derived (recolored into alpha masks and split
 //! into layers) from the Apache-2.0 licensed controller silhouette SVGs in
 //! makecindy/cindy (`docs/design-rules/gamepads`, `docs/design-rules/*.silhouette.svg`).
-//! See `docs/THIRD_PARTY_NOTICES.md`.
+//! The Steam Controllers are drawn for ViceLauncher. See `docs/THIRD_PARTY_NOTICES.md`.
 
 use vl_core::controller::{ControllerKind, InputId};
 
@@ -155,6 +155,64 @@ const JOYCON_RIGHT_PRESSES: &[(InputId, &str)] = &[
     ),
 ];
 
+const STEAM_PRESSES: &[(InputId, &str)] = &[
+    (InputId::Back, "controllers/steam/press_back.svg"),
+    (InputId::C, "controllers/steam/press_c.svg"),
+    (InputId::DpadDown, "controllers/steam/press_dpad_down.svg"),
+    (InputId::DpadLeft, "controllers/steam/press_dpad_left.svg"),
+    (InputId::DpadRight, "controllers/steam/press_dpad_right.svg"),
+    (InputId::DpadUp, "controllers/steam/press_dpad_up.svg"),
+    (InputId::East, "controllers/steam/press_east.svg"),
+    (InputId::Guide, "controllers/steam/press_guide.svg"),
+    (InputId::L1, "controllers/steam/press_l1.svg"),
+    (InputId::L2, "controllers/steam/press_l2.svg"),
+    (InputId::L3, "controllers/steam/press_l3.svg"),
+    (InputId::GL, "controllers/steam/press_l4.svg"),
+    (InputId::L5, "controllers/steam/press_l5.svg"),
+    (InputId::LeftPad, "controllers/steam/press_left_pad.svg"),
+    (InputId::North, "controllers/steam/press_north.svg"),
+    (InputId::R1, "controllers/steam/press_r1.svg"),
+    (InputId::R2, "controllers/steam/press_r2.svg"),
+    (InputId::R3, "controllers/steam/press_r3.svg"),
+    (InputId::GR, "controllers/steam/press_r4.svg"),
+    (InputId::R5, "controllers/steam/press_r5.svg"),
+    (InputId::RightPad, "controllers/steam/press_right_pad.svg"),
+    (InputId::South, "controllers/steam/press_south.svg"),
+    (InputId::Start, "controllers/steam/press_start.svg"),
+    (InputId::West, "controllers/steam/press_west.svg"),
+];
+
+const STEAM_2015_PRESSES: &[(InputId, &str)] = &[
+    (InputId::Back, "controllers/steam2015/press_back.svg"),
+    (
+        InputId::DpadDown,
+        "controllers/steam2015/press_dpad_down.svg",
+    ),
+    (
+        InputId::DpadLeft,
+        "controllers/steam2015/press_dpad_left.svg",
+    ),
+    (
+        InputId::DpadRight,
+        "controllers/steam2015/press_dpad_right.svg",
+    ),
+    (InputId::DpadUp, "controllers/steam2015/press_dpad_up.svg"),
+    (InputId::East, "controllers/steam2015/press_east.svg"),
+    (InputId::GL, "controllers/steam2015/press_gl.svg"),
+    (InputId::GR, "controllers/steam2015/press_gr.svg"),
+    (InputId::Guide, "controllers/steam2015/press_guide.svg"),
+    (InputId::L1, "controllers/steam2015/press_l1.svg"),
+    (InputId::L2, "controllers/steam2015/press_l2.svg"),
+    (InputId::L3, "controllers/steam2015/press_l3.svg"),
+    (InputId::North, "controllers/steam2015/press_north.svg"),
+    (InputId::R1, "controllers/steam2015/press_r1.svg"),
+    (InputId::R2, "controllers/steam2015/press_r2.svg"),
+    (InputId::R3, "controllers/steam2015/press_r3.svg"),
+    (InputId::South, "controllers/steam2015/press_south.svg"),
+    (InputId::Start, "controllers/steam2015/press_start.svg"),
+    (InputId::West, "controllers/steam2015/press_west.svg"),
+];
+
 const PS5: DiagramArt = DiagramArt {
     base: "controllers/dualsense/base.svg",
     knob_left: Some("controllers/dualsense/knob_left.svg"),
@@ -205,6 +263,26 @@ const JOYCON_RIGHT: DiagramArt = DiagramArt {
     presses: JOYCON_RIGHT_PRESSES,
 };
 
+const STEAM: DiagramArt = DiagramArt {
+    base: "controllers/steam/base.svg",
+    knob_left: Some("controllers/steam/knob_left.svg"),
+    knob_right: Some("controllers/steam/knob_right.svg"),
+    view_width: 1050.0,
+    view_height: 660.0,
+    stick_travel: 10.0,
+    presses: STEAM_PRESSES,
+};
+
+const STEAM_2015: DiagramArt = DiagramArt {
+    base: "controllers/steam2015/base.svg",
+    knob_left: Some("controllers/steam2015/knob_left.svg"),
+    knob_right: None,
+    view_width: 1050.0,
+    view_height: 660.0,
+    stick_travel: 10.0,
+    presses: STEAM_2015_PRESSES,
+};
+
 /// The pictures of a controller, from left to right.
 pub(crate) fn diagrams(kind: ControllerKind) -> &'static [DiagramArt] {
     match kind {
@@ -214,6 +292,8 @@ pub(crate) fn diagrams(kind: ControllerKind) -> &'static [DiagramArt] {
         ControllerKind::Switch2JoyConLeft => &[JOYCON_LEFT],
         ControllerKind::Switch2JoyConRight => &[JOYCON_RIGHT],
         ControllerKind::Switch2JoyConPair => &[JOYCON_LEFT, JOYCON_RIGHT],
+        ControllerKind::Steam => &[STEAM],
+        ControllerKind::Steam2015 => &[STEAM_2015],
     }
 }
 
@@ -269,6 +349,54 @@ pub(crate) const ALL_ART: &[&str] = &[
     "controllers/joycon_right/press_sr_right.svg",
     "controllers/joycon_right/press_start.svg",
     "controllers/joycon_right/press_west.svg",
+    "controllers/steam/base.svg",
+    "controllers/steam/knob_left.svg",
+    "controllers/steam/knob_right.svg",
+    "controllers/steam/press_back.svg",
+    "controllers/steam/press_c.svg",
+    "controllers/steam/press_dpad_down.svg",
+    "controllers/steam/press_dpad_left.svg",
+    "controllers/steam/press_dpad_right.svg",
+    "controllers/steam/press_dpad_up.svg",
+    "controllers/steam/press_east.svg",
+    "controllers/steam/press_guide.svg",
+    "controllers/steam/press_l1.svg",
+    "controllers/steam/press_l2.svg",
+    "controllers/steam/press_l3.svg",
+    "controllers/steam/press_l4.svg",
+    "controllers/steam/press_l5.svg",
+    "controllers/steam/press_left_pad.svg",
+    "controllers/steam/press_north.svg",
+    "controllers/steam/press_r1.svg",
+    "controllers/steam/press_r2.svg",
+    "controllers/steam/press_r3.svg",
+    "controllers/steam/press_r4.svg",
+    "controllers/steam/press_r5.svg",
+    "controllers/steam/press_right_pad.svg",
+    "controllers/steam/press_south.svg",
+    "controllers/steam/press_start.svg",
+    "controllers/steam/press_west.svg",
+    "controllers/steam2015/base.svg",
+    "controllers/steam2015/knob_left.svg",
+    "controllers/steam2015/press_back.svg",
+    "controllers/steam2015/press_dpad_down.svg",
+    "controllers/steam2015/press_dpad_left.svg",
+    "controllers/steam2015/press_dpad_right.svg",
+    "controllers/steam2015/press_dpad_up.svg",
+    "controllers/steam2015/press_east.svg",
+    "controllers/steam2015/press_gl.svg",
+    "controllers/steam2015/press_gr.svg",
+    "controllers/steam2015/press_guide.svg",
+    "controllers/steam2015/press_l1.svg",
+    "controllers/steam2015/press_l2.svg",
+    "controllers/steam2015/press_l3.svg",
+    "controllers/steam2015/press_north.svg",
+    "controllers/steam2015/press_r1.svg",
+    "controllers/steam2015/press_r2.svg",
+    "controllers/steam2015/press_r3.svg",
+    "controllers/steam2015/press_south.svg",
+    "controllers/steam2015/press_start.svg",
+    "controllers/steam2015/press_west.svg",
     "controllers/switchpro/base.svg",
     "controllers/switchpro/knob_left.svg",
     "controllers/switchpro/knob_right.svg",
@@ -600,6 +728,150 @@ pub fn art_bytes(path: &str) -> Option<&'static [u8]> {
         "controllers/xbox/press_west.svg" => Some(include_bytes!(
             "../../assets/controllers/xbox/press_west.svg"
         )),
+        "controllers/steam/base.svg" => {
+            Some(include_bytes!("../../assets/controllers/steam/base.svg"))
+        }
+        "controllers/steam/knob_left.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/knob_left.svg"
+        )),
+        "controllers/steam/knob_right.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/knob_right.svg"
+        )),
+        "controllers/steam/press_back.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_back.svg"
+        )),
+        "controllers/steam/press_c.svg" => {
+            Some(include_bytes!("../../assets/controllers/steam/press_c.svg"))
+        }
+        "controllers/steam/press_dpad_down.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_dpad_down.svg"
+        )),
+        "controllers/steam/press_dpad_left.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_dpad_left.svg"
+        )),
+        "controllers/steam/press_dpad_right.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_dpad_right.svg"
+        )),
+        "controllers/steam/press_dpad_up.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_dpad_up.svg"
+        )),
+        "controllers/steam/press_east.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_east.svg"
+        )),
+        "controllers/steam/press_guide.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_guide.svg"
+        )),
+        "controllers/steam/press_l1.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_l1.svg"
+        )),
+        "controllers/steam/press_l2.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_l2.svg"
+        )),
+        "controllers/steam/press_l3.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_l3.svg"
+        )),
+        "controllers/steam/press_l4.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_l4.svg"
+        )),
+        "controllers/steam/press_l5.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_l5.svg"
+        )),
+        "controllers/steam/press_left_pad.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_left_pad.svg"
+        )),
+        "controllers/steam/press_north.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_north.svg"
+        )),
+        "controllers/steam/press_r1.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_r1.svg"
+        )),
+        "controllers/steam/press_r2.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_r2.svg"
+        )),
+        "controllers/steam/press_r3.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_r3.svg"
+        )),
+        "controllers/steam/press_r4.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_r4.svg"
+        )),
+        "controllers/steam/press_r5.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_r5.svg"
+        )),
+        "controllers/steam/press_right_pad.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_right_pad.svg"
+        )),
+        "controllers/steam/press_south.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_south.svg"
+        )),
+        "controllers/steam/press_start.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_start.svg"
+        )),
+        "controllers/steam/press_west.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam/press_west.svg"
+        )),
+        "controllers/steam2015/base.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/base.svg"
+        )),
+        "controllers/steam2015/knob_left.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/knob_left.svg"
+        )),
+        "controllers/steam2015/press_back.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/press_back.svg"
+        )),
+        "controllers/steam2015/press_dpad_down.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/press_dpad_down.svg"
+        )),
+        "controllers/steam2015/press_dpad_left.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/press_dpad_left.svg"
+        )),
+        "controllers/steam2015/press_dpad_right.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/press_dpad_right.svg"
+        )),
+        "controllers/steam2015/press_dpad_up.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/press_dpad_up.svg"
+        )),
+        "controllers/steam2015/press_east.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/press_east.svg"
+        )),
+        "controllers/steam2015/press_gl.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/press_gl.svg"
+        )),
+        "controllers/steam2015/press_gr.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/press_gr.svg"
+        )),
+        "controllers/steam2015/press_guide.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/press_guide.svg"
+        )),
+        "controllers/steam2015/press_l1.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/press_l1.svg"
+        )),
+        "controllers/steam2015/press_l2.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/press_l2.svg"
+        )),
+        "controllers/steam2015/press_l3.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/press_l3.svg"
+        )),
+        "controllers/steam2015/press_north.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/press_north.svg"
+        )),
+        "controllers/steam2015/press_r1.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/press_r1.svg"
+        )),
+        "controllers/steam2015/press_r2.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/press_r2.svg"
+        )),
+        "controllers/steam2015/press_r3.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/press_r3.svg"
+        )),
+        "controllers/steam2015/press_south.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/press_south.svg"
+        )),
+        "controllers/steam2015/press_start.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/press_start.svg"
+        )),
+        "controllers/steam2015/press_west.svg" => Some(include_bytes!(
+            "../../assets/controllers/steam2015/press_west.svg"
+        )),
         _ => None,
     }
 }
@@ -630,6 +902,8 @@ mod tests {
             ControllerKind::Switch2Pro,
             ControllerKind::Switch2JoyConLeft,
             ControllerKind::Switch2JoyConRight,
+            ControllerKind::Steam,
+            ControllerKind::Steam2015,
         ] {
             let art = &diagrams(kind)[0];
             for path in [Some(art.base), art.knob_left, art.knob_right]
@@ -638,6 +912,15 @@ mod tests {
                 .chain(art.presses.iter().map(|(_, path)| *path))
             {
                 assert!(ALL_ART.contains(&path), "{path} is not embedded");
+            }
+            // A Steam Controller has no part without a picture.
+            if kind.is_steam() {
+                for input in InputId::ALL.iter().filter(|input| input.present_on(kind)) {
+                    assert!(
+                        art.presses.iter().any(|(drawn, _)| drawn == input),
+                        "{input:?}"
+                    );
+                }
             }
         }
     }

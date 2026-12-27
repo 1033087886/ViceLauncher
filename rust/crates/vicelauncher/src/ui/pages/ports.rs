@@ -2730,10 +2730,10 @@ fn render_detail(
                         }
                         None if row.installed => "Not checked yet.".to_owned(),
                         None if cfg!(target_os = "windows") => {
-                            "Microsoft Defender checks every download before it is installed."
+                            "Microsoft Defender checks the port before it is installed."
                                 .to_owned()
                         }
-                        None => "ClamAV checks every download before it is installed, if you have it."
+                        None => "ClamAV checks the port before it is installed, if you have it."
                             .to_owned(),
                     }),
             )

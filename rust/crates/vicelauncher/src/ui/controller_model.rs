@@ -3,7 +3,9 @@
 use gpui::prelude::*;
 use gpui::{Canvas, PathBuilder, canvas, point, px, rgb};
 
-use super::controller_mesh::{DUALSENSE, JOYCON_LEFT, JOYCON_RIGHT, Mesh, SWITCHPRO};
+use super::controller_mesh::{
+    DUALSENSE, JOYCON_LEFT, JOYCON_RIGHT, Mesh, STEAM, STEAM_2015, SWITCHPRO,
+};
 use super::palette::Palette;
 use vl_core::controller::{ControllerKind, PadState};
 
@@ -233,6 +235,8 @@ pub fn controller_model(
     let mesh = match kind {
         ControllerKind::Switch2Pro => &SWITCHPRO,
         ControllerKind::Switch2JoyConLeft => &JOYCON_LEFT,
+        ControllerKind::Steam => &STEAM,
+        ControllerKind::Steam2015 => &STEAM_2015,
         ControllerKind::Switch2JoyConRight | ControllerKind::Switch2JoyConPair => &JOYCON_RIGHT,
         _ => &DUALSENSE,
     };
@@ -287,7 +291,14 @@ mod tests {
 
     #[test]
     fn every_way_of_holding_it_stays_in_the_picture() {
-        for mesh in [&DUALSENSE, &SWITCHPRO, &JOYCON_LEFT, &JOYCON_RIGHT] {
+        for mesh in [
+            &DUALSENSE,
+            &SWITCHPRO,
+            &JOYCON_LEFT,
+            &JOYCON_RIGHT,
+            &STEAM,
+            &STEAM_2015,
+        ] {
             assert_eq!(mesh.outline.len(), mesh.inner.len());
             for axis in 0..3 {
                 for step in 0..24 {

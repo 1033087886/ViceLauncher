@@ -4,7 +4,9 @@ use gpui::{
     FontWeight, ObjectFit, Rgba, Role, SharedString, SpringAnimation, SpringConfig, Stateful, div,
     img, linear_color_stop, linear_gradient, px, rgb, rgba, svg,
 };
-use std::time::Duration;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use super::palette::Palette;
 
@@ -122,6 +124,88 @@ fn sweep_phase() -> f32 {
     ((passed.as_millis() % (SWEEP_SECONDS * 1000.0) as u128) as f32) / (SWEEP_SECONDS * 1000.0)
 }
 
+const GLIDE_TIME: Duration = Duration::from_millis(220);
+
+/// The filled part of a bar on its way to a new length.
+#[derive(Debug, Clone, Copy)]
+struct Glide {
+    from: f32,
+    to: f32,
+    start: Instant,
+    /// Tells one move from the next.
+    run: usize,
+}
+
+impl Glide {
+    fn at(&self, now: Instant) -> f32 {
+        let passed = now.duration_since(self.start).as_secs_f32();
+        let left = 1.0 - (passed / GLIDE_TIME.as_secs_f32()).min(1.0);
+        self.to + (self.from - self.to) * left.powi(3)
+    }
+
+    /// Heads for `to` from wherever the bar is now.
+    fn head_for(&mut self, to: f32, now: Instant) {
+        if to != self.to {
+            *self = Self {
+                from: self.at(now),
+                to,
+                start: now,
+                run: self.run + 1,
+            };
+        }
+    }
+}
+
+thread_local! {
+    /// How long every bar was drawn last, by its id. There are only as many as there are bars.
+    static GLIDES: RefCell<HashMap<SharedString, Glide>> = RefCell::new(HashMap::new());
+}
+
+/// Draws the filled part of a bar `share` (0 to 1) of its track wide. When that changes, it
+/// glides there; the first time it is simply there. `every_frame` is for a short move after a
+/// click; bars that move on their own for minutes get by with 60 pictures a second.
+pub fn glide_width(
+    id: impl Into<SharedString>,
+    share: f32,
+    every_frame: bool,
+    fill: Div,
+) -> AnyElement {
+    let (id, now) = (id.into(), Instant::now());
+    let glide = GLIDES.with_borrow_mut(|glides| {
+        let glide = glides.entry(id.clone()).or_insert(Glide {
+            from: share,
+            to: share,
+            start: now,
+            run: 0,
+        });
+        glide.head_for(share, now);
+        *glide
+    });
+    let fill = fill.w(gpui::relative(glide.at(now)));
+    if glide.from == glide.to || now.duration_since(glide.start) >= GLIDE_TIME {
+        return fill.into_any_element();
+    }
+    let timing = Animation::new(GLIDE_TIME);
+    fill.with_animation(
+        SharedString::from(format!("{id}-glide-{}", glide.run)),
+        if every_frame {
+            timing
+        } else {
+            timing.with_max_fps(60.0)
+        },
+        // By its own clock: drawn anew half way, it must not start over.
+        move |el, t| {
+            let share = if t < 1.0 {
+                glide.at(Instant::now())
+            } else {
+                glide.to
+            };
+            el.w(gpui::relative(share))
+        },
+    )
+    .into_any_element()
+}
+
 /// A bar in its track: filled to `percent`, or sweeping while nothing can say how far it is.
 pub fn progress_track(
     id: SharedString,
@@ -138,15 +222,25 @@ pub fn progress_track(
         .overflow_hidden()
         .bg(rgb(p.panel2));
     match percent {
-        Some(percent) => track.child(
-            div()
+        Some(percent) => {
+            let share = (percent / 100.0).clamp(0.0, 1.0) as f32;
+            // Less than before is the next job, which starts where it starts.
+            GLIDES.with_borrow_mut(|glides| {
+                if glides.get(&id).is_some_and(|glide| share < glide.to) {
+                    glides.remove(&id);
+                }
+            });
+            let fill = div()
                 .h_full()
-                .w(gpui::relative((percent / 100.0).clamp(0.0, 1.0) as f32))
                 .rounded(px(height / 2.0))
                 .overflow_hidden()
-                .child(gradient_strip_rounded(stops, 90.0, height / 2.0, false, p)),
-        ),
-        None => track.child(indeterminate_progress_bar(id, stops, p)),
+                .child(gradient_strip_rounded(stops, 90.0, height / 2.0, false, p));
+            track.child(glide_width(id, share, false, fill))
+        }
+        None => {
+            GLIDES.with_borrow_mut(|glides| glides.remove(&id));
+            track.child(indeterminate_progress_bar(id, stops, p))
+        }
     }
 }
 
@@ -1245,6 +1339,28 @@ mod tests {
     fn with_alpha_appends_alpha_byte() {
         assert_eq!(with_alpha(0x112233, 0xFF), rgba(0x112233FF));
         assert_eq!(with_alpha(0x000000, 0x00), rgba(0x00000000));
+    }
+
+    #[test]
+    fn a_bar_glides_on_from_where_it_is() {
+        let start = Instant::now();
+        let after = |share: f32| start + GLIDE_TIME.mul_f32(share);
+        let mut glide = Glide {
+            from: 0.2,
+            to: 0.2,
+            start,
+            run: 0,
+        };
+        glide.head_for(0.6, start);
+        assert!((glide.at(start) - 0.2).abs() < 1e-4 && glide.run == 1);
+        let half = glide.at(after(0.5));
+        assert!(half > 0.4 && half < 0.6);
+        // The same value again changes nothing; a new one takes over without a jump.
+        glide.head_for(0.6, after(0.5));
+        assert_eq!(glide.run, 1);
+        glide.head_for(0.9, after(0.5));
+        assert!((glide.at(after(0.5)) - half).abs() < 1e-4);
+        assert!((glide.at(after(1.5)) - 0.9).abs() < 1e-4);
     }
 
     #[test]

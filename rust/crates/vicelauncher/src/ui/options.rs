@@ -714,7 +714,6 @@ fn quality_card(
     let count = quality::LEVELS.len();
     // The stops sit in the middle of equal columns.
     let place = move |level: f32| (level + 0.5) / count as f32;
-    let at = current.map(|level| level as f32);
     let track = |width: f32, color: u32| {
         div()
             .absolute()
@@ -725,19 +724,49 @@ fn quality_card(
             .rounded(px(2.0))
             .bg(rgb(color))
     };
-    let mut slider = div()
+    let slider = div()
         .relative()
         .w_full()
         .h(px(52.0))
         .child(track(1.0 - 1.0 / count as f32, p.panel2));
-    if let Some(at) = at {
-        slider = slider.child(track(at / count as f32, p.accent));
+    // Drawn over the stops.
+    let mut front = div().absolute().inset_0();
+    if let Some(level) = current {
+        let level = level as f32;
+        let knob = div()
+            .absolute()
+            .top(px(-8.0))
+            .right(px(-10.0))
+            .size(px(20.0))
+            .rounded(px(99.0))
+            .bg(rgb(p.accent))
+            .border_4()
+            .border_color(rgb(p.accent_text))
+            .shadow_md();
+        // The knob is the end of the filled part, so the two always move as one.
+        front = front.child(widgets::glide_width(
+            format!("quality-{port_id}"),
+            level / count as f32,
+            true,
+            div()
+                .absolute()
+                .left(gpui::relative(place(0.0)))
+                .top(px(10.0))
+                .h(px(4.0))
+                .bg(rgb(p.accent))
+                .child(knob),
+        ));
     }
     let mut stops = div().absolute().inset_0().flex();
     for (level, name) in quality::LEVELS.into_iter().enumerate() {
         let on = current == Some(level);
         let passed = current.is_some_and(|current| level < current);
         let (click_id, drag_id) = (port_id.to_owned(), port_id.to_owned());
+        // The one in use lies under the knob.
+        let dot = div().size(px(10.0)).rounded(px(99.0));
+        let dot = dot
+            .bg(rgb(if on || passed { p.accent } else { p.line }))
+            .when(on, |dot| dot.opacity(0.0));
         stops = stops.child(
             div()
                 .id(SharedString::from(format!("quality-{level}")))
@@ -754,17 +783,7 @@ fn quality_card(
                 .flex()
                 .flex_col()
                 .items_center()
-                .child(
-                    div().h(px(24.0)).flex().items_center().child(
-                        div()
-                            .size(px(if on { 20.0 } else { 10.0 }))
-                            .rounded(px(99.0))
-                            .bg(rgb(if on || passed { p.accent } else { p.line }))
-                            .when(on, |dot| {
-                                dot.border_4().border_color(rgb(p.accent_text)).shadow_md()
-                            }),
-                    ),
-                )
+                .child(div().h(px(24.0)).flex().items_center().child(dot))
                 .child(
                     div()
                         .mt(px(4.0))
@@ -808,7 +827,7 @@ fn quality_card(
                 .px(px(16.0))
                 .pt(px(4.0))
                 .pb(px(12.0))
-                .child(slider.child(stops)),
+                .child(slider.child(stops).child(front)),
         )
 }
 

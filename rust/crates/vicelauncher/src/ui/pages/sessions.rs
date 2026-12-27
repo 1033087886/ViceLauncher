@@ -413,16 +413,16 @@ fn port_bars(
                                 .child(fps_text(group.avg_fps)),
                         ),
                 )
-                .child(
+                .child(widgets::glide_width(
+                    format!("sessions-bar-{id}"),
+                    (group.played_seconds / most).clamp(0.01, 1.0) as f32,
+                    true,
                     div()
                         .mt(px(4.0))
                         .h(px(8.0))
-                        .w(gpui::relative(
-                            (group.played_seconds / most).clamp(0.01, 1.0) as f32,
-                        ))
                         .rounded(px(4.0))
                         .bg(rgb(widgets::chart_ink(p))),
-                )
+                ))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.sessions_filter_port = (!on).then(|| id.clone());
                     cx.notify();

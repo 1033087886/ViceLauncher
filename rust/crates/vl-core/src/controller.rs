@@ -16,6 +16,10 @@ pub enum ControllerKind {
     Switch2JoyConRight,
     /// A left and a right one used together.
     Switch2JoyConPair,
+    /// The one from 2026, with two sticks and two square trackpads.
+    Steam,
+    /// The one from 2015, whose right trackpad stands in for a right stick.
+    Steam2015,
     Generic,
 }
 
@@ -28,6 +32,8 @@ impl ControllerKind {
             Self::Switch2JoyConLeft => "Joy-Con 2 (Left)",
             Self::Switch2JoyConRight => "Joy-Con 2 (Right)",
             Self::Switch2JoyConPair => "Joy-Con 2 pair",
+            Self::Steam => "Steam Controller",
+            Self::Steam2015 => "Steam Controller (2015)",
             Self::Generic => "Controller",
         }
     }
@@ -40,6 +46,10 @@ impl ControllerKind {
                 | Self::Switch2JoyConRight
                 | Self::Switch2JoyConPair
         )
+    }
+
+    pub fn is_steam(self) -> bool {
+        matches!(self, Self::Steam | Self::Steam2015)
     }
 
     /// The Joy-Con a single one is missing.
@@ -83,6 +93,12 @@ pub enum InputId {
     SrLeft,
     SlRight,
     SrRight,
+    /// The lower two buttons on the back of a Steam Controller; the upper two are GL and GR.
+    L5,
+    R5,
+    /// Pressing down a trackpad.
+    LeftPad,
+    RightPad,
 }
 
 /// The buttons a virtual Xbox 360 pad can present. Targets outside this list are invalid.
@@ -107,7 +123,7 @@ pub const PAD_TARGETS: [InputId; 17] = [
 ];
 
 impl InputId {
-    pub const ALL: [InputId; 27] = [
+    pub const ALL: [InputId; 31] = [
         InputId::South,
         InputId::East,
         InputId::North,
@@ -135,6 +151,10 @@ impl InputId {
         InputId::SrLeft,
         InputId::SlRight,
         InputId::SrRight,
+        InputId::L5,
+        InputId::R5,
+        InputId::LeftPad,
+        InputId::RightPad,
     ];
 
     pub fn index(self) -> usize {
@@ -161,10 +181,12 @@ impl InputId {
             }
             // Windows and Linux never report the Xbox Share button.
             Self::Capture => kind.is_switch() && kind != ControllerKind::Switch2JoyConRight,
-            Self::GL | Self::GR => kind == ControllerKind::Switch2Pro,
+            Self::GL | Self::GR => kind == ControllerKind::Switch2Pro || kind.is_steam(),
+            Self::L5 | Self::R5 | Self::LeftPad | Self::RightPad => kind == ControllerKind::Steam,
             Self::C => matches!(
                 kind,
-                ControllerKind::Switch2Pro
+                ControllerKind::Steam
+                    | ControllerKind::Switch2Pro
                     | ControllerKind::Switch2JoyConRight
                     | ControllerKind::Switch2JoyConPair
             ),
@@ -221,6 +243,28 @@ impl InputId {
             (ControllerKind::Xbox, Start) => "Menu",
             (ControllerKind::Xbox, Guide) => "Xbox",
             (ControllerKind::Xbox, Capture) => "Share",
+            (k, South) if k.is_steam() => "A",
+            (k, East) if k.is_steam() => "B",
+            (k, North) if k.is_steam() => "Y",
+            (k, West) if k.is_steam() => "X",
+            (k, Guide) if k.is_steam() => "Steam",
+            (ControllerKind::Steam, Back) => "View",
+            (ControllerKind::Steam, Start) => "Menu",
+            (ControllerKind::Steam, C) => "Quick Access",
+            (ControllerKind::Steam, GL) => "L4",
+            (ControllerKind::Steam, GR) => "R4",
+            (ControllerKind::Steam2015, L1) => "LB",
+            (ControllerKind::Steam2015, R1) => "RB",
+            (ControllerKind::Steam2015, L2) => "LT",
+            (ControllerKind::Steam2015, R2) => "RT",
+            (ControllerKind::Steam2015, L3) => "Stick click",
+            (ControllerKind::Steam2015, R3) => "Right trackpad click",
+            (ControllerKind::Steam2015, DpadUp) => "Left trackpad Up",
+            (ControllerKind::Steam2015, DpadDown) => "Left trackpad Down",
+            (ControllerKind::Steam2015, DpadLeft) => "Left trackpad Left",
+            (ControllerKind::Steam2015, DpadRight) => "Left trackpad Right",
+            (ControllerKind::Steam2015, GL) => "Left grip",
+            (ControllerKind::Steam2015, GR) => "Right grip",
             (k, South) if k.is_switch() => "A",
             (k, East) if k.is_switch() => "B",
             (k, North) if k.is_switch() => "Y",
@@ -255,6 +299,10 @@ impl InputId {
             (_, SrLeft) => "SR (left rail)",
             (_, SlRight) => "SL (right rail)",
             (_, SrRight) => "SR (right rail)",
+            (_, L5) => "L5",
+            (_, R5) => "R5",
+            (_, LeftPad) => "Left trackpad click",
+            (_, RightPad) => "Right trackpad click",
             _ => "Button",
         }
     }
@@ -268,7 +316,9 @@ impl InputId {
             L1 | R1 | L2 | R2 => "Bumpers and triggers",
             L3 | R3 => "Stick clicks",
             Back | Start | Guide | Capture | Mute | Touchpad => "System buttons",
-            GL | GR | C | SlLeft | SrLeft | SlRight | SrRight => "Extra buttons",
+            GL | GR | C | SlLeft | SrLeft | SlRight | SrRight | L5 | R5 | LeftPad | RightPad => {
+                "Extra buttons"
+            }
         }
     }
 }
@@ -1475,6 +1525,11 @@ mod tests {
         assert_eq!(output_label(InputId::L1), "LB");
         assert!(InputId::GL.present_on(ControllerKind::Switch2Pro));
         assert!(!InputId::GL.present_on(ControllerKind::Ps5));
+        assert_eq!(InputId::GL.label(ControllerKind::Steam), "L4");
+        assert_eq!(InputId::GL.label(ControllerKind::Steam2015), "Left grip");
+        assert!(InputId::L5.present_on(ControllerKind::Steam));
+        assert!(!InputId::L5.present_on(ControllerKind::Steam2015));
+        assert_eq!(InputId::RightPad.bit().count_ones(), 1);
         assert!(!InputId::Mute.present_on(ControllerKind::Xbox));
         assert_eq!(
             InputId::Touchpad.present_on(ControllerKind::Ps5),
