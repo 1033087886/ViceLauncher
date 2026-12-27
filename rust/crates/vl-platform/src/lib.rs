@@ -333,6 +333,7 @@ pub fn stop_processes(roots: &[u32]) -> Result<(), String> {
 }
 
 /// Every process whose ancestor is one of `known`, given all `(pid, parent)` pairs.
+#[cfg(any(test, target_os = "linux"))]
 fn descendants(known: &[u32], links: &[(u32, u32)]) -> Vec<u32> {
     let mut found: Vec<u32> = Vec::new();
     let mut queue = known.to_vec();
@@ -430,30 +431,63 @@ mod stop {
         out
     }
 
+    /// This program and what started it. Windows keeps naming a parent that has ended, so once its
+    /// id is used again, these can look like children of a game.
+    fn ourselves(own: u32, links: &[(u32, u32)]) -> Vec<u32> {
+        let mut line = vec![own];
+        let mut child = own;
+        while let Some(&(_, parent)) = links.iter().find(|(pid, _)| *pid == child) {
+            // A parent that has ended counts no more, nor does a younger program with its id.
+            let real = matches!((started(parent), started(child)), (Some(parent), Some(child)) if parent <= child);
+            if line.contains(&parent) || !real {
+                break;
+            }
+            line.push(parent);
+            child = parent;
+        }
+        line
+    }
+
+    /// Adds all that these processes started, each with the time it started at.
+    fn add_children(
+        known: &mut HashMap<u32, Option<u64>>,
+        ourselves: &[u32],
+        links: &[(u32, u32)],
+        started: impl Fn(u32) -> Option<u64>,
+    ) {
+        loop {
+            let before = known.len();
+            for (pid, parent) in links {
+                let Some(&parent) = known.get(parent) else {
+                    continue;
+                };
+                if known.contains_key(pid) || ourselves.contains(pid) {
+                    continue;
+                }
+                let made = started(*pid);
+                // A child cannot be older than its parent: that is a reused id.
+                if !matches!((made, parent), (Some(child), Some(parent)) if child < parent) {
+                    known.insert(*pid, made);
+                }
+            }
+            if known.len() == before {
+                return;
+            }
+        }
+    }
+
     pub fn processes(roots: &[u32], own: u32) -> Result<(), String> {
+        let ourselves = ourselves(own, &links());
         // Ids are reused, so each process is remembered with the time it started at.
         let mut known: HashMap<u32, Option<u64>> = roots
             .iter()
+            .filter(|pid| !ourselves.contains(pid))
             .map(|&pid| (pid, if alive(pid) { started(pid) } else { None }))
             .collect();
         let gone: Vec<u32> = roots.iter().copied().filter(|&pid| !alive(pid)).collect();
         let deadline = Instant::now() + Duration::from_secs(4);
         loop {
-            let ids: Vec<u32> = known.keys().copied().collect();
-            let links = links();
-            for pid in super::descendants(&ids, &links) {
-                let made = started(pid);
-                let parent = links
-                    .iter()
-                    .find(|(id, _)| *id == pid)
-                    .and_then(|(_, parent)| known.get(parent).copied().flatten());
-                // A child cannot be older than its parent: that is a reused id.
-                if pid != own
-                    && !matches!((made, parent), (Some(child), Some(parent)) if child < parent)
-                {
-                    known.insert(pid, made);
-                }
-            }
+            add_children(&mut known, &ourselves, &links(), started);
             let left: Vec<u32> = known
                 .iter()
                 .filter(|(pid, made)| {
@@ -487,6 +521,24 @@ mod stop {
             }
             std::thread::sleep(Duration::from_millis(40));
         }
+    }
+
+    /// A game had id 10, which was the id of a program that started the desktop (20) before.
+    #[cfg(test)]
+    #[test]
+    fn a_reused_id_does_not_stop_the_desktop() {
+        // 20 started this program (21) and a browser (22). 11 and 12 belong to the game.
+        let family = [(20, 10), (21, 20), (22, 20), (11, 10), (12, 11), (13, 11)];
+        let age = |pid: u32| Some(if pid == 13 { 1 } else { u64::from(pid) + 50 });
+        let mut known = HashMap::from([(10, None)]);
+        add_children(&mut known, &[21, 20], &family, age);
+        let mut found: Vec<u32> = known.into_keys().collect();
+        found.sort_unstable();
+        assert_eq!(found, [10, 11, 12]);
+
+        let own = std::process::id();
+        let line = ourselves(own, &links());
+        assert!(line.len() > 1 && line[0] == own, "{line:?}");
     }
 
     #[cfg(test)]
