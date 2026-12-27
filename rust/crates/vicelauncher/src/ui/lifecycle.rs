@@ -414,12 +414,20 @@ impl LauncherApp {
     /// Checks the runtime packs off the UI thread; each check runs programs.
     pub(super) fn check_deps(&mut self, announce: bool, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            let deps = cx
+            let (deps, protons) = cx
                 .background_executor()
-                .spawn(async { vl_services::deps::check() })
+                .spawn(async {
+                    let protons = if cfg!(target_os = "linux") {
+                        vl_services::proton::discover()
+                    } else {
+                        Vec::new()
+                    };
+                    (vl_services::deps::check(), protons)
+                })
                 .await;
             let _ = this.update(cx, |app, cx| {
                 app.deps = deps;
+                app.protons = protons;
                 if announce {
                     let ok = app.deps.iter().filter(|item| item.ok).count();
                     app.set_status(

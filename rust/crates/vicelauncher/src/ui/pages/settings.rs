@@ -1169,6 +1169,50 @@ fn page_updates(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
 }
 
 const AUTOMATIC_GPU: &str = "Automatic · the best card here";
+const AUTOMATIC_PROTON: &str = "Automatic · the default in Steam";
+
+/// Which Proton runs the Windows ports; only Linux has a choice here.
+fn proton_card(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
+    let settings = &app.snapshot.settings;
+    let chosen = app
+        .protons
+        .iter()
+        .find(|proton| vl_services::proton::is_chosen(settings, proton));
+    card(p)
+        .child(card_title("Proton", p))
+        .child(div().h(px(8.0)))
+        .child(dropdown::choice(
+            app,
+            "runtime-proton",
+            420.0,
+            chosen.map_or(AUTOMATIC_PROTON.to_owned(), |proton| proton.name.clone()),
+            "Proton version",
+            std::iter::once((AUTOMATIC_PROTON.to_owned(), chosen.is_none()))
+                .chain(app.protons.iter().map(|proton| {
+                    (
+                        proton.name.clone(),
+                        chosen.is_some_and(|chosen| chosen.path == proton.path),
+                    )
+                }))
+                .collect(),
+            p,
+            cx,
+            |this, index, cx| {
+                let value = index
+                    .checked_sub(1)
+                    .and_then(|index| this.protons.get(index))
+                    .map_or(Value::Null, |proton| {
+                        Value::String(proton.path.to_string_lossy().into_owned())
+                    });
+                this.set_setting("protonVersion", value, cx);
+                this.set_status("Proton choice saved", true, cx);
+            },
+        ))
+        .child(div().mt(px(8.0)).child(help(
+            "Windows ports run with this. Automatic takes the default compatibility tool from Steam's settings, or the best Proton here if Steam has none, and tries another one if it cannot set up a port. Restart Steam after changing its default, so the change is saved.",
+            p,
+        )))
+}
 
 fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
     let settings = &app.snapshot.settings;
@@ -1387,6 +1431,7 @@ fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
         .flex_col()
         .gap(px(12.0))
         .child(this_pc)
+        .children(cfg!(target_os = "linux").then(|| proton_card(app, p, cx)))
         .child(dependencies)
 }
 

@@ -23,6 +23,7 @@ const SYSTEM_COMPAT_DIRS: [&str; 2] = [
     "/usr/local/share/steam/compatibilitytools.d",
 ];
 const PREFIX_MARKER: &str = ".vicelauncher-prefix.json";
+const FAILED_LIST: &str = ".vicelauncher-proton-failed";
 const SIGNATURE_PREFIXES: [&str; 5] = [
     "PROTON_",
     "DXVK_",
@@ -631,8 +632,9 @@ pub fn discover_protons(roots: Option<&[PathBuf]>, system_dirs: &[&str]) -> Vec<
         let sysdir = sysdir.trim_end_matches('/');
         let root = Path::new(sysdir)
             .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .or(primary_root.as_deref());
+            .filter(|parent| !parent.as_os_str().is_empty());
+        // Steam's own folder where there is one, as Steam itself passes it to these.
+        let root = primary_root.as_deref().or(root);
         for dir in list_dir_sorted(Path::new(sysdir)) {
             consider(&dir, "system", root);
         }
@@ -651,6 +653,122 @@ pub fn discover_protons(roots: Option<&[PathBuf]>, system_dirs: &[&str]) -> Vec<
     protons
 }
 
+/// The compatibility tool picked in Steam for all other titles, by Steam's own name for it.
+fn steam_default_tool(roots: &[PathBuf]) -> Option<String> {
+    roots.iter().find_map(|root| {
+        let config = read_vdf(&root.join("config").join("config.vdf"));
+        let keys = [
+            "InstallConfigStore",
+            "Software",
+            "Valve",
+            "Steam",
+            "CompatToolMapping",
+            "0",
+            "name",
+        ];
+        vdf_text(vdf_get(&config, &keys))
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+    })
+}
+
+/// Whether Steam means this Proton by `tool`, for example `proton_9` or `GE-Proton10-1`.
+fn answers_to(proton: &ProtonInstall, tool: &str) -> bool {
+    let tool = tool.to_ascii_lowercase();
+    let folder = proton
+        .path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    if folder == tool {
+        return true;
+    }
+    let vdf = read_vdf(&proton.path.join("compatibilitytool.vdf"));
+    if let Some(Vdf::Block(tools)) = vdf_get(&vdf, &["compatibilitytools", "compat_tools"])
+        && tools.iter().any(|(key, _)| key.eq_ignore_ascii_case(&tool))
+    {
+        return true;
+    }
+    // Valve's own have no such file: proton_9 is "Proton 9.0", proton_513 is "Proton 5.13".
+    let Some(rest) = tool
+        .strip_prefix("proton_")
+        .filter(|_| proton.source == "steam" && folder.starts_with("proton"))
+    else {
+        return false;
+    };
+    let digits = |text: &str| -> String { text.chars().filter(char::is_ascii_digit).collect() };
+    let (wanted, here) = (digits(rest), digits(&folder));
+    if wanted.is_empty() {
+        folder.contains(rest)
+    } else {
+        here == wanted || here == format!("{wanted}0")
+    }
+}
+
+/// Steam's default first, then best first; those that failed for this port come last.
+fn auto_order(
+    protons: &[ProtonInstall],
+    steam_default: Option<&str>,
+    failed: &[String],
+) -> Vec<ProtonInstall> {
+    let mut order = protons.to_vec();
+    order.sort_by_key(|proton| {
+        (
+            failed.contains(&failure_line(proton)),
+            !steam_default.is_some_and(|tool| answers_to(proton, tool)),
+        )
+    });
+    order
+}
+
+/// With the version, so an updated Proton gets another chance.
+fn failure_line(proton: &ProtonInstall) -> String {
+    format!("{}|{}", proton.path.display(), proton.version)
+}
+
+fn failed_protons(compatdata: &Path) -> Vec<String> {
+    fs::read_to_string(compatdata.join(FAILED_LIST))
+        .map(|text| text.lines().map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+/// Remembers that this plan's Proton could not set up the port. True when the launcher may take
+/// another one: the person did not choose it, and one is left that has not failed.
+pub fn try_another(settings: &Settings, plan: &LaunchPlan, protons: &[ProtonInstall]) -> bool {
+    let (Some(proton), Some(compatdata)) = (&plan.proton, &plan.compatdata) else {
+        return false;
+    };
+    if is_chosen(settings, proton) {
+        return false;
+    }
+    let list = compatdata.join(FAILED_LIST);
+    let mut failed = failed_protons(compatdata);
+    failed.push(failure_line(proton));
+    if protons
+        .iter()
+        .all(|proton| failed.contains(&failure_line(proton)))
+    {
+        // Nothing worked, so the next start begins from the top again.
+        let _ = fs::remove_file(list);
+        return false;
+    }
+    fs::write(list, failed.join("\n")).is_ok()
+}
+
+pub fn discover() -> Vec<ProtonInstall> {
+    discover_protons(None, &SYSTEM_COMPAT_DIRS)
+}
+
+/// Whether this is the Proton picked in Settings.
+pub fn is_chosen(settings: &Settings, proton: &ProtonInstall) -> bool {
+    let want = settings.string("protonVersion").unwrap_or("").trim();
+    !want.is_empty()
+        && !want.eq_ignore_ascii_case("auto")
+        && (proton.name == want || proton.path == real_path(&expand_home(want)))
+}
+
+/// The Proton picked in Settings, if it is still there.
 pub fn pick_proton(settings: &Settings, protons: &[ProtonInstall]) -> Option<ProtonInstall> {
     let want = settings
         .string("protonVersion")
@@ -684,7 +802,7 @@ pub fn pick_proton(settings: &Settings, protons: &[ProtonInstall]) -> Option<Pro
             ));
         }
     }
-    protons.first().cloned()
+    None
 }
 
 // ------------------------------------------------------------------------------------ tools/gpu
@@ -925,21 +1043,41 @@ pub fn build_proton_command(
         .map_err(|error| format!("{}: {error}", compatdata.display()))?;
     let discovered: Vec<ProtonInstall> = protons
         .map(<[ProtonInstall]>::to_vec)
-        .unwrap_or_else(|| discover_protons(None, &SYSTEM_COMPAT_DIRS));
-    let proton = proton_override
+        .unwrap_or_else(discover);
+    let mut proton = proton_override
         .cloned()
         .or_else(|| pick_proton(settings, &discovered));
+    let mut notes: Vec<String> = Vec::new();
+    if proton.is_none() {
+        let tool = steam_default_tool(&steam_roots());
+        proton = auto_order(&discovered, tool.as_deref(), &failed_protons(&compatdata))
+            .into_iter()
+            .next();
+        if let (Some(tool), Some(used)) = (&tool, &proton)
+            && !answers_to(used, tool)
+        {
+            notes.push(if discovered.iter().any(|proton| answers_to(proton, tool)) {
+                format!(
+                    "Steam's default Proton ({tool}) could not set up this port before, so {} is used.",
+                    used.name
+                )
+            } else {
+                format!(
+                    "Steam's default Proton ({tool}) is not installed, so {} is used. Install it from your Steam library.",
+                    used.name
+                )
+            });
+        }
+    }
     let mut env: BTreeMap<String, String> = std::env::vars_os()
         .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
         .collect();
-    let mut notes: Vec<String> = Vec::new();
     let want = settings.string("protonVersion").unwrap_or("").trim();
     if let Some(used) = &proton
         && proton_override.is_none()
         && !want.is_empty()
         && !want.eq_ignore_ascii_case("auto")
-        && used.name != want
-        && used.path != real_path(&expand_home(want))
+        && !is_chosen(settings, used)
     {
         notes.push(format!(
             "The Proton chosen in Settings ({want}) was not found, so {} is used.",
@@ -1160,7 +1298,7 @@ pub fn build_proton_command(
     }
 
     Err(
-        "This port is a Windows program and needs Proton, but no Proton was found. In Steam, open Library, search for \"Proton Experimental\" (or any Proton) and install it, then launch again. A Proton you installed elsewhere (e.g. GE-Proton in ~/.steam/root/compatibilitytools.d) can be picked in Settings, under Proton & compatibility."
+        "This port is a Windows program and needs Proton, but no Proton was found. In Steam, open Library, search for \"Proton Experimental\" (or any Proton) and install it, then launch again. A Proton you installed elsewhere (e.g. GE-Proton in ~/.steam/root/compatibilitytools.d) can be picked in Settings, under Runtime."
             .to_owned(),
     )
 }
@@ -1340,6 +1478,72 @@ mod tests {
             Some("d3d12=n;dxgi=n")
         );
         assert!(prefix_overrides(&compat, &plan.signature).is_some());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn steams_default_proton_comes_first_and_failed_ones_last() {
+        let root = std::env::temp_dir().join(format!("vl-proton-order-{}", std::process::id()));
+        let common = root.join("steamapps/common");
+        let tools = root.join("compatibilitytools.d");
+        for dir in [
+            common.join("Proton - Experimental"),
+            common.join("Proton 9.0 (Beta)"),
+            tools.join("cachy"),
+        ] {
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("proton"), "").unwrap();
+            fs::write(dir.join("toolmanifest.vdf"), "").unwrap();
+        }
+        fs::write(
+            tools.join("cachy/compatibilitytool.vdf"),
+            r#""compatibilitytools" { "compat_tools" { "proton-cachyos" { "display_name" "proton-cachyos-11.0 (native)" } } }"#,
+        )
+        .unwrap();
+        fs::create_dir_all(root.join("config")).unwrap();
+        fs::write(
+            root.join("config/config.vdf"),
+            r#""InstallConfigStore" { "Software" { "Valve" { "Steam" { "CompatToolMapping" { "0" { "name" "proton_9" "config" "" "priority" "75" } } } } } }"#,
+        )
+        .unwrap();
+        let roots = [root.clone()];
+        let tool = steam_default_tool(&roots);
+        assert_eq!(tool.as_deref(), Some("proton_9"));
+        let found = discover_protons(Some(&roots), &[]);
+        assert_eq!(found.len(), 3);
+        let first = |tool: Option<&str>, failed: &[String]| {
+            auto_order(&found, tool, failed)[0].name.clone()
+        };
+        assert_eq!(first(tool.as_deref(), &[]), "Proton 9.0 (Beta)");
+        assert_eq!(
+            first(Some("proton-cachyos"), &[]),
+            "proton-cachyos-11.0 (native)"
+        );
+        let experimental = first(Some("proton_experimental"), &[]);
+        assert_eq!(experimental, "Proton - Experimental");
+        let failed: Vec<String> = found
+            .iter()
+            .filter(|proton| proton.name == experimental)
+            .map(failure_line)
+            .collect();
+        assert_ne!(first(Some("proton_experimental"), &failed), experimental);
+
+        let plan = |name: &str| LaunchPlan {
+            proton: found.iter().find(|proton| proton.name == name).cloned(),
+            compatdata: Some(root.clone()),
+            ..LaunchPlan::default()
+        };
+        let auto = Settings::parse("{}").unwrap();
+        let chosen = Settings::parse(r#"{"protonVersion":"Proton - Experimental"}"#).unwrap();
+        assert!(!try_another(&chosen, &plan(&experimental), &found));
+        assert!(try_another(&auto, &plan(&experimental), &found));
+        assert!(try_another(&auto, &plan("Proton 9.0 (Beta)"), &found));
+        assert!(!try_another(
+            &auto,
+            &plan("proton-cachyos-11.0 (native)"),
+            &found
+        ));
+        assert!(failed_protons(&root).is_empty());
         let _ = fs::remove_dir_all(&root);
     }
 

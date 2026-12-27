@@ -138,6 +138,8 @@ pub struct LauncherApp {
     pub(super) last_running_check: u128,
     pub(super) running_cache: std::collections::HashSet<String>,
     pub(super) deps: Vec<vl_services::deps::DepItem>,
+    /// Found together with `deps`; only Linux has any.
+    pub(super) protons: Vec<vl_services::proton::ProtonInstall>,
     pub(super) onboarding: Option<super::onboarding::OnboardingState>,
     pub(super) last_system_dark: std::cell::Cell<bool>,
     pub(super) activities: Vec<Activity>,
@@ -367,6 +369,7 @@ impl LauncherApp {
             last_running_check: 0,
             running_cache: std::collections::HashSet::new(),
             deps,
+            protons: Vec::new(),
             onboarding,
             last_system_dark: std::cell::Cell::new(true),
             activities: Vec::new(),

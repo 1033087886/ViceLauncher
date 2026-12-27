@@ -6064,12 +6064,18 @@ pub fn launch(
     #[allow(unused_mut)]
     let mut proton_plan: Option<crate::proton::LaunchPlan> = None;
     #[cfg(target_os = "linux")]
-    if use_proton {
+    let protons = if use_proton {
+        crate::proton::discover()
+    } else {
+        Vec::new()
+    };
+    #[cfg(target_os = "linux")]
+    let plan_proton = || -> Result<crate::proton::LaunchPlan, String> {
         let port_root = crate::store::port_dir(local_root, settings, id);
         let workspace_root = port_root.parent().map(Path::to_path_buf);
         let game_folder = settings.game_folder().map(crate::store::expand_env);
         let game_folder = game_folder.as_deref().map(Path::new);
-        let plan = crate::proton::build_proton_command(
+        let mut plan = crate::proton::build_proton_command(
             &exe,
             &argv,
             settings,
@@ -6078,23 +6084,24 @@ pub fn launch(
             game_folder,
             workspace_root.as_deref(),
             &env,
-            None,
+            Some(&protons),
             None,
             None,
         )?;
         for note in &plan.notes {
             progress.log(note);
         }
-        proton_plan = Some(plan);
-    }
-    #[cfg(target_os = "linux")]
-    if let Some(plan) = proton_plan.as_mut() {
         let base_path = plan.env.get("PATH").map(String::as_str);
         let path = crate::proton::tool_path(base_path);
         if !path.is_empty() {
             plan.env.insert("PATH".to_owned(), path);
         }
         progress.log(format!("Runtime: {}", plan.label()));
+        Ok(plan)
+    };
+    #[cfg(target_os = "linux")]
+    if use_proton {
+        proton_plan = Some(plan_proton()?);
     }
 
     sync_shared_saves(local_root, settings, catalog, id, false, |line| {
@@ -6216,24 +6223,19 @@ pub fn launch(
     }
 
     #[cfg(target_os = "linux")]
-    if let Some(plan) = proton_plan.as_mut()
-        && let Some(setup) = plan.setup_argv.clone()
-        && let Some(program) = setup.first()
-    {
-        let proton_name = plan
-            .proton
-            .as_ref()
-            .map(|proton| proton.name.clone())
-            .unwrap_or_else(|| "Proton".to_owned());
-        progress.progress(
-            None,
-            format!("Preparing the Proton prefix with {proton_name} (once per Proton version)…"),
-        );
-        let mut old_prefix: Option<PathBuf> = None;
-        let mut code = match run_argv_streaming(program, &setup[1..], &work, &plan.env, |line| {
-            progress.log(line);
-        }) {
-            Ok(code) => code,
+    while let Some(plan) = proton_plan.as_mut() {
+        let Err(error) = prepare_prefix(plan, &work, progress) else {
+            break;
+        };
+        progress.log(&error);
+        let next = if crate::proton::try_another(settings, plan, &protons) {
+            progress.log("Trying the next Proton on this PC.");
+            plan_proton()
+        } else {
+            Err(error)
+        };
+        match next {
+            Ok(next) => proton_plan = Some(next),
             Err(error) => {
                 crate::console::finish(-1);
                 if without_mods {
@@ -6241,75 +6243,6 @@ pub fn launch(
                 }
                 return Err(error);
             }
-        };
-        if code != 0
-            && let Some(compatdata) = &plan.compatdata
-        {
-            let pfx = compatdata.join("pfx");
-            if pfx.is_dir() {
-                progress.log(
-                    "The Proton prefix could not be upgraded; resetting it and trying once more…",
-                );
-                old_prefix = Some(set_prefix_aside(&pfx).inspect_err(|_| {
-                    crate::console::finish(-1);
-                    if without_mods {
-                        put_mods_back(local_root, settings, id, progress);
-                    }
-                })?);
-                code = match run_argv_streaming(program, &setup[1..], &work, &plan.env, |line| {
-                    progress.log(line);
-                }) {
-                    Ok(code) => code,
-                    Err(error) => {
-                        let _ = remove_tree(&pfx);
-                        restore_prefix(old_prefix.take(), &pfx);
-                        crate::console::finish(-1);
-                        if without_mods {
-                            put_mods_back(local_root, settings, id, progress);
-                        }
-                        return Err(error);
-                    }
-                };
-            }
-        }
-        if code != 0 {
-            if let Some(compatdata) = &plan.compatdata {
-                let pfx = compatdata.join("pfx");
-                if pfx.is_dir() {
-                    let _ = remove_tree(&pfx);
-                }
-                restore_prefix(old_prefix.take(), &pfx);
-            }
-            let message = format!(
-                "{proton_name} could not create its prefix (exit code {code}). Its Proton files may be incomplete: verify or reinstall it in Steam, or pick another Proton in Settings, under Proton & compatibility. See the log."
-            );
-            progress.log(&message);
-            crate::console::finish(-1);
-            if without_mods {
-                put_mods_back(local_root, settings, id, progress);
-            }
-            return Err(message);
-        }
-        if let (Some(old), Some(compatdata)) = (&old_prefix, &plan.compatdata) {
-            let users = |prefix: &Path| prefix.join("drive_c").join("users");
-            match copy_prefix_users(&users(old), &users(&compatdata.join("pfx"))) {
-                Ok(()) => {
-                    let _ = remove_tree(old);
-                    progress.log("Saves and settings moved into the new Proton prefix.");
-                }
-                Err(error) => progress.log(format!(
-                    "Could not move everything into the new Proton prefix ({error}). The old one is kept at {}.",
-                    old.display()
-                )),
-            }
-        }
-        if !crate::proton::mark_prefix_ready(plan)
-            && let Some(classic) = plan.classic_argv.clone()
-        {
-            progress.log(
-                "Could not read Proton's DLL overrides; launching through steam.exe this time (the port's own output is not shown).",
-            );
-            plan.argv = classic;
         }
     }
 
@@ -6493,6 +6426,80 @@ fn exit_code_of(status: std::process::ExitStatus) -> i32 {
         }
     }
     status.code().unwrap_or(-1)
+}
+
+/// Lets Proton make or update the port's prefix, where that is still to be done. After a failure
+/// the prefix is as it was before.
+#[cfg(target_os = "linux")]
+fn prepare_prefix(
+    plan: &mut crate::proton::LaunchPlan,
+    work: &Path,
+    progress: &Reporter,
+) -> Result<(), String> {
+    let (Some(setup), Some(compatdata)) = (plan.setup_argv.clone(), plan.compatdata.clone()) else {
+        return Ok(());
+    };
+    let Some(program) = setup.first() else {
+        return Ok(());
+    };
+    let proton_name = plan
+        .proton
+        .as_ref()
+        .map_or_else(|| "Proton".to_owned(), |proton| proton.name.clone());
+    progress.progress(
+        None,
+        format!("Preparing the Proton prefix with {proton_name} (once per Proton version)…"),
+    );
+    let pfx = compatdata.join("pfx");
+    let run = || -> Result<i32, String> {
+        let code = run_argv_streaming(program, &setup[1..], work, &plan.env, |line| {
+            progress.log(line);
+        })?;
+        // 3 is "path not found" from the cmd.exe inside the prefix: it could not write down the
+        // settings, but it ran, so the prefix itself is there.
+        let made = pfx.join("system.reg").is_file()
+            && pfx.join("drive_c/windows/system32/kernel32.dll").exists();
+        Ok(if code == 3 && made { 0 } else { code })
+    };
+    let mut old_prefix: Option<PathBuf> = None;
+    let mut result = run();
+    if !matches!(result, Ok(0)) && pfx.is_dir() {
+        progress.log("The Proton prefix could not be upgraded; resetting it and trying once more…");
+        old_prefix = Some(set_prefix_aside(&pfx)?);
+        result = run();
+    }
+    if !matches!(result, Ok(0)) {
+        if pfx.is_dir() {
+            let _ = remove_tree(&pfx);
+        }
+        restore_prefix(old_prefix, &pfx);
+        let code = result?;
+        return Err(format!(
+            "{proton_name} could not create its prefix (exit code {code}). Its Proton files may be incomplete: verify or reinstall it in Steam, or pick another Proton in Settings, under Runtime. See the log."
+        ));
+    }
+    if let Some(old) = &old_prefix {
+        let users = |prefix: &Path| prefix.join("drive_c").join("users");
+        match copy_prefix_users(&users(old), &users(&pfx)) {
+            Ok(()) => {
+                let _ = remove_tree(old);
+                progress.log("Saves and settings moved into the new Proton prefix.");
+            }
+            Err(error) => progress.log(format!(
+                "Could not move everything into the new Proton prefix ({error}). The old one is kept at {}.",
+                old.display()
+            )),
+        }
+    }
+    if !crate::proton::mark_prefix_ready(plan)
+        && let Some(classic) = plan.classic_argv.clone()
+    {
+        progress.log(
+            "Could not read Proton's DLL overrides; launching through steam.exe this time (the port's own output is not shown).",
+        );
+        plan.argv = classic;
+    }
+    Ok(())
 }
 
 /// Moves a Proton prefix out of the way instead of deleting it: most ports keep their saves inside.
