@@ -180,58 +180,58 @@ pub fn fit(row: &PortRow, rig: &Rig) -> i32 {
 
 pub fn fit_label(fit: i32) -> &'static str {
     match fit {
-        f if f >= 75 => "Strong match",
-        f if f >= 55 => "Should run",
-        f if f >= 35 => "Borderline",
-        f if f >= 1 => "Poor match",
-        _ => "Not running yet",
+        f if f >= 75 => "非常适合",
+        f if f >= 55 => "可以运行",
+        f if f >= 35 => "勉强可用",
+        f if f >= 1 => "适配度低",
+        _ => "尚无法运行",
     }
 }
 
 pub fn render_label(render: f64) -> &'static str {
     if render >= 0.99 {
-        "Matches the console"
+        "与主机画面一致"
     } else if render >= 0.75 {
-        "Close to the console"
+        "接近主机画面"
     } else if render >= 0.5 {
-        "Lit, major effects missing"
+        "有光照，缺少主要特效"
     } else if render >= 0.25 {
-        "Shapes drawn, mostly unlit"
+        "已有模型，大部分没有光照"
     } else {
-        "Black or broken"
+        "黑屏或画面异常"
     }
 }
 
 /// The sentence under the metric band. Mirrors Score.FitReason without the hardware note.
 pub fn fit_reason(row: &PortRow, rig: &Rig, fit: i32) -> String {
     if row.fps <= 0.0 {
-        return "No playable build yet, so there is nothing to rate.".to_owned();
+        return "暂时没有可玩的版本，无法评分。".to_owned();
     }
     let vendor = if row.gpu_labels.is_empty() {
-        "no GPU target listed".to_owned()
+        "未列出支持的显卡".to_owned()
     } else if wrong_vendor(row, rig) {
         format!(
-            "{}-only build on your {} card",
+            "仅支持 {}，当前显卡为 {}",
             row.gpu_labels.join("/"),
             rig.gpu_vendor
         )
     } else {
-        format!("built for {}", row.gpu_labels.join("/"))
+        format!("适用于 {}", row.gpu_labels.join("/"))
     };
     let mut vendor = vendor;
     if !cfg!(target_os = "windows") && row.platform.eq_ignore_ascii_case("linux") {
-        vendor.push_str(" · native Linux build");
+        vendor.push_str(" · Linux 原生版本");
     }
     let pace = if row.fps >= 25.0 {
-        format!("{:.0} fps, close to the console's 30", row.fps)
+        format!("{:.0} FPS，接近主机的 30 FPS", row.fps)
     } else if row.fps >= 12.0 {
-        format!("{:.0} fps, playable but slow", row.fps)
+        format!("{:.0} FPS，可以玩但较慢", row.fps)
     } else {
-        format!("{:.0} fps, far from playable speed", row.fps)
+        format!("{:.0} FPS，帧率过低，难以游玩", row.fps)
     };
     let mut reason = format!("{vendor} · {pace}");
     if row.percent > 0.0 {
-        reason.push_str(&format!(" · {:.0}% of the way", row.percent));
+        reason.push_str(&format!(" · 移植进度 {:.0}%", row.percent));
     }
     let vram = row
         .recipe
@@ -242,11 +242,11 @@ pub fn fit_reason(row: &PortRow, rig: &Rig, fit: i32) -> String {
     if vram > 0.0 && rig.vram_gb > 0 {
         if (rig.vram_gb as f64) + 1.0 < vram {
             reason.push_str(&format!(
-                " · tuned for a {vram:.0} GB card, this PC has {} GB",
+                " · 针对 {vram:.0} GB 显存优化，本机有 {} GB",
                 rig.vram_gb
             ));
         } else if (rig.vram_gb as f64) <= vram + 3.0 {
-            reason.push_str(&format!(" · tuned for a {vram:.0} GB card"));
+            reason.push_str(&format!(" · 针对 {vram:.0} GB 显存优化"));
         }
     }
     if let Some(note) = hardware_note(rig) {
@@ -261,13 +261,13 @@ pub fn fit_reason(row: &PortRow, rig: &Rig, fit: i32) -> String {
 fn hardware_note(rig: &Rig) -> Option<String> {
     if rig.vram_gb > 0 && rig.vram_gb < 8 {
         return Some(format!(
-            "{} GB of VRAM, under the 8 GB most ports ask for",
+            "显存 {} GB，低于多数移植版要求的 8 GB",
             rig.vram_gb
         ));
     }
     if rig.ram_gb > 0 && rig.ram_gb < 16 {
         return Some(format!(
-            "{} GB of RAM, under the 16 GB most ports ask for",
+            "内存 {} GB，低于多数移植版要求的 16 GB",
             rig.ram_gb
         ));
     }
@@ -280,72 +280,72 @@ pub fn pros_cons(row: &PortRow, rig: &Rig) -> (Vec<String>, Vec<String>) {
     let mut cons = Vec::new();
     let fit = fit(row, rig);
     if row.verified {
-        pros.push("Verified by PortWatch.".to_owned());
+        pros.push("已经 PortWatch 验证。".to_owned());
     } else if row.has_build() {
-        cons.push("Self-reported; not yet verified by PortWatch.".to_owned());
+        cons.push("开发者自行报告，尚待 PortWatch 验证。".to_owned());
     }
     if fit >= 55 {
-        pros.push(format!("{} on this PC (fit {}/100).", fit_label(fit), fit));
+        pros.push(format!("本机{}（适配度 {}/100）。", fit_label(fit), fit));
     } else if fit > 0 {
-        cons.push(format!("{} on this PC (fit {}/100).", fit_label(fit), fit));
+        cons.push(format!("本机{}（适配度 {}/100）。", fit_label(fit), fit));
     }
     if row.playable >= 1.0 {
         if row.percent > 0.0 {
             pros.push(format!(
-                "Playable build, {:.0}% of the way to a finished port.",
+                "已有可玩版本，移植进度 {:.0}%。",
                 row.percent
             ));
         } else {
-            pros.push("Playable build.".to_owned());
+            pros.push("已有可玩版本。".to_owned());
         }
     } else if row.percent > 0.0 {
         cons.push(format!(
-            "Early build, {:.0}% of the way to a finished port.",
+            "早期版本，移植进度 {:.0}%。",
             row.percent
         ));
     }
     if row.fps > 0.0 {
         if row.fps >= 20.0 {
-            pros.push(format!("{:.0} fps average.", row.fps));
+            pros.push(format!("平均 {:.0} FPS。", row.fps));
         } else {
-            cons.push(format!("Low frame rate: {:.0} fps average.", row.fps));
+            cons.push(format!("帧率较低，平均 {:.0} FPS。", row.fps));
         }
     }
     if row.render > 0.0 {
         if row.render >= 0.75 {
-            pros.push(format!("Graphics: {}.", render_label(row.render)));
+            pros.push(format!("画面：{}。", render_label(row.render)));
         } else if row.render < 0.5 {
-            cons.push(format!("Graphics: {}.", render_label(row.render)));
+            cons.push(format!("画面：{}。", render_label(row.render)));
         }
     }
     if row.story > 0.0 && row.story < 0.5 {
         cons.push(format!(
-            "Story progress limited to {:.0}%.",
+            "剧情最多可推进至 {:.0}%。",
             row.story * 100.0
         ));
     }
     if row.stability > 0.0 && row.stability < 0.7 {
-        cons.push("Stability is still uneven.".to_owned());
+        cons.push("运行仍不稳定。".to_owned());
     }
     if wrong_vendor(row, rig) {
         cons.push(format!(
-            "Built for {}, not your {} card.",
+            "适用于 {}，与本机的 {} 显卡不匹配。",
             row.gpu_labels.join("/"),
             rig.gpu_vendor
         ));
     } else if !row.gpu_labels.is_empty() && !rig.gpu_vendor.is_empty() {
-        pros.push(format!("Built for your {} card.", rig.gpu_vendor));
+        pros.push(format!("适用于本机的 {} 显卡。", rig.gpu_vendor));
     }
     if cfg!(target_os = "windows") && row.platform.eq_ignore_ascii_case("linux") {
-        cons.push("Linux-only build; cannot run on Windows.".to_owned());
+        cons.push("仅适用于 Linux，无法在 Windows 上运行。".to_owned());
     }
     if row.recipe.is_some() {
-        pros.push("Has an install recipe in the launcher.".to_owned());
+        pros.push("启动器中已有安装方案。".to_owned());
     } else {
-        cons.push("No install recipe yet.".to_owned());
+        cons.push("暂无安装方案。".to_owned());
     }
     if row.installed {
-        pros.push("Already installed on this PC.".to_owned());
+        pros.push("本机已安装。".to_owned());
     }
     (pros, cons)
 }
@@ -925,7 +925,7 @@ mod tests {
         item.playable = 1.0;
         assert_eq!(percent(&item), 92.4);
         assert_eq!(fit(&item, &rig), 90);
-        assert_eq!(fit_label(90), "Strong match");
+        assert_eq!(fit_label(90), "非常适合");
         assert_eq!(percent_text(92.4), "92.4%");
         assert_eq!(percent_text(92.0), "92%");
         assert_eq!(gb_text(11.0), "11");
@@ -947,9 +947,9 @@ mod tests {
         item.percent = 40.0;
         item.playable = 0.0;
         let (_pros, cons) = pros_cons(&item, &rig);
-        assert!(cons.iter().any(|line| line.contains("Low frame rate")));
-        assert!(cons.iter().any(|line| line.contains("Built for AMD")));
-        assert!(cons.iter().any(|line| line.contains("No install recipe")));
+        assert!(cons.iter().any(|line| line.contains("帧率较低")));
+        assert!(cons.iter().any(|line| line.contains("适用于 AMD")));
+        assert!(cons.iter().any(|line| line.contains("暂无安装方案")));
     }
 
     #[test]
@@ -984,7 +984,7 @@ mod tests {
         let mut item = row("amd-only");
         item.gpu_labels = vec!["AMD".to_owned()];
         assert_eq!(fit(&item, &rig), 61);
-        assert!(fit_reason(&item, &rig, 61).contains("AMD-only build on your NVIDIA card"));
+        assert!(fit_reason(&item, &rig, 61).contains("仅支持 AMD，当前显卡为 NVIDIA"));
     }
 
     #[test]
@@ -1033,10 +1033,10 @@ mod tests {
         let mut item = row("slow");
         item.gpu_labels = vec!["NVIDIA".to_owned()];
         let reason = fit_reason(&item, &rig, 50);
-        assert!(reason.contains("under the 8 GB"), "{reason}");
+        assert!(reason.contains("低于多数移植版要求的 8 GB"), "{reason}");
         if cfg!(target_os = "linux") {
             item.platform = "linux".to_owned();
-            assert!(fit_reason(&item, &rig, 50).contains("native Linux build"));
+            assert!(fit_reason(&item, &rig, 50).contains("Linux 原生版本"));
         }
     }
 }

@@ -37,21 +37,20 @@ impl PlaySnapshot {
     /// Who is in this port and how it is rated (`MainWindow.LoadLiveAsync`).
     pub fn live_line(&self, id: &str) -> String {
         if self.board_ports.is_none() {
-            return "the board could not be reached".to_owned();
+            return "无法连接到社区看板".to_owned();
         }
         let port = self.board_port(id).cloned().unwrap_or_default();
         let playing = match port.playing {
-            ..=0 => "nobody in this port right now".to_owned(),
-            1 => "1 person in this port".to_owned(),
-            count => format!("{count} people in this port"),
+            ..=0 => "暂时无人游玩".to_owned(),
+            1 => "1 人在玩".to_owned(),
+            count => format!("{count} 人在玩"),
         };
         let reviews = match port.verdict {
             Some(verdict) if port.reviews > 0 => format!(
-                "{} review{} · {verdict:.1}/5",
-                port.reviews,
-                if port.reviews == 1 { "" } else { "s" }
+                "{} 条评价 · {verdict:.1}/5",
+                port.reviews
             ),
-            _ => "no reviews yet".to_owned(),
+            _ => "暂无评价".to_owned(),
         };
         format!("{playing}   ·   {reviews}")
     }
@@ -194,7 +193,7 @@ fn releases(cache: &Path) -> Vec<ReleaseItem> {
         .collect()
 }
 
-/// "2026-12-20T04:21:48Z" -> "20 Dec 2026".
+/// "2026-12-20T04:21:48Z" -> "2026年12月20日".
 fn short_date(raw: &str) -> String {
     if raw.len() < 10 || !raw.is_ascii() {
         return String::new();
@@ -202,12 +201,10 @@ fn short_date(raw: &str) -> String {
     let year = &raw[0..4];
     let month: usize = raw[5..7].parse().unwrap_or(0);
     let day: usize = raw[8..10].parse().unwrap_or(0);
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    match MONTHS.get(month.saturating_sub(1)) {
-        Some(name) => format!("{day} {name} {year}"),
-        None => String::new(),
+    if (1..=12).contains(&month) && (1..=31).contains(&day) {
+        format!("{year}年{month}月{day}日")
+    } else {
+        String::new()
     }
 }
 
@@ -217,7 +214,7 @@ mod tests {
 
     #[test]
     fn short_date_formats_iso_dates() {
-        assert_eq!(short_date("2026-12-20T04:21:48Z"), "20 Dec 2026");
+        assert_eq!(short_date("2026-12-20T04:21:48Z"), "2026年12月20日");
         assert_eq!(short_date("bad"), "");
     }
 
@@ -282,7 +279,7 @@ mod tests {
             vec!["v2.3.0", "v2.2.0"],
             "stable releases, newest first"
         );
-        assert_eq!(snapshot.releases[0].date, "20 Dec 2026");
+        assert_eq!(snapshot.releases[0].date, "2026年12月20日");
         assert_eq!(snapshot.releases[0].name, "Newest");
         assert_eq!(snapshot.releases[0].url, "https://x/release");
         assert_eq!(snapshot.releases[1].name, "Older");
@@ -293,7 +290,7 @@ mod tests {
     #[test]
     fn live_line_reads_the_board() {
         let mut snapshot = PlaySnapshot::default();
-        assert_eq!(snapshot.live_line("larp"), "the board could not be reached");
+        assert_eq!(snapshot.live_line("larp"), "无法连接到社区看板");
         snapshot.board_ports = Some(vec![crate::board::BoardPort {
             id: "larp".to_owned(),
             playing: 3,
@@ -303,11 +300,11 @@ mod tests {
         }]);
         assert_eq!(
             snapshot.live_line("LARP"),
-            "3 people in this port   ·   1 review · 4.0/5"
+            "3 人在玩   ·   1 条评价 · 4.0/5"
         );
         assert_eq!(
             snapshot.live_line("other"),
-            "nobody in this port right now   ·   no reviews yet"
+            "暂时无人游玩   ·   暂无评价"
         );
     }
 

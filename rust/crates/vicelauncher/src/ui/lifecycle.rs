@@ -149,8 +149,8 @@ impl LauncherApp {
                 vl_platform::desktop::set_window_visible(handle, false);
                 self.hidden_to_tray = true;
                 tray.notify(
-                    "ViceLauncher is still running",
-                    "Updates keep checking in the background. Open it from this icon, or choose Exit.",
+                    "ViceLauncher 仍在运行",
+                    "启动器会在后台检查更新。可通过此图标重新打开或选择“退出”。",
                 );
                 return false;
             }
@@ -276,17 +276,17 @@ impl LauncherApp {
                 .map_or_else(|| port.to_owned(), |row| row.name.clone());
             self.queue_dialog(
                 DialogState::confirm(
-                    format!("Review {name}"),
+                    format!("评价 {name}"),
                     format!(
-                        "You have run {name} {runs} times.\n\nWant to say how it ran? A review is one per port per day, and it shows the machine it ran on."
+                        "你已运行 {name} 共 {runs} 次。\n\n想分享运行体验吗？每个移植版每天可评价一次，评价会显示运行时的电脑配置。"
                     ),
-                    "Write a review",
+                    "撰写评价",
                     false,
                     DialogAction::OpenReview {
                         port_id: port.to_owned(),
                     },
                 )
-                .with_cancel("Not now"),
+                .with_cancel("暂时跳过"),
             );
         }
         cx.notify();
@@ -315,13 +315,13 @@ impl LauncherApp {
             self.set_setting(STAR_NEXT, json!(star_after(spent)), cx);
             self.queue_dialog(
                 DialogState::confirm(
-                    "Enjoying ViceLauncher?",
-                    "Please give it a star on GitHub. It is free, takes a few seconds and helps other people find it.",
-                    "Star on GitHub",
+                    "喜欢 ViceLauncher 吗？",
+                    "欢迎在 GitHub 上为项目加星。只需几秒钟，完全免费，还能让更多人找到它。",
+                    "在 GitHub 上加星",
                     false,
                     DialogAction::StarRepo,
                 )
-                .with_cancel("Not now")
+                .with_cancel("暂时跳过")
                 .with_never(STAR_NEVER),
             );
             cx.notify();
@@ -355,7 +355,7 @@ impl LauncherApp {
         self.away_from_game = true;
         self.show_main_window(cx);
         self.set_status(
-            "The game is waiting. Hold HOME for 5 seconds to go back.",
+            "游戏正在等待。长按 HOME 键 5 秒即可返回。",
             true,
             cx,
         );
@@ -366,9 +366,9 @@ impl LauncherApp {
     /// Why a queue of installs or updates cannot start now.
     pub(super) fn install_all_blocked(&self) -> Option<&'static str> {
         if self.running_port_id().is_some() || vl_services::install::session_open() {
-            Some("Stop the port first, then update.")
+            Some("请先停止正在运行的移植版，再更新。")
         } else if self.is_install_busy() {
-            Some("An install is already running; wait for it to finish.")
+            Some("正在安装，请等待安装完成。")
         } else {
             None
         }
@@ -383,7 +383,7 @@ impl LauncherApp {
         let (can, cannot): (Vec<_>, Vec<_>) = missing.partition(|row| row.recipe.is_some());
         if can.is_empty() {
             self.set_status(
-                "Every port that can be installed is already installed.",
+                "所有可安装的移植版均已安装。",
                 true,
                 cx,
             );
@@ -393,18 +393,18 @@ impl LauncherApp {
             String::new()
         } else {
             format!(
-                "\n\nSkipping {}: no repository or no install recipe.",
+                "\n\n将跳过 {}，因为缺少仓库或安装方案。",
                 count_text(cannot.len(), "port")
             )
         };
         let body = format!(
-            "Install {} one after another?\n\nEach one downloads or builds in turn; use the activity panel to skip the current port or stop the queue.{skipped}",
+            "要依次安装 {} 吗？\n\n程序会逐个下载或构建，你可以在任务面板中跳过当前移植版或停止队列。{skipped}",
             count_text(can.len(), "port")
         );
         self.queue_dialog(DialogState::confirm(
-            "Install all ports?",
+            "安装全部移植版？",
             body,
-            "Start installing",
+            "开始安装",
             false,
             DialogAction::InstallAll,
         ));
@@ -423,7 +423,7 @@ impl LauncherApp {
                 if announce {
                     let ok = app.deps.iter().filter(|item| item.ok).count();
                     app.set_status(
-                        format!("Dependencies checked: {ok}/{} ready", app.deps.len()),
+                        format!("依赖检查完成：{ok}/{} 项已就绪", app.deps.len()),
                         true,
                         cx,
                     );
@@ -513,7 +513,7 @@ mod tests {
 
     #[test]
     fn counts_read_naturally() {
-        assert_eq!(count_text(1, "port"), "1 port");
-        assert_eq!(count_text(4, "port"), "4 ports");
+        assert_eq!(count_text(1, "port"), "1 个移植版");
+        assert_eq!(count_text(4, "port"), "4 个移植版");
     }
 }

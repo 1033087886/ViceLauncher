@@ -1128,7 +1128,7 @@ impl LauncherApp {
                 .items_center()
                 .justify_center()
                 .active(|style| style.opacity(0.8))
-                .text_size(px(11.0))
+                .text_size(px(13.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(color))
                 .child(hover_layer)
@@ -1159,21 +1159,21 @@ impl LauncherApp {
 
         let checking_label = if self.tasks.contains_key("bg:update-check") {
             let installed = self.ports.rows.iter().filter(|row| row.installed).count();
-            Some(format!("Checking {installed} installed ports…"))
+            Some(format!("正在检查 {installed} 个已安装的移植版…"))
         } else if self.tasks.contains_key("updates") {
-            Some("Checking for updates…".to_owned())
+            Some("正在检查更新…".to_owned())
         } else if self
             .tasks
             .keys()
             .any(|task| task.starts_with("update-check:"))
         {
-            Some("Checking this port's repository…".to_owned())
+            Some("正在检查此移植版的仓库…".to_owned())
         } else {
             self.tasks.get("bg:ports-refresh").map(|task| {
-                if task.label.starts_with("Refreshing") {
-                    "Checking PortWatch…".to_owned()
+                if task.label.starts_with("正在刷新") {
+                    "正在检查 PortWatch…".to_owned()
                 } else {
-                    "Reading the port list…".to_owned()
+                    "正在读取移植版列表…".to_owned()
                 }
             })
         };
@@ -1200,8 +1200,8 @@ impl LauncherApp {
                 .map(vl_services::ports::ago_text)
                 .filter(|text| !text.is_empty())
             {
-                Some(ago) => format!("checked {ago}"),
-                None => "not checked yet".to_owned(),
+                Some(ago) => format!("{ago}检查过"),
+                None => "尚未检查".to_owned(),
             }
         };
         let mut check_host = div()
@@ -1237,9 +1237,9 @@ impl LauncherApp {
                 widgets::ghost_button_sized(
                     "header-update",
                     if self.update_screen.ready.is_some() {
-                        "Restart to update".to_owned()
+                        "重启并更新".to_owned()
                     } else {
-                        format!("Update launcher · {}", info.version)
+                        format!("更新启动器 · {}", info.version)
                     },
                     p,
                     11.5,
@@ -1255,7 +1255,7 @@ impl LauncherApp {
                 .into_any_element()
             });
         let stop_button: Option<AnyElement> = self.running_port_id().map(|port_id| {
-            widgets::danger_button("header-stop", "Stop", p)
+            widgets::danger_button("header-stop", "停止", p)
                 .mr(px(8.0))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.stop_port(&port_id, cx);
@@ -1344,18 +1344,18 @@ impl LauncherApp {
             if active.len() == 1 {
                 let title = active[0].title.trim();
                 if title.is_empty() {
-                    "1 TASK RUNNING".to_owned()
+                    "1 项任务进行中".to_owned()
                 } else {
                     title.to_uppercase()
                 }
             } else {
-                format!("{} TASKS RUNNING", active.len())
+                format!("{} 项任务进行中", active.len())
             }
         } else if let Some(last) = visible.last() {
             let prefix = match last.state {
-                super::actions::ActivityState::Done => "Done: ",
-                super::actions::ActivityState::Cancelled => "Cancelled: ",
-                super::actions::ActivityState::Failed => "Failed: ",
+                super::actions::ActivityState::Done => "已完成：",
+                super::actions::ActivityState::Cancelled => "已取消：",
+                super::actions::ActivityState::Failed => "失败：",
                 super::actions::ActivityState::Running => "",
             };
             format!("{prefix}{}", last.title).to_uppercase()
@@ -1370,7 +1370,7 @@ impl LauncherApp {
                 let only = active[0];
                 let position = match only.percent {
                     Some(percent) => format!("{percent:.0}%"),
-                    None => "Working…".to_owned(),
+                    None => "处理中…".to_owned(),
                 };
                 let detail = only.detail.trim();
                 percent_text = if detail.is_empty() {
@@ -1391,7 +1391,7 @@ impl LauncherApp {
                 indeterminate = known.is_empty();
                 overall = Some(avg.clamp(0.0, 100.0));
                 percent_text = if indeterminate {
-                    "Working…".to_owned()
+                    "处理中…".to_owned()
                 } else {
                     format!("{avg:.0}%")
                 };
@@ -1405,7 +1405,7 @@ impl LauncherApp {
                 .child(
                     widgets::ghost_button_sized(
                         "queue-pause",
-                        if paused { "Resume" } else { "Pause" },
+                        if paused { "继续" } else { "暂停" },
                         p,
                         11.0,
                         7.0,
@@ -1418,9 +1418,9 @@ impl LauncherApp {
                             paused.store(next, std::sync::atomic::Ordering::SeqCst);
                             this.set_status(
                                 if next {
-                                    "Queue paused. The install in flight is not interrupted."
+                                    "已暂停队列，正在进行的安装会继续。"
                                 } else {
-                                    "Queue resumed."
+                                    "已恢复队列。"
                                 },
                                 true,
                                 cx,
@@ -1430,7 +1430,7 @@ impl LauncherApp {
                     .pad_focus(),
                 )
                 .child(
-                    widgets::ghost_button_sized("queue-skip", "Skip", p, 11.0, 7.0, 2.0)
+                    widgets::ghost_button_sized("queue-skip", "跳过", p, 11.0, 7.0, 2.0)
                         .on_click(cx.listener({
                             let skip = queue.skip.clone();
                             move |this, _, _, cx| {
@@ -1440,19 +1440,19 @@ impl LauncherApp {
                                     return;
                                 }
                                 skip.store(true, std::sync::atomic::Ordering::SeqCst);
-                                this.set_status("Skipping the next port in the queue.", true, cx);
+                                this.set_status("将跳过队列中的下一个移植版。", true, cx);
                             }
                         }))
                         .pad_focus(),
                 )
                 .child(
-                    widgets::ghost_button_sized("queue-stop", "Stop", p, 11.0, 7.0, 2.0)
+                    widgets::ghost_button_sized("queue-stop", "停止", p, 11.0, 7.0, 2.0)
                         .on_click(cx.listener({
                             let stop = queue.stop.clone();
                             move |this, _, _, cx| {
                                 stop.store(true, std::sync::atomic::Ordering::SeqCst);
                                 this.set_status(
-                                    "Stopping the queue after the current port.",
+                                    "当前移植版处理完毕后将停止队列。",
                                     true,
                                     cx,
                                 );
@@ -1476,9 +1476,9 @@ impl LauncherApp {
                 widgets::ghost_button_sized(
                     "activity-toggle",
                     if self.activity_expanded {
-                        "Collapse"
+                        "收起"
                     } else {
-                        "Expand"
+                        "展开"
                     },
                     p,
                     11.0,
@@ -1539,13 +1539,13 @@ impl LauncherApp {
                 .flex_col();
             for activity in &visible {
                 let (status_text, status_color) = match activity.state {
-                    super::actions::ActivityState::Done => ("Done".to_owned(), p.muted),
-                    super::actions::ActivityState::Failed => ("Failed".to_owned(), p.danger),
-                    super::actions::ActivityState::Cancelled => ("Cancelled".to_owned(), p.muted),
+                    super::actions::ActivityState::Done => ("完成".to_owned(), p.muted),
+                    super::actions::ActivityState::Failed => ("失败".to_owned(), p.danger),
+                    super::actions::ActivityState::Cancelled => ("已取消".to_owned(), p.muted),
                     super::actions::ActivityState::Running => (
                         match activity.percent {
                             Some(percent) => format!("{percent:.0}%"),
-                            None => "Working…".to_owned(),
+                            None => "处理中…".to_owned(),
                         },
                         p.muted,
                     ),
@@ -1664,41 +1664,41 @@ impl LauncherApp {
         };
         let focused = super::pad::focused_id().unwrap_or_default();
         let select: SharedString = if focused.starts_with("port-row-") {
-            "Choose this port".into()
+            "选择此移植版".into()
         } else if focused == "port-launch" {
             self.shell
                 .selected_port
                 .as_ref()
                 .and_then(|id| self.ports.rows.iter().find(|row| &row.id == id))
                 .map(|row| format!("{} {}", self.port_primary_state(row).label, row.name))
-                .unwrap_or_else(|| "Press".to_owned())
+                .unwrap_or_else(|| "确认".to_owned())
                 .into()
         } else {
-            "Press".into()
+            "确认".into()
         };
         let mut items: Vec<(&'static str, SharedString)> =
-            vec![(keys.select, select), (keys.back, "Back".into())];
+            vec![(keys.select, select), (keys.back, "返回".into())];
         if self.open_dropdown.is_none() && self.launch_menu.is_none() {
             if super::pad::has_main() {
-                items.push((keys.main, "Go to main button".into()));
+                items.push((keys.main, "跳到主按钮".into()));
             }
             if self.modal_open() || self.port_screen_open() {
-                items.push((keys.done, "Done".into()));
+                items.push((keys.done, "完成".into()));
             }
             if !self.modal_open() && self.onboarding.is_none() {
-                items.push((keys.tabs, "Tabs".into()));
+                items.push((keys.tabs, "切换标签页".into()));
                 items.push((
                     keys.sections,
                     if matches!(self.shell.active_tab, Tab::Controllers | Tab::Settings) {
-                        "Pages"
+                        "切换页面"
                     } else {
-                        "Scroll a page"
+                        "翻页"
                     }
                     .into(),
                 ));
-                items.push((keys.settings, "Settings".into()));
+                items.push((keys.settings, "设置".into()));
             }
-            items.push(("Right stick", "Scroll".into()));
+            items.push(("右摇杆", "滚动".into()));
         }
         div()
             .min_h(px(32.0))
@@ -1727,11 +1727,11 @@ impl LauncherApp {
             .filter(|device| device.id != vl_services::controllers::demo::DEMO_ID)
             .count();
         let label = if real == 0 {
-            "Demo controller".to_owned()
+            "演示手柄".to_owned()
         } else if real == 1 {
-            "Controller connected".to_owned()
+            "已连接手柄".to_owned()
         } else {
-            format!("{real} controllers connected")
+            format!("已连接 {real} 个手柄")
         };
         Some(
             div()
@@ -1766,9 +1766,9 @@ impl LauncherApp {
         let (left, is_error) = if let Some(message) = &self.status_message {
             (message.text.clone(), !message.ok)
         } else if let Some(error) = &self.snapshot.catalog_error {
-            (format!("Catalogue: {error}"), true)
+            (format!("目录加载失败：{error}"), true)
         } else if let Some(error) = &self.snapshot.settings_error {
-            (format!("Settings: {error}"), true)
+            (format!("设置加载失败：{error}"), true)
         } else {
             // The number of ports and the last check are on the right.
             (String::new(), false)
@@ -1798,14 +1798,14 @@ impl LauncherApp {
                         div()
                             .id("status-find")
                             .role(Role::Button)
-                            .aria_label("Find anything")
+                            .aria_label("全局搜索")
                             .cursor_pointer()
                             .rounded(px(6.0))
                             .px(px(8.0))
                             .py(px(2.0))
                             .text_color(rgb(p.muted))
                             .hover(|style| style.bg(rgb(p.panel2)).text_color(rgb(p.text)))
-                            .child("Find anything  ·  Ctrl K")
+                            .child("全局搜索  ·  Ctrl K")
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_quick_find(cx)))
                             .pad_focus_ring(6.0),
                     )
@@ -1813,18 +1813,18 @@ impl LauncherApp {
                         div()
                             .id("status-suggest")
                             .role(Role::Button)
-                            .aria_label("Suggest")
+                            .aria_label("反馈建议")
                             .cursor_pointer()
                             .rounded(px(6.0))
                             .px(px(8.0))
                             .py(px(2.0))
                             .text_color(rgb(p.muted))
                             .hover(|style| style.bg(rgb(p.panel2)).text_color(rgb(p.text)))
-                            .child("Suggest")
+                            .child("反馈建议")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let url = format!("{}/issues/new", super::actions::REPO_URL);
                                 if let Err(error) = vl_platform::open_url(&url) {
-                                    this.show_info("Could not open the link", error);
+                                    this.show_info("无法打开链接", error);
                                     cx.notify();
                                 }
                             }))
@@ -1834,18 +1834,18 @@ impl LauncherApp {
                         div()
                             .id("status-star")
                             .role(Role::Button)
-                            .aria_label("Star on GitHub")
+                            .aria_label("在 GitHub 上加星")
                             .cursor_pointer()
                             .rounded(px(6.0))
                             .px(px(8.0))
                             .py(px(2.0))
                             .text_color(rgb(p.muted))
                             .hover(|style| style.bg(rgb(p.panel2)).text_color(rgb(p.text)))
-                            .child("★ Star on GitHub")
+                            .child("★ 在 GitHub 上加星")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Err(error) = vl_platform::open_url(super::actions::REPO_URL)
                                 {
-                                    this.show_info("Could not open the link", error);
+                                    this.show_info("无法打开链接", error);
                                     cx.notify();
                                 }
                             }))
@@ -1873,8 +1873,8 @@ fn catalog_tracker_text(settings: &vl_core::settings::Settings, rows: usize) -> 
         .map(vl_services::ports::ago_text)
         .filter(|text| !text.is_empty());
     match updated {
-        Some(ago) => format!("{rows} ports · checked {ago}"),
-        None => format!("{rows} ports · not checked yet"),
+        Some(ago) => format!("{rows} 个移植版 · {ago}检查过"),
+        None => format!("{rows} 个移植版 · 尚未检查"),
     }
 }
 
@@ -1916,7 +1916,7 @@ pub(super) fn window_controls_linux<T: 'static>(
     } else {
         "icons/win-maximize.svg"
     };
-    let max_label = if maximized { "Restore" } else { "Maximize" };
+    let max_label = if maximized { "还原" } else { "最大化" };
     let control = |id: &'static str, label: &'static str, icon: &'static str| {
         div()
             .id(id)
@@ -1941,7 +1941,7 @@ pub(super) fn window_controls_linux<T: 'static>(
         .gap(px(2.0))
         .pr(px(8.0))
         .child(
-            control("win-min", "Minimize", "icons/win-minimize.svg")
+            control("win-min", "最小化", "icons/win-minimize.svg")
                 .on_click(cx.listener(|_, _, window, _| window.minimize_window())),
         )
         .child(
@@ -1954,7 +1954,7 @@ pub(super) fn window_controls_linux<T: 'static>(
             div()
                 .id("win-close")
                 .role(Role::Button)
-                .aria_label("Close")
+                .aria_label("关闭")
                 .group("win-close")
                 .flex_none()
                 .w(px(40.0))
@@ -1989,7 +1989,7 @@ fn window_controls(p: &Palette, maximized: bool) -> Div {
     } else {
         "icons/win-maximize.svg"
     };
-    let max_label = if maximized { "Restore" } else { "Maximize" };
+    let max_label = if maximized { "还原" } else { "最大化" };
     div()
         .flex_none()
         .flex()
@@ -1999,7 +1999,7 @@ fn window_controls(p: &Palette, maximized: bool) -> Div {
         .child(window_control_button(
             "win-min",
             gpui::WindowControlArea::Min,
-            "Minimize",
+            "最小化",
             "icons/win-minimize.svg",
             p,
         ))
@@ -2014,7 +2014,7 @@ fn window_controls(p: &Palette, maximized: bool) -> Div {
             div()
                 .id("win-close")
                 .role(Role::Button)
-                .aria_label("Close")
+                .aria_label("关闭")
                 .window_control_area(gpui::WindowControlArea::Close)
                 .group("win-close")
                 .flex_none()
@@ -2119,9 +2119,9 @@ impl Render for LauncherApp {
             }
             window.set_window_title(
                 if self.onboarding.as_ref().is_some_and(|state| state.updated) {
-                    "ViceLauncher was updated"
+                    "ViceLauncher 已更新"
                 } else {
-                    "Set up ViceLauncher"
+                    "设置 ViceLauncher"
                 },
             );
             let body = super::onboarding::render(self, p, cx);

@@ -578,7 +578,7 @@ pub fn fit_gauge(score: Option<i32>, side: f32, p: &Palette) -> Div {
                 .line_height(px(12.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.muted))
-                .child("FIT"),
+                .child("适配"),
         )
 }
 

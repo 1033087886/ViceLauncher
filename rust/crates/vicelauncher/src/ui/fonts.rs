@@ -1,5 +1,4 @@
-//! Runtime UI font choice. WPF asks for "Segoe UI Variable Text, Segoe UI";
-//! pick the same family when the host has it, then fall back down the list.
+//! Prefer an installed Simplified Chinese UI family for the localized build.
 
 use std::sync::OnceLock;
 
@@ -13,6 +12,8 @@ pub fn init(names: &[String]) {
     // family here so weight selection stays inside the font family.
     #[cfg(target_os = "linux")]
     let ui = [
+        "Noto Sans CJK SC",
+        "Source Han Sans SC",
         "Segoe UI",
         "Liberation Sans",
         "DejaVu Sans",
@@ -32,7 +33,18 @@ pub fn init(names: &[String]) {
     .find(|family| has(family))
     .unwrap_or(".SystemUIFont");
     #[cfg(not(target_os = "linux"))]
-    let ui = if has("Segoe UI Variable Text") {
+    let ui = if let Some(family) = [
+        "Microsoft YaHei UI",
+        "微软雅黑 UI",
+        "Microsoft YaHei",
+        "微软雅黑",
+        "Noto Sans CJK SC",
+        "Source Han Sans SC",
+        "DengXian",
+        "SimHei",
+    ].into_iter().find(|family| has(family)) {
+        family
+    } else if has("Segoe UI Variable Text") {
         "Segoe UI Variable Text"
     } else if has("Segoe UI Variable") {
         "Segoe UI Variable"
@@ -43,7 +55,9 @@ pub fn init(names: &[String]) {
     };
     let _ = UI.set(ui.to_owned());
 
-    let mono = if has("Cascadia Mono") {
+    let mono = if has("Sarasa Mono SC") {
+        "Sarasa Mono SC"
+    } else if has("Cascadia Mono") {
         "Cascadia Mono"
     } else if has("Consolas") {
         "Consolas"

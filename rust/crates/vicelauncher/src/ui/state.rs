@@ -18,8 +18,8 @@ pub fn play_button_label(selected_title: Option<&str>) -> String {
         .map(str::trim)
         .filter(|title| !title.is_empty())
     {
-        Some(title) => format!("Play {title}"),
-        None => "Play".to_owned(),
+        Some(title) => format!("启动 {title}"),
+        None => "开始游戏".to_owned(),
     }
 }
 
@@ -47,17 +47,17 @@ pub fn port_subtitle(catalog: &Catalog, id: &str) -> String {
             .iter()
             .any(|recipe| recipe.id.eq_ignore_ascii_case(id.trim()))
         {
-            "Recipe in the catalogue".to_owned()
+            "目录中已有安装方案".to_owned()
         } else {
-            "Not in the loaded catalogue".to_owned()
+            "当前目录中没有此项".to_owned()
         };
     };
     if !runner.repo.trim().is_empty() {
-        format!("Catalogue entry · {}", runner.repo.trim())
+        format!("目录条目 · {}", runner.repo.trim())
     } else if !runner.approach.trim().is_empty() {
-        format!("Catalogue entry · {}", runner.approach.trim())
+        format!("目录条目 · {}", runner.approach.trim())
     } else {
-        "Catalogue entry".to_owned()
+        "目录条目".to_owned()
     }
 }
 
@@ -95,12 +95,12 @@ impl Tab {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Play => "PLAY",
-            Self::Ports => "PORTS",
-            Self::Mods => "MODS",
-            Self::Controllers => "INPUT",
-            Self::Statistics => "STATS",
-            Self::Settings => "SETTINGS",
+            Self::Play => "开始游戏",
+            Self::Ports => "移植版",
+            Self::Mods => "模组",
+            Self::Controllers => "手柄",
+            Self::Statistics => "游戏记录",
+            Self::Settings => "设置",
         }
     }
 
@@ -163,16 +163,16 @@ impl SettingsPage {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Home => "Settings",
-            Self::General => "General",
-            Self::Appearance => "Appearance",
-            Self::Accessibility => "Accessibility",
-            Self::Updates => "Updates",
-            Self::Runtime => "Runtime",
-            Self::Cache => "Cache",
-            Self::Saves => "Saves",
-            Self::Statistics => "Statistics",
-            Self::Advanced => "Advanced",
+            Self::Home => "设置",
+            Self::General => "常规",
+            Self::Appearance => "外观",
+            Self::Accessibility => "辅助功能",
+            Self::Updates => "更新",
+            Self::Runtime => "运行环境",
+            Self::Cache => "缓存",
+            Self::Saves => "存档",
+            Self::Statistics => "统计",
+            Self::Advanced => "高级",
         }
     }
 
@@ -279,13 +279,13 @@ impl ControllersPage {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Live => "Live view",
-            Self::Buttons => "Buttons",
-            Self::Sticks => "Sticks and triggers",
-            Self::Mouse => "Mouse control",
-            Self::Tilt => "Tilt control",
-            Self::Profiles => "Profiles",
-            Self::Setup => "Setup",
+            Self::Live => "实时查看",
+            Self::Buttons => "按键",
+            Self::Sticks => "摇杆和扳机",
+            Self::Mouse => "鼠标控制",
+            Self::Tilt => "体感控制",
+            Self::Profiles => "配置方案",
+            Self::Setup => "设置",
         }
     }
 }
@@ -298,7 +298,7 @@ mod tests {
     fn every_tab_id_label_and_alias_round_trips() {
         assert_eq!(
             Tab::ALL.map(|tab| tab.label()),
-            ["PLAY", "PORTS", "MODS", "INPUT", "STATS", "SETTINGS"]
+            ["开始游戏", "移植版", "模组", "手柄", "游戏记录", "设置"]
         );
         for tab in Tab::ALL {
             assert_eq!(Tab::from_setting(tab.id()), Some(tab));
@@ -340,11 +340,11 @@ mod tests {
 
     #[test]
     fn play_button_label_has_no_empty_state_title() {
-        assert_eq!(play_button_label(None), "Play");
-        assert_eq!(play_button_label(Some("  ")), "Play");
+        assert_eq!(play_button_label(None), "开始游戏");
+        assert_eq!(play_button_label(Some("  ")), "开始游戏");
         assert_eq!(
             play_button_label(Some(" larp-more-better ")),
-            "Play larp-more-better"
+            "启动 larp-more-better"
         );
     }
 
@@ -433,19 +433,19 @@ mod tests {
         assert_eq!(port_title(&catalog, "missing"), "missing");
         assert_eq!(
             port_subtitle(&catalog, "larp-more-better"),
-            "Catalogue entry · x/larp"
+            "目录条目 · x/larp"
         );
         assert_eq!(
             port_subtitle(&catalog, "bare"),
-            "Catalogue entry · Custom runner"
+            "目录条目 · Custom runner"
         );
         assert_eq!(
             port_subtitle(&catalog, "recipe-only"),
-            "Recipe in the catalogue"
+            "目录中已有安装方案"
         );
         assert_eq!(
             port_subtitle(&catalog, "missing"),
-            "Not in the loaded catalogue"
+            "当前目录中没有此项"
         );
     }
 
@@ -477,15 +477,15 @@ mod tests {
         assert_eq!(
             SettingsPage::ALL.map(|page| page.label()),
             [
-                "General",
-                "Appearance",
-                "Accessibility",
-                "Updates",
-                "Runtime",
-                "Cache",
-                "Saves",
-                "Statistics",
-                "Advanced"
+                "常规",
+                "外观",
+                "辅助功能",
+                "更新",
+                "运行环境",
+                "缓存",
+                "存档",
+                "统计",
+                "高级"
             ]
         );
         for page in SettingsPage::ALL {

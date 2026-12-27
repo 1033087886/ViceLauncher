@@ -141,7 +141,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         widgets::secondary_icon_button_sized(
                             SharedString::from(format!("toast-view-{seq}")),
                             "icons/eye.svg",
-                            "View",
+                            "查看",
                             p,
                             12.0,
                             12.0,
@@ -159,7 +159,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                         widgets::secondary_icon_button_sized(
                             SharedString::from(format!("toast-play-{seq}")),
                             "icons/play.svg",
-                            "Play",
+                            "开始游戏",
                             p,
                             12.0,
                             12.0,
@@ -176,7 +176,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     div()
                         .id(SharedString::from(format!("toast-close-{seq}")))
                         .role(Role::Button)
-                        .aria_label("Dismiss")
+                        .aria_label("关闭")
                         .cursor_pointer()
                         .p(px(4.0))
                         .rounded(px(6.0))

@@ -1,0 +1,80 @@
+name: ViceLauncher 简体中文便携版
+
+on:
+  push:
+    branches: [zh-CN-v3.0.2]
+    paths:
+      - '.github/workflows/windows-zh-cn.yml'
+      - 'rust/**'
+      - 'Data/**'
+      - 'Recipes/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-gnu
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up the Windows GNU toolchain
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component rustfmt
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target/release
+          key: windows-gnu-1.100.1-zh-v1-${{ hashFiles('rust/Cargo.lock') }}
+      - name: Format Rust sources
+        working-directory: rust
+        run: |
+          cargo fmt --all
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C .. diff --output=format.patch -- rust
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('format.patch') != ''
+        with:
+          name: rustfmt
+          path: format.patch
+          retention-days: 3
+      - name: Build Windows x64
+        working-directory: rust
+        run: cargo build --locked --release -p vicelauncher
+      - name: Assemble and check the portable build
+        shell: pwsh
+        run: |
+          $app = 'dist/win-x64'
+          New-Item -ItemType Directory -Force $app | Out-Null
+          Copy-Item rust/target/release/vicelauncher.exe "$app/ViceLauncher.exe"
+          Copy-Item -Recurse Recipes, Data $app
+          Copy-Item runners.json, game-builds.json, src/logo.png, src/logo-christmas.png, LICENSE $app
+          $version = (& "$app/ViceLauncher.exe" --version | Out-String).Trim()
+          if ($version -ne 'ViceLauncher 3.0.2') { throw "Unexpected version $version" }
+          $test = Start-Process "$app/ViceLauncher.exe" -ArgumentList '--selftest' -Wait -PassThru -WindowStyle Hidden
+          Get-Content "$env:LOCALAPPDATA/ViceLauncher/selftest.log"
+          if ($test.ExitCode -ne 0) { throw "Self-test failed ($($test.ExitCode))" }
+          $sha = (Get-FileHash "$app/ViceLauncher.exe").Hash
+          Write-Output "$version  SHA256 $sha"
+          @"
+          ViceLauncher 3.0.2 · 简体中文社区版（Windows x64）
+          完整解压后运行 ViceLauncher.exe。请将 Data、Recipes 和附带的资源文件保留在同一目录。
+          启动器使用原版的本地设置目录。上游发布的更新为原版，若要保留中文界面，请使用该汉化分支的新版。
+          基于 LuckyHead11/ViceLauncher v3.0.2，修改了界面文字、提示、字体和构建流程。
+          源码 https://github.com/$env:GITHUB_REPOSITORY/tree/$env:GITHUB_SHA
+          ViceLauncher.exe SHA256  $sha
+          "@ | Set-Content "$app/简体中文说明.txt" -Encoding utf8BOM
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ViceLauncher-3.0.2-zh-CN-portable-win-x64
+          path: dist/win-x64/
+          if-no-files-found: error
+          retention-days: 30

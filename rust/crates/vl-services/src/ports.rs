@@ -397,7 +397,7 @@ pub(crate) fn launcher_file() -> Result<PathBuf, String> {
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .or_else(|| std::env::current_exe().ok())
-        .ok_or_else(|| "ViceLauncher could not find its own executable.".to_owned())
+        .ok_or_else(|| "找不到 ViceLauncher 自身的可执行文件。".to_owned())
 }
 
 /// Puts "Play <name>" on the desktop; it starts the port through this launcher.
@@ -1866,7 +1866,7 @@ fn apply_state(row: &mut PortRow, workspace: &Path) {
     row.shaders_prepared = !get_text(&value, "shadersPreparedFor").is_empty();
 }
 
-/// "just now", "12 min ago", "5 h ago" or "2 d ago" from an ISO-8601 UTC timestamp.
+/// "刚刚", "12 min ago", "5 h ago" or "2 d ago" from an ISO-8601 UTC timestamp.
 pub fn ago_text(raw: &str) -> String {
     let Some(at) = parse_utc_seconds(raw) else {
         return String::new();
@@ -1877,13 +1877,13 @@ pub fn ago_text(raw: &str) -> String {
         .unwrap_or(0);
     let span = (now - at).max(0);
     if span < 60 {
-        "just now".to_owned()
+        "刚刚".to_owned()
     } else if span < 3600 {
-        format!("{} min ago", span / 60)
+        format!("{} 分钟前", span / 60)
     } else if span < 86400 {
-        format!("{} h ago", span / 3600)
+        format!("{} 小时前", span / 3600)
     } else {
-        format!("{} d ago", span / 86400)
+        format!("{} 天前", span / 86400)
     }
 }
 

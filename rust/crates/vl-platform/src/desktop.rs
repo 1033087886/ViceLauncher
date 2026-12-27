@@ -385,11 +385,11 @@ mod win_tray {
 
     fn show_menu(window: HWND) -> Option<TrayCommand> {
         let items = [
-            (1, "Open ViceLauncher"),
-            (2, "Check for updates"),
-            (3, "Update all ports"),
+            (1, "打开 ViceLauncher"),
+            (2, "检查更新"),
+            (3, "更新所有移植版"),
             (0, ""),
-            (4, "Exit"),
+            (4, "退出"),
         ];
         // SAFETY: the menu is created and destroyed here, and AppendMenuW copies each label.
         let picked = unsafe {

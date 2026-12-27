@@ -27,9 +27,9 @@ pub struct Palette {
 
 /// Appearance options in menu order, including the desktop-following System choice.
 pub const THEME_OPTIONS: [(&str, &str); 14] = [
-    ("dark", "Dark"),
-    ("light", "Light"),
-    ("system", "System"),
+    ("dark", "深色"),
+    ("light", "浅色"),
+    ("system", "跟随系统"),
     ("nord", "Nord"),
     ("tokyo", "Tokyo Night"),
     ("catppuccin", "Catppuccin Mocha"),
@@ -47,7 +47,7 @@ pub const THEME_OPTIONS: [(&str, &str); 14] = [
 pub const PALETTES: [Palette; 13] = [
     Palette {
         id: "dark",
-        name: "Dark",
+        name: "深色",
         dark: true,
         window: 0x111316,
         panel: 0x171A1E,
@@ -70,7 +70,7 @@ pub const PALETTES: [Palette; 13] = [
     },
     Palette {
         id: "light",
-        name: "Light",
+        name: "浅色",
         dark: false,
         window: 0xF7F7F5,
         panel: 0xFFFFFF,
@@ -484,8 +484,8 @@ mod tests {
         assert_eq!(
             rows,
             vec![
-                ("dark", "Dark", true),
-                ("light", "Light", false),
+                ("dark", "深色", true),
+                ("light", "浅色", false),
                 ("nord", "Nord", true),
                 ("tokyo", "Tokyo Night", true),
                 ("catppuccin", "Catppuccin Mocha", true),
@@ -500,7 +500,7 @@ mod tests {
             ]
         );
         assert_eq!(THEME_OPTIONS.len(), 14);
-        assert!(THEME_OPTIONS.contains(&("system", "System")));
+        assert!(THEME_OPTIONS.contains(&("system", "跟随系统")));
         for (id, _) in THEME_OPTIONS {
             assert!(PALETTES.iter().any(|palette| palette.id == id) || id == "system");
         }
