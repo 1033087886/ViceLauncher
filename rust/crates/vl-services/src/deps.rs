@@ -407,7 +407,7 @@ fn dxc_candidates() -> Vec<PathBuf> {
     let named = std::env::var_os("DXC")
         .map(PathBuf::from)
         .filter(|path| path.is_file());
-    let local = vl_platform::app_local_root().join("tools/dxc/bin/dxc");
+    let local = vl_platform::app_local_root().join("tools/dxc/dxc");
     named
         .into_iter()
         .chain([PathBuf::from("dxc")])
@@ -822,7 +822,7 @@ fn install_dxc(progress: &Reporter) -> Result<String, String> {
     ))
 }
 
-/// Keeps the archive's own folders: the program looks for its library in `../lib`.
+/// Unpacks the release and adds a small script, `dxc`, that starts the program with its library.
 #[cfg(not(target_os = "windows"))]
 fn extract_dxc(archive: &std::path::Path, folder: &std::path::Path) -> Result<(), String> {
     let _ = fs::remove_dir_all(folder);
@@ -835,14 +835,27 @@ fn extract_dxc(archive: &std::path::Path, folder: &std::path::Path) -> Result<()
         .stdin(Stdio::null())
         .output()
         .map_err(|error| format!("tar could not be started: {error}"))?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        Err(format!(
+    if !output.status.success() {
+        return Err(format!(
             "The DirectX Shader Compiler could not be unpacked: {}",
             String::from_utf8_lossy(&output.stderr).trim()
-        ))
+        ));
     }
+    // Releases have had both layouts, and not every one finds its library by itself.
+    let sub = ["", "/x64"]
+        .into_iter()
+        .find(|sub| folder.join(format!("bin{sub}/dxc")).is_file())
+        .ok_or("The DirectX Shader Compiler download did not carry bin/dxc.")?;
+    let script = folder.join("dxc");
+    let text = format!(
+        "#!/bin/sh\nhere=$(dirname \"$(readlink -f \"$0\")\")\nLD_LIBRARY_PATH=\"$here/lib{sub}\" exec \"$here/bin{sub}/dxc\" \"$@\"\n"
+    );
+    fs::write(&script, text)
+        .and_then(|()| {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o755))
+        })
+        .map_err(|error| format!("{}: {error}", script.display()))
 }
 
 #[cfg(target_os = "windows")]
@@ -941,6 +954,41 @@ mod tests {
             "--silent",
         ] {
             assert!(args.iter().any(|arg| arg == flag), "missing {flag}");
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn the_linux_shader_compiler_starts_from_either_layout() {
+        for sub in ["", "/x64"] {
+            let root = std::env::temp_dir().join(format!(
+                "vl-dxc-test-{}{}",
+                std::process::id(),
+                sub.replace('/', "-")
+            ));
+            let bin = root.join(format!("src/bin{sub}"));
+            fs::create_dir_all(&bin).unwrap();
+            let program = "#!/bin/sh\necho \"$LD_LIBRARY_PATH $1\"\n";
+            fs::write(bin.join("dxc"), program).unwrap();
+            let shell = |line: &str| {
+                let status = std::process::Command::new("sh")
+                    .args(["-c", line])
+                    .current_dir(&root)
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "{line}");
+            };
+            shell(&format!(
+                "chmod +x src/bin{sub}/dxc && tar -czf dxc.tar.gz -C src bin"
+            ));
+            let folder = root.join("my tools");
+            extract_dxc(&root.join("dxc.tar.gz"), &folder).unwrap();
+            let line = probe(&folder.join("dxc").to_string_lossy(), &["two words"]).unwrap();
+            assert!(
+                line.ends_with(&format!("my tools/lib{sub} two words")),
+                "{line}"
+            );
+            fs::remove_dir_all(&root).unwrap();
         }
     }
 
