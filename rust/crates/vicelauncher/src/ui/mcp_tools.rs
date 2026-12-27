@@ -506,6 +506,12 @@ impl LauncherApp {
                 }
                 self.mcp_show(&row.id, cx);
                 self.launch_port(&row.id, no_mods, cx);
+                if !self.tasks.contains_key(&format!("launch:{}", row.id)) {
+                    return Err(
+                        "Not started: ViceLauncher is asking the player something first."
+                            .to_owned(),
+                    );
+                }
                 dump(
                     &json!({"started": true, "port": row.id, "no_mods": no_mods, "message": format!("Launch started for {}.", row.name)}),
                 )

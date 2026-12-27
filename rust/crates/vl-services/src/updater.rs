@@ -16,6 +16,8 @@ use vl_core::settings::Settings;
 
 /// The launcher's own repository, the same constant `AppUpdater.Repo` uses.
 pub const APP_REPO: &str = "LuckyHead11/ViceLauncher";
+/// The copy of the repository that is asked when GitHub does not answer.
+const APP_MIRROR: &str = "https://git.gtahub.st";
 
 #[derive(Debug, Clone, Default)]
 pub struct AppUpdateInfo {
@@ -118,13 +120,62 @@ pub fn legacy_page() -> String {
 }
 
 fn app_release(settings: &Settings, which: &str) -> Result<AppUpdateInfo, String> {
-    let url = format!("https://api.github.com/repos/{APP_REPO}/releases/{which}");
-    let root = match net::get_json(&url, Some(settings)) {
-        Ok(value) => value,
-        // GitHub answers 404 when a repository has no published release yet.
-        Err(error) if error.contains("HTTP 404") => return Ok(AppUpdateInfo::default()),
-        Err(error) => return Err(error),
+    app_release_from(which, |url| net::get_json(url, Some(settings)))
+}
+
+/// GitHub first. When that fails in any way, a removed repository included, the copy on GTA HUB.
+fn app_release_from(
+    which: &str,
+    ask: impl Fn(&str) -> Result<Value, String>,
+) -> Result<AppUpdateInfo, String> {
+    let github = format!("https://api.github.com/repos/{APP_REPO}/releases/{which}");
+    let error = match ask(&github) {
+        Ok(root) => return Ok(app_release_info(&root)),
+        Err(error) => error,
     };
+    let mirror = format!("{APP_MIRROR}/api/v1/repos/{APP_REPO}");
+    if let Ok(root) = ask(&format!("{mirror}/releases/{which}")) {
+        let info = app_release_info(&root);
+        if !info.version.is_empty() {
+            return Ok(info);
+        }
+    }
+    // The copy always has the tags, but not always the files. A tag still tells that there is a
+    // newer version, and its page is offered instead of a download.
+    if which == "latest"
+        && let Ok(tags) = ask(&format!("{mirror}/tags?limit=50"))
+        && let Some(tag) = newest_tag(&tags)
+    {
+        return Ok(AppUpdateInfo {
+            available: is_app_update(&tag),
+            page_url: format!("{APP_MIRROR}/{APP_REPO}/src/tag/{tag}"),
+            name: format!("ViceLauncher {}", normalize_tag(&tag)),
+            version: tag,
+            ..AppUpdateInfo::default()
+        });
+    }
+    Err(error)
+}
+
+fn newest_tag(tags: &Value) -> Option<String> {
+    tags.as_array()?
+        .iter()
+        .filter_map(|tag| tag.get("name").and_then(Value::as_str))
+        .filter(|name| {
+            name.strip_prefix('v')
+                .is_some_and(|rest| rest.split('.').all(|part| part.parse::<u32>().is_ok()))
+        })
+        .max_by_key(|name| version_parts(name))
+        .map(str::to_owned)
+}
+
+/// A development build is numbered below every published version, and those are still the older
+/// client: offering one would replace this program with it.
+fn is_app_update(tag: &str) -> bool {
+    env!("CARGO_PKG_VERSION_PRE").is_empty() && version_newer(tag, env!("CARGO_PKG_VERSION"))
+}
+
+fn app_release_info(root: &Value) -> AppUpdateInfo {
     let tag = root
         .get("tag_name")
         .and_then(Value::as_str)
@@ -132,12 +183,12 @@ fn app_release(settings: &Settings, which: &str) -> Result<AppUpdateInfo, String
         .trim()
         .to_owned();
     if tag.is_empty() {
-        return Ok(AppUpdateInfo::default());
+        return AppUpdateInfo::default();
     }
-    let assets = parse_app_assets(&root);
+    let assets = parse_app_assets(root);
     let in_appimage = std::env::var_os("APPIMAGE").is_some_and(|value| !value.is_empty());
     let Some(picked) = select_app_asset(&assets, cfg!(target_os = "linux"), in_appimage) else {
-        return Ok(AppUpdateInfo::default());
+        return AppUpdateInfo::default();
     };
     let name = root
         .get("name")
@@ -156,12 +207,8 @@ fn app_release(settings: &Settings, which: &str) -> Result<AppUpdateInfo, String
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| format!("https://github.com/{APP_REPO}/releases"));
-    // A development build is numbered below every published version, and those are still the older
-    // client: offering one would replace this program with it.
-    let available =
-        env!("CARGO_PKG_VERSION_PRE").is_empty() && version_newer(&tag, env!("CARGO_PKG_VERSION"));
-    Ok(AppUpdateInfo {
-        available,
+    AppUpdateInfo {
+        available: is_app_update(&tag),
         version: tag,
         name,
         notes,
@@ -170,7 +217,7 @@ fn app_release(settings: &Settings, which: &str) -> Result<AppUpdateInfo, String
         asset_url: picked.url,
         size: picked.size,
         digest: picked.digest,
-    })
+    }
 }
 
 pub fn download_app_update(
@@ -1572,6 +1619,62 @@ mod tests {
             size,
             digest: None,
         }
+    }
+
+    #[test]
+    fn the_update_check_asks_gta_hub_when_github_fails() {
+        let release = |tag: &str, host: &str| {
+            serde_json::json!({"tag_name": tag, "assets": [
+                {"name": "ViceLauncher-Setup-99.0.0.exe", "browser_download_url": format!("https://{host}/setup.exe"), "size": 5},
+                {"name": "ViceLauncher-99.0.0-linux-x86_64.tar.gz", "browser_download_url": format!("https://{host}/linux.tar.gz"), "size": 5}
+            ]})
+        };
+        let down = || Err::<Value, _>("HTTP 503".to_owned());
+        let hub = |url: &str| url.starts_with("https://git.gtahub.st/api/v1/repos/LuckyHead11/");
+
+        // GitHub answers: nobody else is asked.
+        let info = app_release_from("latest", |url| {
+            assert!(!hub(url));
+            Ok(release("v99.0.0", "github.com"))
+        });
+        assert!(info.unwrap().asset_url.starts_with("https://github.com/"));
+
+        let info = app_release_from("latest", |url| match url {
+            _ if hub(url) => Ok(release("v99.0.0", "git.gtahub.st")),
+            _ => down(),
+        })
+        .unwrap();
+        assert!(info.available && info.asset_url.starts_with("https://git.gtahub.st/"));
+
+        // Tags without files: the version is known, and there is a page instead of a download.
+        let tags = |names: &'static [&'static str]| {
+            move |url: &str| {
+                if url.contains("/tags?") {
+                    Ok(names
+                        .iter()
+                        .map(|name| serde_json::json!({"name": name}))
+                        .collect())
+                } else {
+                    Err("HTTP 404".to_owned())
+                }
+            }
+        };
+        let info = app_release_from("latest", tags(&["v2.6.5", "v99.10.0", "v99.9.0", "vtest"]));
+        let info = info.unwrap();
+        assert!(info.available && info.asset_url.is_empty());
+        assert_eq!(info.version, "v99.10.0");
+        assert!(info.page_url.ends_with("/src/tag/v99.10.0"));
+        assert!(
+            !app_release_from("latest", tags(&["v2.6.5"]))
+                .unwrap()
+                .available
+        );
+        assert!(app_release_from("tags/v2.6.5", tags(&["v2.6.5"])).is_err());
+
+        assert_eq!(
+            app_release_from("latest", |_| down()).unwrap_err(),
+            "HTTP 503"
+        );
     }
 
     #[test]

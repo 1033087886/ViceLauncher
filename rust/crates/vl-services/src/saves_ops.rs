@@ -21,28 +21,193 @@ pub fn save_dir(
     catalog: &Catalog,
     port_id: &str,
 ) -> PathBuf {
-    let id = port_id.trim();
-    if let Some(overrides) = settings.raw("saveOverrides").and_then(Value::as_object)
-        && let Some(custom) = overrides
-            .iter()
-            .find_map(|(key, value)| {
-                key.eq_ignore_ascii_case(id)
-                    .then(|| value.as_str())
-                    .flatten()
-            })
-            .map(str::trim)
-            .filter(|custom| !custom.is_empty())
-    {
-        return absolute_path(&store::expand_save_env(
-            &store::port_dir(local_root, settings, id),
-            custom,
-        ));
-    }
+    folder_for(
+        local_root,
+        settings,
+        port_id,
+        recipe_for(catalog, port_id.trim()),
+    )
+}
 
-    let relative = recipe_for(catalog, id)
-        .map(|recipe| recipe.saves.trim())
-        .filter(|saves| !saves.is_empty())
-        .unwrap_or("game/Saves");
+/// The save folder picked by the player for a port, if any.
+pub fn chosen_save_folder(
+    local_root: &Path,
+    settings: &Settings,
+    port_id: &str,
+) -> Option<PathBuf> {
+    let id = port_id.trim();
+    let custom = settings
+        .raw("saveOverrides")
+        .and_then(Value::as_object)?
+        .iter()
+        .find_map(|(key, value)| {
+            key.eq_ignore_ascii_case(id)
+                .then(|| value.as_str())
+                .flatten()
+        })
+        .map(str::trim)
+        .filter(|custom| !custom.is_empty())?;
+    Some(absolute_path(&store::expand_save_env(
+        &store::port_dir(local_root, settings, id),
+        custom,
+    )))
+}
+
+/// The variable that makes a port use another data folder (recipe `dataEnv`).
+fn data_env(recipe: &Recipe) -> Option<&str> {
+    recipe.extra.get("dataEnv").and_then(Value::as_str)
+}
+
+/// The data folder above `<title id>/saves`.
+fn data_folder(saves: &Path) -> Option<&Path> {
+    let title = saves.parent()?;
+    let named = |path: &Path, name: &str| {
+        path.file_name()
+            .is_some_and(|found| found.eq_ignore_ascii_case(name))
+    };
+    (named(saves, "saves") && named(title, "7952987A"))
+        .then(|| title.parent())
+        .flatten()
+}
+
+/// What to tell a port so that it really uses the save folder the player picked: its variable
+/// and the data folder. `Err` when the port cannot be told.
+pub fn chosen_data_folder(
+    local_root: &Path,
+    settings: &Settings,
+    port_id: &str,
+    recipe: &Recipe,
+) -> Option<Result<(String, PathBuf), String>> {
+    let chosen = chosen_save_folder(local_root, settings, port_id)?;
+    Some(match (data_env(recipe), data_folder(&chosen)) {
+        (Some(key), Some(data)) => Ok((key.to_owned(), data.to_path_buf())),
+        (None, _) => Err(
+            "This port has no setting for its save folder, so it keeps using its own.".to_owned(),
+        ),
+        (_, None) => Err(format!(
+            "The port keeps using its own save folder: the one you picked has to end in {}.",
+            Path::new("7952987A").join("saves").display()
+        )),
+    })
+}
+
+/// The port's own save folder, when it has newer saves than the folder the player picked and the
+/// player was not asked about them yet. Up to 3.0.0 a picked folder never reached the port, so
+/// what was played since is in the port's own one.
+pub fn saves_left_behind(
+    local_root: &Path,
+    settings: &Settings,
+    port_id: &str,
+    recipe: &Recipe,
+) -> Option<PathBuf> {
+    chosen_data_folder(local_root, settings, port_id, recipe)?.ok()?;
+    let chosen = chosen_save_folder(local_root, settings, port_id)?;
+    let own = own_folder(local_root, settings, port_id, Some(recipe));
+    let asked = settings
+        .raw("saveFolderAsked")
+        .and_then(|asked| asked.get(port_id.trim()))
+        .and_then(Value::as_str)
+        .is_some_and(|asked| same_path(Path::new(asked), &chosen));
+    (!asked && !same_path(&own, &chosen) && newest_file(&own) > newest_file(&chosen)).then_some(own)
+}
+
+fn newest_file(dir: &Path) -> Option<SystemTime> {
+    collect_files(dir)
+        .ok()?
+        .into_iter()
+        .filter_map(|(_, path)| fs::metadata(path).ok()?.modified().ok())
+        .max()
+}
+
+/// Remembers that the player was asked about the saves left in the port's own folder, for the
+/// folder picked now. `asked: false` forgets it.
+pub fn set_asked_about_saves(
+    local_root: &Path,
+    port_id: &str,
+    asked: bool,
+) -> Result<Settings, String> {
+    let id = port_id.trim();
+    store::update_settings(local_root, |settings| {
+        let mut all = settings
+            .raw("saveFolderAsked")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        all.remove(id);
+        if asked && let Some(chosen) = chosen_save_folder(local_root, settings, id) {
+            all.insert(id.to_owned(), json!(chosen.to_string_lossy()));
+        }
+        settings.set("saveFolderAsked", Value::Object(all));
+    })
+    .map_err(|error| error.to_string())
+}
+
+/// Where a port keeps its saves: the folder the player picked, else the one the port itself uses.
+pub(crate) fn folder_for(
+    local_root: &Path,
+    settings: &Settings,
+    port_id: &str,
+    recipe: Option<&Recipe>,
+) -> PathBuf {
+    chosen_save_folder(local_root, settings, port_id)
+        .unwrap_or_else(|| own_folder(local_root, settings, port_id, recipe))
+}
+
+/// The folder the port uses when nobody tells it otherwise.
+fn own_folder(
+    local_root: &Path,
+    settings: &Settings,
+    port_id: &str,
+    recipe: Option<&Recipe>,
+) -> PathBuf {
+    let id = port_id.trim();
+    let resolve = |saves: &str| recipe_folder(local_root, settings, id, saves);
+    let Some(recipe) = recipe else {
+        return resolve("");
+    };
+    // The port's own data folder option.
+    if let Some(key) = data_env(recipe) {
+        let options = store::load_options(local_root, settings, id);
+        let text = |key: &str| options.get(key).and_then(Value::as_str).map(str::trim);
+        if text(key) == Some("1")
+            && let Some(data) = text(&format!("{key}:value"))
+            && Path::new(data).is_absolute()
+        {
+            return normalize_absolute(&Path::new(data).join("7952987A").join("saves"));
+        }
+    }
+    // Folders the port prefers as soon as their data folder is there.
+    for first in recipe
+        .extra
+        .get("savesFirst")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        let folder = resolve(first);
+        if data_folder(&folder).is_some_and(Path::is_dir) {
+            return folder;
+        }
+    }
+    let folder = resolve(&recipe.saves);
+    // An older place the port keeps using while only that one has saves.
+    if let Some(kept) = recipe.extra.get("savesKept").and_then(Value::as_str)
+        && !has_files(&folder)
+    {
+        let kept = resolve(kept);
+        if has_files(&kept) {
+            return kept;
+        }
+    }
+    folder
+}
+
+fn recipe_folder(local_root: &Path, settings: &Settings, id: &str, saves: &str) -> PathBuf {
+    let relative = match saves.trim() {
+        "" => "game/Saves",
+        saves => saves,
+    };
     if relative.contains('%')
         || relative.contains('$')
         || relative.starts_with('~')
@@ -1741,6 +1906,93 @@ mod tests {
             write_normalized(&empty, &root.join("out.zip")),
             Err("That archive is empty.".to_owned())
         );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn save_dir_follows_the_folder_the_port_really_uses() {
+        let root = temp_root("savesreal");
+        let workspace = root.join("ports");
+        let settings = settings_for(&workspace);
+        let mut catalog = catalog_for(&[("demo", "app/new/7952987A/saves", "Demo")]);
+        let recipe = catalog
+            .recipes
+            .iter_mut()
+            .chain(catalog.runners.iter_mut().map(|runner| &mut runner.recipe))
+            .find(|recipe| recipe.id == "demo")
+            .unwrap();
+        for (key, value) in [
+            ("savesFirst", json!(["app/data/7952987A/saves"])),
+            ("savesKept", json!("app/old/7952987A/saves")),
+            ("dataEnv", json!("DEMO_DATA_DIR")),
+        ] {
+            recipe.extra.insert(key.to_owned(), value);
+        }
+        let recipe = recipe.clone();
+        let port = normalize_absolute(&workspace.join("demo"));
+        let at = |name: &str| port.join("app").join(name).join("7952987A").join("saves");
+        let found = |settings: &Settings| save_dir(&root, settings, &catalog, "demo");
+        assert_eq!(found(&settings), at("new"));
+
+        fs::create_dir_all(at("old")).unwrap();
+        assert_eq!(found(&settings), at("new"));
+        fs::write(at("old").join("slot"), b"x").unwrap();
+        assert_eq!(found(&settings), at("old"));
+        fs::create_dir_all(at("new")).unwrap();
+        fs::write(at("new").join("slot"), b"x").unwrap();
+        assert_eq!(found(&settings), at("new"));
+        fs::create_dir_all(port.join("app/data")).unwrap();
+        assert_eq!(found(&settings), at("data"));
+
+        let data = root.join("mine");
+        let options = json!({"DEMO_DATA_DIR": "1", "DEMO_DATA_DIR:value": data.to_string_lossy()});
+        store::save_options(&root, &settings, "demo", options.as_object().unwrap()).unwrap();
+        assert_eq!(
+            found(&settings),
+            normalize_absolute(&data.join("7952987A").join("saves"))
+        );
+
+        let pick = |folder: &Path| {
+            Settings::parse(
+                &json!({
+                    "workspaceRoot": workspace.to_string_lossy(),
+                    "saveOverrides": {"demo": folder.to_string_lossy()}
+                })
+                .to_string(),
+            )
+            .unwrap()
+        };
+        assert!(chosen_data_folder(&root, &settings, "demo", &recipe).is_none());
+        let chosen = pick(&root.join("other/7952987A/saves"));
+        assert_eq!(
+            chosen_data_folder(&root, &chosen, "demo", &recipe),
+            Some(Ok((
+                "DEMO_DATA_DIR".to_owned(),
+                normalize_absolute(&root.join("other"))
+            )))
+        );
+        // Newer saves in the port's own folder are offered once per picked folder.
+        let left = |settings: &Settings| saves_left_behind(&root, settings, "demo", &recipe);
+        let own = data.join("7952987A").join("saves");
+        assert_eq!(left(&chosen), None);
+        fs::create_dir_all(&own).unwrap();
+        fs::write(own.join("slot"), b"new").unwrap();
+        assert_eq!(left(&chosen), Some(normalize_absolute(&own)));
+        fs::write(root.join("settings.json"), chosen.to_json_pretty()).unwrap();
+        let asked = set_asked_about_saves(&root, "demo", true).unwrap();
+        assert_eq!(left(&asked), None);
+        let again = set_asked_about_saves(&root, "demo", false).unwrap();
+        assert!(left(&again).is_some());
+        import_saves(&root, &again, &catalog, "demo", &own, &reporter()).unwrap();
+        assert_eq!(left(&again), None);
+        assert!(own.join("slot").is_file());
+        assert!(root.join("other/7952987A/saves/slot").is_file());
+
+        let odd = pick(&root.join("other"));
+        assert!(matches!(
+            chosen_data_folder(&root, &odd, "demo", &recipe),
+            Some(Err(_))
+        ));
         let _ = fs::remove_dir_all(root);
     }
 

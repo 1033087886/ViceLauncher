@@ -163,7 +163,8 @@
       },
       "notes": "Builds from source with Rust and MSVC build tools, so the first install takes a while. The Series X profile is used at launch; the runtime pretranslates shaders itself when the cache is cold, and Prepare shaders does the same scan ahead of time. Its README reports RDNA2 world-load resets on Windows 11 that need a relay-mode override, so NVIDIA is the tested path. Development was paused by its author on 27 November 2026.",
       "homepage": "https://git.gtahub.st/github/TaynanGT--Vice-Tay",
-      "saves": "%LOCALAPPDATA%/vice-tay/data/7952987A/saves"
+      "saves": "%LOCALAPPDATA%/vice-tay/data/7952987A/saves",
+      "dataEnv": "VICE_TAY_DATA_DIR"
     }
   },
   {
@@ -761,7 +762,8 @@
         "exe": "game\\darner.exe",
         "args": "preload \"{game}\\game_scarlett_master.exe\" --used"
       },
-      "saves": "%LOCALAPPDATA%/darner/data/7952987A/saves"
+      "saves": "%LOCALAPPDATA%/darner/data/7952987A/saves",
+      "dataEnv": "DARNER_DATA_DIR"
     }
   },
   {
@@ -1040,7 +1042,8 @@
         }
       ],
       "vram": 6,
-      "saves": "%LOCALAPPDATA%/victory/data/7952987A/saves"
+      "saves": "%LOCALAPPDATA%/victory/data/7952987A/saves",
+      "dataEnv": "VICTORY_DATA_DIR"
     }
   },
   {
@@ -1774,6 +1777,8 @@
         }
       ],
       "saves": "%LOCALAPPDATA%/larp/data/7952987A/saves",
+      "savesFirst": ["app/data/7952987A/saves"],
+      "dataEnv": "LARP_DATA_DIR",
       "flags": [
         {
           "key": "VODKA_PROFILE",
@@ -5559,6 +5564,8 @@
         }
       ],
       "saves": "%LOCALAPPDATA%/larp/data/7952987A/saves",
+      "savesFirst": ["app/data/7952987A/saves"],
+      "dataEnv": "LARP_DATA_DIR",
       "links": [
         {
           "label": "Vodka Continued releases and notes",
@@ -7133,6 +7140,8 @@
         }
       ],
       "saves": "%LOCALAPPDATA%/larp/data/7952987A/saves",
+      "savesFirst": ["app/data/7952987A/saves"],
+      "dataEnv": "LARP_DATA_DIR",
       "links": [
         {
           "label": "Tequila releases and notes",
@@ -8571,6 +8580,8 @@
         }
       ],
       "saves": "%LOCALAPPDATA%/VIctorySuspect/data/7952987A/saves",
+      "savesFirst": ["app/data/7952987A/saves"],
+      "dataEnv": "SUSPECT_DATA_DIR",
       "links": [
         {
           "label": "Suspect releases and notes",
@@ -8853,7 +8864,7 @@
       "files": [
         {
           "path": "run-shadder.cmd",
-          "text": "@echo off\r\nsetlocal\r\nset \"LARP_DATA_DIR=%~dp0data\"\r\nset \"LARP_CACHE_DIR=%~dp0cache\"\r\nfor %%E in (\"%~dp0engine\\shadder*engine.exe\") do set \"ENGINE=%%~fE\"\r\n\"%ENGINE%\" run %* --execute\r\nexit /b %ERRORLEVEL%\r\n"
+          "text": "@echo off\r\nsetlocal\r\nif not defined LARP_DATA_DIR set \"LARP_DATA_DIR=%~dp0data\"\r\nset \"LARP_CACHE_DIR=%~dp0cache\"\r\nfor %%E in (\"%~dp0engine\\shadder*engine.exe\") do set \"ENGINE=%%~fE\"\r\n\"%ENGINE%\" run %* --execute\r\nexit /b %ERRORLEVEL%\r\n"
         }
       ],
       "run": {
@@ -8862,6 +8873,7 @@
         "workingDir": "app"
       },
       "saves": "app/data/7952987A/saves",
+      "dataEnv": "LARP_DATA_DIR",
       "flags": [
         {
           "key": "--console",
@@ -9616,10 +9628,11 @@
         },
         {
           "path": "run-vicelauncher.ps1",
-          "text": "$ErrorActionPreference = 'Stop'\r\n$here = Split-Path -Parent $MyInvocation.MyCommand.Path\r\n$launcher = Join-Path $here 'larp-launcher.exe'\r\nif (-not (Test-Path -LiteralPath $launcher)) {\r\n    Write-Host 'larp-more-better: larp-launcher.exe is missing'\r\n    exit 1\r\n}\r\n$flags = [ordered]@{}\r\n$skip = @('LARP_DATA_DIR', 'LARP_CACHE_DIR')\r\nforeach ($v in (Get-ChildItem env: | Where-Object { $_.Name -like 'LARP_*' -and $_.Name -notin $skip -and $_.Value } | Sort-Object Name)) {\r\n    $flags[$v.Name] = $v.Value\r\n}\r\n$toml = Join-Path $here 'lmb.toml'\r\n$ours = Join-Path $here 'vicelauncher-flags.txt'\r\n$utf8 = New-Object System.Text.UTF8Encoding($false)\r\nif (Test-Path -LiteralPath $toml) {\r\n    # The port reads env.ini only until lmb.toml exists. Only the keys set here last time are replaced.\r\n    $before = @()\r\n    if (Test-Path -LiteralPath $ours) { $before = @([IO.File]::ReadAllLines($ours)) }\r\n    $lines = New-Object System.Collections.Generic.List[string]\r\n    $section = ''\r\n    $at = -1\r\n    $inline = $false\r\n    foreach ($line in [IO.File]::ReadAllLines($toml)) {\r\n        if ($line -match '^\\s*\\[([^\\[\\]]+)\\]\\s*(#.*)?$') { $section = $Matches[1].Trim() }\r\n        elseif ($section -eq '' -and $line -match '^\\s*overrides\\s*[.=]') { $inline = $true }\r\n        elseif ($section -eq 'overrides' -and $line -match '^\\s*\"?([A-Za-z_0-9]+)\"?\\s*=') {\r\n            if ($Matches[1] -in $before -or $flags.Contains($Matches[1])) { continue }\r\n        }\r\n        $lines.Add($line)\r\n        if ($section -eq 'overrides' -and $at -lt 0) { $at = $lines.Count }\r\n    }\r\n    if ($inline) {\r\n        Write-Host 'larp-more-better: lmb.toml has an unusual overrides line, so the options from ViceLauncher were not added'\r\n    } else {\r\n        if ($at -lt 0 -and $flags.Count -gt 0) { $lines.Add('[overrides]'); $at = $lines.Count }\r\n        foreach ($name in $flags.Keys) {\r\n            $value = $flags[$name].Replace('\\', '\\\\').Replace('\"', '\\\"')\r\n            $lines.Insert($at, \"$name = `\"$value`\"\")\r\n            $at++\r\n        }\r\n        $text = ($lines -join \"`n\") + \"`n\"\r\n        if ($text -ne [IO.File]::ReadAllText($toml)) {\r\n            Copy-Item -LiteralPath $toml -Destination \"$toml.vicelauncher.bak\" -Force\r\n            [IO.File]::WriteAllText($toml, $text, $utf8)\r\n        }\r\n        [IO.File]::WriteAllLines($ours, [string[]]@($flags.Keys), $utf8)\r\n    }\r\n} else {\r\n    $own = @($flags.Keys | ForEach-Object { \"$_ = $($flags[$_])\" })\r\n    [IO.File]::WriteAllLines((Join-Path $here 'env.ini'), [string[]]$own, $utf8)\r\n    [IO.File]::WriteAllLines($ours, [string[]]@($flags.Keys), $utf8)\r\n}\r\n$profiles = @{\r\n    'series-s' = 'Series S'; 's' = 'Series S'\r\n    'series-x' = 'Series X'; 'xsx' = 'Series X'; 'x' = 'Series X'\r\n    'ps5-pro' = 'PS5 Pro'; 'ps5pro' = 'PS5 Pro'\r\n    'high-end-pc' = 'High-End PC'; 'high' = 'High-End PC'\r\n    'low-end' = 'Low-End PC'; 'low-end-6gb' = 'Low-End PC'; 'low' = 'Low-End PC'\r\n}\r\n$choice = if ($env:LMB_PROFILE) { $env:LMB_PROFILE.Trim().ToLowerInvariant() } else { 'auto' }\r\n$preset = if ($choice -and $choice -ne 'auto') { $profiles[$choice] } else { $null }\r\nif ($choice -and $choice -ne 'auto' -and -not $preset) {\r\n    Write-Host \"larp-more-better: unknown profile '$choice', using Series S\"\r\n    $preset = 'Series S'\r\n}\r\n# Since 0.9 the port builds its own larp.exe from the game files, in a window of its own.\r\n$ready = (Test-Path -LiteralPath (Join-Path $here 'larp.exe')) -or (Test-Path -LiteralPath (Join-Path $here 'bin\\larp.exe'))\r\nif (-not $ready) {\r\n    Write-Host 'larp-more-better: opening its Native Setup. Choose Prepare to Play there, let it finish, then press Play.'\r\n    $run = Start-Process -FilePath $launcher -WorkingDirectory $here -PassThru -Wait\r\n    exit $run.ExitCode\r\n}\r\n$arguments = if ($preset) { \"--play --profile `\"$preset`\"\" } else { '--play' }\r\n$started = Get-Date\r\n$run = Start-Process -FilePath $launcher -ArgumentList $arguments -WorkingDirectory $here -PassThru -Wait\r\nif ($run.ExitCode -ne 0 -and ((Get-Date) - $started).TotalSeconds -lt 20) {\r\n    Write-Host \"larp-more-better: it could not start (code $($run.ExitCode)). Opening its own window, which says what is missing.\"\r\n    $run = Start-Process -FilePath $launcher -WorkingDirectory $here -PassThru -Wait\r\n}\r\nexit $run.ExitCode\r\n"
+          "text": "$ErrorActionPreference = 'Stop'\r\n$here = Split-Path -Parent $MyInvocation.MyCommand.Path\r\n$launcher = Join-Path $here 'larp-launcher.exe'\r\nif (-not (Test-Path -LiteralPath $launcher)) {\r\n    Write-Host 'larp-more-better: larp-launcher.exe is missing'\r\n    exit 1\r\n}\r\n$flags = [ordered]@{}\r\n$skip = @('LARP_CACHE_DIR')\r\nforeach ($v in (Get-ChildItem env: | Where-Object { $_.Name -like 'LARP_*' -and $_.Name -notin $skip -and $_.Value } | Sort-Object Name)) {\r\n    $flags[$v.Name] = $v.Value\r\n}\r\n$toml = Join-Path $here 'lmb.toml'\r\n$ours = Join-Path $here 'vicelauncher-flags.txt'\r\n$utf8 = New-Object System.Text.UTF8Encoding($false)\r\nif (Test-Path -LiteralPath $toml) {\r\n    # The port reads env.ini only until lmb.toml exists. Only the keys set here last time are replaced.\r\n    $before = @()\r\n    if (Test-Path -LiteralPath $ours) { $before = @([IO.File]::ReadAllLines($ours)) }\r\n    $lines = New-Object System.Collections.Generic.List[string]\r\n    $section = ''\r\n    $at = -1\r\n    $inline = $false\r\n    foreach ($line in [IO.File]::ReadAllLines($toml)) {\r\n        if ($line -match '^\\s*\\[([^\\[\\]]+)\\]\\s*(#.*)?$') { $section = $Matches[1].Trim() }\r\n        elseif ($section -eq '' -and $line -match '^\\s*overrides\\s*[.=]') { $inline = $true }\r\n        elseif ($section -eq 'overrides' -and $line -match '^\\s*\"?([A-Za-z_0-9]+)\"?\\s*=') {\r\n            if ($Matches[1] -in $before -or $flags.Contains($Matches[1])) { continue }\r\n        }\r\n        $lines.Add($line)\r\n        if ($section -eq 'overrides' -and $at -lt 0) { $at = $lines.Count }\r\n    }\r\n    if ($inline) {\r\n        Write-Host 'larp-more-better: lmb.toml has an unusual overrides line, so the options from ViceLauncher were not added'\r\n    } else {\r\n        if ($at -lt 0 -and $flags.Count -gt 0) { $lines.Add('[overrides]'); $at = $lines.Count }\r\n        foreach ($name in $flags.Keys) {\r\n            $value = $flags[$name].Replace('\\', '\\\\').Replace('\"', '\\\"')\r\n            $lines.Insert($at, \"$name = `\"$value`\"\")\r\n            $at++\r\n        }\r\n        $text = ($lines -join \"`n\") + \"`n\"\r\n        if ($text -ne [IO.File]::ReadAllText($toml)) {\r\n            Copy-Item -LiteralPath $toml -Destination \"$toml.vicelauncher.bak\" -Force\r\n            [IO.File]::WriteAllText($toml, $text, $utf8)\r\n        }\r\n        [IO.File]::WriteAllLines($ours, [string[]]@($flags.Keys), $utf8)\r\n    }\r\n} else {\r\n    $own = @($flags.Keys | ForEach-Object { \"$_ = $($flags[$_])\" })\r\n    [IO.File]::WriteAllLines((Join-Path $here 'env.ini'), [string[]]$own, $utf8)\r\n    [IO.File]::WriteAllLines($ours, [string[]]@($flags.Keys), $utf8)\r\n}\r\n$profiles = @{\r\n    'series-s' = 'Series S'; 's' = 'Series S'\r\n    'series-x' = 'Series X'; 'xsx' = 'Series X'; 'x' = 'Series X'\r\n    'ps5-pro' = 'PS5 Pro'; 'ps5pro' = 'PS5 Pro'\r\n    'high-end-pc' = 'High-End PC'; 'high' = 'High-End PC'\r\n    'low-end' = 'Low-End PC'; 'low-end-6gb' = 'Low-End PC'; 'low' = 'Low-End PC'\r\n}\r\n$choice = if ($env:LMB_PROFILE) { $env:LMB_PROFILE.Trim().ToLowerInvariant() } else { 'auto' }\r\n$preset = if ($choice -and $choice -ne 'auto') { $profiles[$choice] } else { $null }\r\nif ($choice -and $choice -ne 'auto' -and -not $preset) {\r\n    Write-Host \"larp-more-better: unknown profile '$choice', using Series S\"\r\n    $preset = 'Series S'\r\n}\r\n# Since 0.9 the port builds its own larp.exe from the game files, in a window of its own.\r\n$ready = (Test-Path -LiteralPath (Join-Path $here 'larp.exe')) -or (Test-Path -LiteralPath (Join-Path $here 'bin\\larp.exe'))\r\nif (-not $ready) {\r\n    Write-Host 'larp-more-better: opening its Native Setup. Choose Prepare to Play there, let it finish, then press Play.'\r\n    $run = Start-Process -FilePath $launcher -WorkingDirectory $here -PassThru -Wait\r\n    exit $run.ExitCode\r\n}\r\n$arguments = if ($preset) { \"--play --profile `\"$preset`\"\" } else { '--play' }\r\n$started = Get-Date\r\n$run = Start-Process -FilePath $launcher -ArgumentList $arguments -WorkingDirectory $here -PassThru -Wait\r\nif ($run.ExitCode -ne 0 -and ((Get-Date) - $started).TotalSeconds -lt 20) {\r\n    Write-Host \"larp-more-better: it could not start (code $($run.ExitCode)). Opening its own window, which says what is missing.\"\r\n    $run = Start-Process -FilePath $launcher -WorkingDirectory $here -PassThru -Wait\r\n}\r\nexit $run.ExitCode\r\n"
         }
       ],
       "saves": "app/data/7952987A/saves",
+      "dataEnv": "LARP_DATA_DIR",
       "oldSavesLinux": "%LOCALAPPDATA%/larp/data/7952987A/saves",
       "flags": [
         {
@@ -10674,6 +10687,7 @@
         }
       ],
       "saves": "app/data/7952987A/saves",
+      "dataEnv": "LARP_DATA_DIR",
       "vram": 6,
       "writable": [
         "*.log",
@@ -13304,6 +13318,7 @@
         "*.log"
       ],
       "saves": "%LOCALAPPDATA%/Coroq/data/7952987A/saves",
+      "dataEnv": "COROQ_DATA_DIR",
       "links": [
         {
           "label": "Coroq releases and notes",

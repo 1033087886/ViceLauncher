@@ -717,5 +717,6 @@
     "logs/**"
   ],
   "notes": "PortWatch port. Recipe assembled from the project README; adjust install/run details in Tools if the project changes layout.",
-  "saves": "%LOCALAPPDATA%/larp/data/7952987A/saves"
+  "saves": "%LOCALAPPDATA%/larp/data/7952987A/saves",
+  "dataEnv": "LARP_DATA_DIR"
 }

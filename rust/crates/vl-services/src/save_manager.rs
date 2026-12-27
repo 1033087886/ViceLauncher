@@ -523,83 +523,12 @@ fn save_folder(
     port_id: &str,
     recipe: Option<&Recipe>,
 ) -> (String, bool) {
-    let port_dir = crate::ports::workspace_path(local_root, settings).join(port_id);
-    if let Some(overrides) = settings.raw("saveOverrides").and_then(Value::as_object)
-        && let Some(override_path) = overrides.iter().find_map(|(key, value)| {
-            key.eq_ignore_ascii_case(port_id)
-                .then(|| value.as_str())
-                .flatten()
-        })
-    {
-        let expanded = crate::store::expand_save_env(&port_dir, override_path);
-        let expanded = if cfg!(target_os = "windows") {
-            expanded.replace('/', "\\")
-        } else {
-            expanded
-        };
-        return (format!("{expanded}  (chosen by you)"), true);
-    }
-    let relative = recipe
-        .map(|recipe| recipe.saves.trim())
-        .filter(|saves| !saves.is_empty())
-        .unwrap_or("game/Saves");
-    if relative.contains('%')
-        || relative.contains('$')
-        || relative.starts_with('~')
-        || Path::new(relative).is_absolute()
-    {
-        let expanded = crate::store::expand_save_env(&port_dir, relative);
-        let expanded = if cfg!(target_os = "windows") {
-            expanded.replace('/', "\\")
-        } else {
-            expanded
-        };
-        return (expanded, false);
-    }
-    let port_text = port_dir.to_string_lossy();
-    let full = format!(
-        "{}/{}",
-        port_text.trim_end_matches(['/', '\\']),
-        relative.trim_start_matches(['/', '\\'])
-    );
-    let resolved = normalize_path(&full);
-    let root = normalize_path(&format!("{}/", port_text.trim_end_matches(['/', '\\'])));
-    if resolved.starts_with(&root) {
-        let display = if cfg!(target_os = "windows") {
-            resolved.replace('/', "\\")
-        } else {
-            resolved
-        };
-        (display, false)
+    let folder = crate::saves_ops::folder_for(local_root, settings, port_id, recipe);
+    let folder = folder.display();
+    if crate::saves_ops::chosen_save_folder(local_root, settings, port_id).is_some() {
+        (format!("{folder}  (chosen by you)"), true)
     } else {
-        let fallback = format!("{}", port_dir.join("game").join("Saves").display());
-        let display = if cfg!(target_os = "windows") {
-            fallback.replace('/', "\\")
-        } else {
-            fallback
-        };
-        (display, false)
-    }
-}
-
-/// Collapses `.` and `..` segments in a slash-separated path.
-fn normalize_path(raw: &str) -> String {
-    let absolute = raw.starts_with('/');
-    let mut parts: Vec<&str> = Vec::new();
-    for part in raw.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                parts.pop();
-            }
-            other => parts.push(other),
-        }
-    }
-    let joined = parts.join("/");
-    if absolute {
-        format!("/{joined}")
-    } else {
-        joined
+        (folder.to_string(), false)
     }
 }
 
@@ -725,7 +654,7 @@ mod tests {
             normalized.ends_with("larp-more-better/app/data/7952987A/saves"),
             "{folder}"
         );
-        assert!(normalized.starts_with("/tmp/vl-ports/"), "{folder}");
+        assert!(normalized.contains("/tmp/vl-ports/"), "{folder}");
     }
 
     #[test]

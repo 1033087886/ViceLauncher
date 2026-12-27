@@ -239,6 +239,11 @@ pub enum DialogAction {
         port_id: String,
         source: PathBuf,
     },
+    /// Copies the saves of the port's own folder into the one the player picked.
+    BringSaves {
+        port_id: String,
+        source: PathBuf,
+    },
     RenameSlot {
         port_id: String,
         slot: String,
@@ -2138,6 +2143,44 @@ impl LauncherApp {
         }
         if self.is_installing_port(port_id) {
             self.set_status("Wait for the install to finish, then play.", true, cx);
+            return;
+        }
+        if let Some(recipe) = vl_services::store::recipe_for_id(&self.snapshot.catalog, port_id)
+            && let Some(own) = vl_services::saves_ops::saves_left_behind(
+                &self.snapshot.local_root,
+                &self.snapshot.settings,
+                port_id,
+                &recipe,
+            )
+        {
+            match vl_services::saves_ops::set_asked_about_saves(
+                &self.snapshot.local_root,
+                port_id,
+                true,
+            ) {
+                Ok(settings) => self.snapshot.settings = settings,
+                Err(error) => {
+                    self.show_info("Could not save your settings", error);
+                    cx.notify();
+                    return;
+                }
+            }
+            let mut dialog = DialogState::confirm(
+                "Newer saves in another folder",
+                format!(
+                    "{} has newer saves in its own folder than in the save folder you picked:\n\n{}\n\nCopy them into your folder? The saves in your folder now are backed up first, and nothing is deleted from the other folder. After that, press Play again.",
+                    port_name(self, port_id),
+                    own.display()
+                ),
+                "Copy them",
+                false,
+                DialogAction::BringSaves {
+                    port_id: port_id.to_owned(),
+                    source: own,
+                },
+            );
+            dialog.cancel_label = "Keep my folder as it is".to_owned();
+            self.open_dialog_later(dialog, cx);
             return;
         }
         super::pad::set_game_active(true, &self.controllers_view);
@@ -4761,6 +4804,34 @@ impl LauncherApp {
                         vl_services::saves_ops::import(
                             &root, &settings, &catalog, &port_id, &source, &name, &note, reporter,
                         )
+                    },
+                );
+            }
+            DialogAction::BringSaves { port_id, source } => {
+                let root = self.snapshot.local_root.clone();
+                // Asked again if the copy fails.
+                match vl_services::saves_ops::set_asked_about_saves(&root, &port_id, false) {
+                    Ok(settings) => self.snapshot.settings = settings,
+                    Err(error) => {
+                        self.show_info("Could not save your settings", error);
+                        cx.notify();
+                        return;
+                    }
+                }
+                let settings = self.snapshot.settings.clone();
+                let catalog = self.snapshot.catalog.clone();
+                let task = format!("save-import:{port_id}");
+                self.start_task(
+                    &task,
+                    "Copying saves",
+                    None,
+                    RefreshKind::Saves,
+                    cx,
+                    move |reporter| {
+                        vl_services::saves_ops::import_saves(
+                            &root, &settings, &catalog, &port_id, &source, reporter,
+                        )
+                        .map(|_| "Saves copied. Press Play to start.".to_owned())
                     },
                 );
             }

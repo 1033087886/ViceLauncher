@@ -5692,6 +5692,26 @@ pub fn launch(
     let logs = crate::store::logs_dir(local_root, settings, id);
     // Figures left by a run that was cut short.
     let _ = fs::remove_file(logs.join(crate::console::LIVE_FILE));
+    let map_path = |path: &Path| {
+        #[cfg(target_os = "linux")]
+        if use_proton {
+            return crate::proton::to_wine_path(path);
+        }
+        path.to_string_lossy().into_owned()
+    };
+    let left_behind = crate::saves_ops::saves_left_behind(local_root, settings, id, &recipe);
+    match crate::saves_ops::chosen_data_folder(local_root, settings, id, &recipe) {
+        // Not before the player was asked: the newest saves would seem to be gone.
+        Some(Ok(_)) if left_behind.is_some() => progress.log(
+            "The port's own folder has newer saves than the one you picked, so it is used until you press Play in ViceLauncher and choose.",
+        ),
+        Some(Ok((key, data))) => {
+            env_set(&mut env, &key, &map_path(&data));
+            progress.log(format!("Save folder: {} (chosen by you)", data.display()));
+        }
+        Some(Err(reason)) => progress.log(reason),
+        None => {}
+    }
     add_port_env(
         &mut env,
         &recipe,
@@ -5700,13 +5720,7 @@ pub fn launch(
             ("{app}", &crate::store::app_dir(local_root, settings, id)),
             ("{logs}", &logs),
         ],
-        &|path| {
-            #[cfg(target_os = "linux")]
-            if use_proton {
-                return crate::proton::to_wine_path(path);
-            }
-            path.to_string_lossy().into_owned()
-        },
+        &map_path,
     );
     #[cfg(not(target_os = "linux"))]
     let command_line = format!(

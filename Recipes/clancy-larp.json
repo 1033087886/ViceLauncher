@@ -871,5 +871,6 @@
     "logs/**"
   ],
   "notes": "PortWatch port. Recipe assembled from the project README; adjust install/run details in Tools if the project changes layout.",
-  "saves": "app/data/7952987A/saves"
+  "saves": "%LOCALAPPDATA%/clancy/data/7952987A/saves",
+  "dataEnv": "CLANCY_DATA_DIR"
 }
