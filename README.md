@@ -270,9 +270,9 @@ because it builds its shaders.
 
 - **Ports** show an update button with the release notes. **Settings, Updates** can check on a schedule
   and update them for you.
-- **The launcher on Windows and as an AppImage** updates itself and starts the new version when it is
+- **The launcher installed on Windows and as an AppImage** updates itself and starts the new version when it is
   done. A major update shows what changed on a full page, a bug fix update in a small window.
-- **The `.deb`, `.rpm`, tarball and zip** do not. Download the new package and install it the same way.
+- **The portable zip, `.deb`, `.rpm` and tarball** do not. Download the new package and install it the same way.
 
 Coming from 2.6 or older? Settings, ports and saves are read from the same folders as before.
 

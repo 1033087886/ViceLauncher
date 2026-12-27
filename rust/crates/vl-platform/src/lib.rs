@@ -172,7 +172,18 @@ pub fn open_url(url: &str) -> Result<(), String> {
     }
     #[cfg(target_os = "windows")]
     {
-        shell_open_url(url)
+        // Windows handles window messages while it opens the link. On the window's own thread
+        // that runs the launcher's code in the middle of a click, which ends the program.
+        let url = url.to_owned();
+        std::thread::Builder::new()
+            .name("open-url".to_owned())
+            .spawn(move || {
+                if let Err(error) = shell_open_url(&url) {
+                    eprintln!("{error}");
+                }
+            })
+            .map(|_| ())
+            .map_err(|error| format!("could not open the link: {error}"))
     }
     #[cfg(target_os = "linux")]
     {
@@ -186,6 +197,9 @@ pub fn open_url(url: &str) -> Result<(), String> {
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
 fn shell_open_url(url: &str) -> Result<(), String> {
+    use windows_sys::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+    };
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     fn wide(text: &str) -> Vec<u16> {
@@ -195,16 +209,24 @@ fn shell_open_url(url: &str) -> Result<(), String> {
     let target = wide(url);
     // SAFETY: the operation/target buffers are NUL-terminated UTF-16 kept alive across the
     // call; the remaining ShellExecuteW arguments are optional and null, and the result is
-    // only compared as an integer.
+    // only compared as an integer. COM is only released when it was set up here.
     let result = unsafe {
-        ShellExecuteW(
+        let com = CoInitializeEx(
+            std::ptr::null(),
+            (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+        );
+        let result = ShellExecuteW(
             std::ptr::null_mut(),
             operation.as_ptr(),
             target.as_ptr(),
             std::ptr::null(),
             std::ptr::null(),
             SW_SHOWNORMAL,
-        )
+        );
+        if com >= 0 {
+            CoUninitialize();
+        }
+        result
     };
     if result as isize > 32 {
         Ok(())

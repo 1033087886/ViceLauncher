@@ -348,10 +348,20 @@ pub enum Applied {
     NextStart,
 }
 
-/// A copy from a Linux package or archive is replaced by hand.
+/// The portable Windows version and a copy from a Linux package or archive are replaced by hand.
 pub fn can_update_itself() -> bool {
-    cfg!(target_os = "windows")
-        || std::env::var_os("APPIMAGE").is_some_and(|value| !value.is_empty())
+    if cfg!(target_os = "windows") {
+        std::env::current_exe().is_ok_and(|exe| was_installed(&exe))
+    } else {
+        std::env::var_os("APPIMAGE").is_some_and(|value| !value.is_empty())
+    }
+}
+
+/// The installer leaves its uninstaller beside the program. The portable version has none, and
+/// running the installer for it would add a second copy somewhere else.
+fn was_installed(exe: &Path) -> bool {
+    exe.parent()
+        .is_some_and(|folder| folder.join("unins000.exe").is_file())
 }
 
 /// 3.2 to 3.3 is a major update; 3.3.1 to 3.3.2 only fixes things.
@@ -401,21 +411,12 @@ fn windows_update_script(pid: u32, setup: &Path, exe: &Path) -> String {
 
 #[cfg(target_os = "windows")]
 fn apply_platform(setup: &Path) -> Result<Applied, String> {
-    // The setup installs over the copy it knows, which is this one when it has an uninstaller.
-    let running = std::env::current_exe().ok().filter(|exe| {
-        exe.parent()
-            .is_some_and(|folder| folder.join("unins000.exe").is_file())
-    });
-    let exe = match running {
-        Some(exe) => exe,
-        None => PathBuf::from(
-            std::env::var("LOCALAPPDATA")
-                .map_err(|_| "could not find the local app data folder".to_owned())?,
-        )
-        .join("Programs")
-        .join("ViceLauncher")
-        .join("ViceLauncher.exe"),
-    };
+    let exe = std::env::current_exe()
+        .ok()
+        .filter(|exe| was_installed(exe))
+        .ok_or_else(|| {
+            "this copy cannot update itself; download the new release from the page".to_owned()
+        })?;
     let folder = setup
         .parent()
         .ok_or_else(|| "the installer has no folder".to_owned())?;
@@ -2082,6 +2083,17 @@ mod tests {
     }
 }
 /// Run by hand with `VL_UPDATE_SCRIPT` set to a file; an installer cannot run in a test.
+#[test]
+fn only_a_copy_from_the_installer_is_installed() {
+    let dir = std::env::temp_dir().join(format!("vl-installed-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let exe = dir.join("ViceLauncher.exe");
+    assert!(!was_installed(&exe));
+    fs::write(dir.join("unins000.exe"), "").unwrap();
+    assert!(was_installed(&exe));
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[cfg(target_os = "windows")]
 #[test]
 fn the_update_script_waits_installs_and_starts_again() {
