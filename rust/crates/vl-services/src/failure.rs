@@ -400,6 +400,9 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
     {
         let advice = if contains_ci(&text, "larp") && contains_ci(&text, "RADV") {
             "In the port's options, turn on \"Radeon crash fix (Linux)\". If it started after an update, also set \"New speed options\" to off. On integrated graphics, use the Series S profile, 1280x720 and lower texture detail."
+        } else if contains_ci(&text, "larp_gpu::reflex") {
+            // Only NVIDIA cards write Reflex lines. Numbers: the port's own reports for 1.1.2.
+            "Set \"Frame generation\" to Off or 2x in the port's options. The makers of Vodka Continued see this crash most with 3x and 4x, and on Windows least with driver 617.42. If it stays, lower the resolution and texture detail."
         } else if contains_ci(&text, "larp") {
             "If it started after an update, set \"New speed options\" to off in the port's options. Otherwise lower the resolution and texture detail, and update the graphics driver."
         } else {
@@ -1226,6 +1229,11 @@ mod tests {
             "larp: host GPU failure: host GPU device removed after 2 submissions; device removed: 0x887A0005\nnote: the graphics driver lost the card (RADV, Mesa 26.3.2).",
         );
         assert!(lost.advice.contains("Radeon crash fix (Linux)"));
+        let nvidia = classify(
+            5,
+            "INFO larp_gpu::reflex: Reflex auto\nlarp: host GPU failure: device removed while checking relay fences; device removed: 0x887A0005; no debug layer messages (vkd3d-proton has none)",
+        );
+        assert!(nvidia.advice.contains("Frame generation"));
         let info = classify_install("weird new error");
         assert!(info.offer_issue());
         let body = "**What happened**\nInstall failed";

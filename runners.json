@@ -5765,7 +5765,7 @@
   {
     "id": "recompdev-tequila",
     "name": "Tequila",
-    "repo": "https://github.com/recompdev/tequila",
+    "repo": "recompdev/tequila",
     "branch": "main",
     "approach": "D3D12",
     "gpu": [
@@ -5794,7 +5794,7 @@
     "notes": "Tequila by recompdev: a Windows x64 port in the VODKA line, with its own launcher, a balanced way to prepare shaders and a second, native engine that is still being built. It needs an NVIDIA RTX card. The numbers come from 40 PortWatch testers.",
     "recipe": {
       "id": "recompdev-tequila",
-      "repo": "https://github.com/recompdev/tequila",
+      "repo": "recompdev/tequila",
       "branch": "main",
       "homepage": "https://github.com/recompdev/tequila",
       "linuxCompiler": true,
@@ -7403,7 +7403,7 @@
   {
     "id": "suspect",
     "name": "VIctory Suspect",
-    "repo": "https://github.com/DKSus17/Suspect",
+    "repo": "DKSus17/Suspect",
     "branch": "main",
     "approach": "D3D12",
     "gpu": [
@@ -7433,7 +7433,7 @@
     "notes": "VIctory Suspect by DKSus17: a Windows x64 port in the victory line, made for NVIDIA cards, with VISE built in and every upscaler in the download. F9 shows the frame rate, F10 opens the settings, Insert opens VISE and End switches to the keyboard. The numbers come from 44 PortWatch testers.",
     "recipe": {
       "id": "suspect",
-      "repo": "https://github.com/DKSus17/Suspect",
+      "repo": "DKSus17/Suspect",
       "branch": "main",
       "homepage": "https://github.com/DKSus17/Suspect",
       "source": {

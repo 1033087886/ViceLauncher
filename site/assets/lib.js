@@ -15,6 +15,7 @@ const VB = (() => {
   const STAGES = { menu: "Menu only", prologue: "Prologue", ingame: "In the game", mission: "Missions" };
   /* A fixed order, so a port keeps its colour while others are added or taken away. */
   const COLOURS = ["#7B5CFF", "#F2508C", "#C08A2E", "#2F9E8F", "#5B8DEF"];
+  const LANGUAGE = VB_LANGUAGE.code;
   const SVG = "http://www.w3.org/2000/svg";
 
   /* ------------------------------------------------------------ building */
@@ -64,7 +65,7 @@ const VB = (() => {
 
   const has = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(v);
   const n = (v, digits) => has(v)
-    ? Number(v).toLocaleString(undefined, { maximumFractionDigits: digits ?? 0 }) : "–";
+    ? Number(v).toLocaleString(LANGUAGE, { maximumFractionDigits: digits ?? 0 }) : "–";
   const one = (v) => has(v) ? Number(v).toFixed(1) : "–";
   const plural = (count, word, many) => n(count) + " " + (count === 1 ? word : many || word + "s");
   function big(v) {
@@ -95,11 +96,11 @@ const VB = (() => {
     if (days === 1) return "yesterday";
     return days < 14 ? days + " days ago" : date(epoch);
   }
-  const date = (epoch) => new Date(epoch * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  const clock = (epoch) => new Date(epoch * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const date = (epoch) => new Date(epoch * 1000).toLocaleDateString(LANGUAGE, { month: "short", day: "numeric" });
+  const clock = (epoch) => new Date(epoch * 1000).toLocaleTimeString(LANGUAGE, { hour: "2-digit", minute: "2-digit" });
   const stamp = (epoch) => date(epoch) + ", " + clock(epoch);
   /* A day bucket is a UTC day: shown as that day, whatever the reader's clock says. */
-  const day = (text, long) => new Date(text + "T12:00:00Z").toLocaleDateString(undefined,
+  const day = (text, long) => new Date(text + "T12:00:00Z").toLocaleDateString(LANGUAGE,
     long ? { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }
       : { month: "short", day: "numeric", timeZone: "UTC" });
 

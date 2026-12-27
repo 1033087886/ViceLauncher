@@ -24,6 +24,8 @@
   <a href="#troubleshooting">Help</a>
 </p>
 
+<p align="center"><strong>English</strong> &middot; <a href="README.zh-CN.md">简体中文</a></p>
+
 <p align="center"><img src="screenshots/play.png" alt="The Play tab, with a recommended port, your installed ports and the Vice Board" width="900"></p>
 
 > [!IMPORTANT]
@@ -106,6 +108,23 @@ stability.
   again to go back.
 - **The launcher itself** can be used with a controller: A selects, B goes back, and LB and RB switch
   tabs.
+
+#### Keyboard and mouse
+
+You do not have to add anything: ports have their own keyboard and mouse mode, where your keys act as a
+controller. Two add-ons give you real PC controls instead. **Use one of them, not both.**
+
+| | TrueKeys | JF PC Native Controls |
+| --- | --- | --- |
+| **Where to get it** | **Input, Setup** | **Mods** |
+| **Installed for** | Your game, so all ports below share it | One port at a time |
+| **Works with** | VODKA, Vodka Continued, Tequila, victory-bogdy, Suspect and PengVIn | VODKA, Larpcity, larp-more-better, victory-bogdy and Darner |
+| **Change keys** | In its own program | F2 in the game |
+
+- **Not sure?** Start with the port's own mode. If you want real PC controls, take TrueKeys when your port
+  is in its column, and JF PC Native Controls for larp-more-better, Larpcity and Darner.
+- **Both added?** While JF PC Native Controls is on, ViceLauncher keeps TrueKeys out of that port.
+- **Tequila's Native engine** does not work with TrueKeys. Its normal engine does.
 
 ### Mods
 
@@ -305,6 +324,8 @@ answer in **Settings, General**.
 
 ## Troubleshooting
 
+- **The keyboard does nothing in a port.** If you added both keyboard add-ons, remove one of them, see
+  [Keyboard and mouse](#keyboard-and-mouse).
 - **Nothing happens when you press Play.** Check the game folder in **Settings, General**, then open the
   latest log from the port's **Tools**.
 - **The save manager shows the wrong folder.** Use **Change folder** there.
@@ -372,6 +393,10 @@ To make the Linux packages, run `cargo build --release --locked -p vicelauncher`
 The old C# and Python launchers are still in `src/` and `linux/`, but they get no more updates.
 
 </details>
+
+## Translations
+
+This page, the launcher and the Vice Board can all be translated. [How to help](Languages/README.md).
 
 ## Star history
 
