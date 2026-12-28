@@ -8,17 +8,21 @@ pub fn cli_path() -> Option<PathBuf> {
     let program_files = std::env::var_os("ProgramFiles")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
-    let candidates = [
-        program_files
-            .join("Nefarius Software Solutions")
-            .join("HidHide")
-            .join("HidHideCLI.exe"),
-        program_files
-            .join("Nefarius Software Solutions e.U.")
-            .join("HidHide")
-            .join("HidHideCLI.exe"),
-    ];
-    candidates.into_iter().find(|path| path.is_file())
+    find_cli(&program_files)
+}
+
+/// Newer versions put their programs into a folder for the kind of processor.
+fn find_cli(program_files: &Path) -> Option<PathBuf> {
+    [
+        "Nefarius Software Solutions",
+        "Nefarius Software Solutions e.U.",
+    ]
+    .into_iter()
+    .flat_map(|company| {
+        let folder = program_files.join(company).join("HidHide");
+        ["x64", "", "ARM64"].map(|kind| folder.join(kind).join("HidHideCLI.exe"))
+    })
+    .find(|path| path.is_file())
 }
 
 pub fn installed() -> bool {
@@ -254,6 +258,21 @@ impl Drop for HidHide {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_program_is_found_in_old_and_new_places() {
+        let root = std::env::temp_dir().join(format!("vl-hidhide-{}", std::process::id()));
+        let folder = root.join("Nefarius Software Solutions").join("HidHide");
+        std::fs::create_dir_all(folder.join("x64")).unwrap();
+        assert_eq!(find_cli(&root), None);
+        let old = folder.join("HidHideCLI.exe");
+        std::fs::write(&old, "").unwrap();
+        assert!(find_cli(&root).unwrap().is_file());
+        let new = folder.join("x64").join("HidHideCLI.exe");
+        std::fs::write(&new, "").unwrap();
+        assert_eq!(find_cli(&root), Some(new));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn devices_the_user_hid_are_recognised() {

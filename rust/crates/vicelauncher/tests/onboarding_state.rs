@@ -80,10 +80,10 @@ fn new_state() -> (OnboardingState, PathBuf) {
 
 #[test]
 fn step_metadata_is_ordered_complete_and_round_trips() {
-    assert_eq!(OnboardingStep::ALL.len(), 10);
+    assert_eq!(OnboardingStep::ALL.len(), 11);
     for (index, step) in OnboardingStep::ALL.into_iter().enumerate() {
         assert_eq!(step.index(), index);
-        assert_eq!(step.total(), 10);
+        assert_eq!(step.total(), 11);
         assert!(!step.label().trim().is_empty());
         assert!(!step.title().trim().is_empty());
         assert!(!step.subtitle().trim().is_empty());
@@ -98,6 +98,7 @@ fn step_metadata_is_ordered_complete_and_round_trips() {
     assert_eq!(
         OnboardingStep::ALL,
         [
+            OnboardingStep::Language,
             OnboardingStep::Welcome,
             OnboardingStep::Tour,
             OnboardingStep::Folders,
@@ -135,9 +136,9 @@ fn step_metadata_is_ordered_complete_and_round_trips() {
 }
 
 #[test]
-fn new_onboarding_starts_on_welcome_without_folders() {
+fn new_onboarding_starts_on_the_language_without_folders() {
     let (state, root) = new_state();
-    assert_eq!(state.step, OnboardingStep::Welcome);
+    assert_eq!(state.step, OnboardingStep::Language);
     assert_eq!(state.step_anim_seq, 0);
     assert_eq!(state.step_anim_dir, 0);
     assert_eq!(state.game_folder, "");
@@ -298,13 +299,15 @@ fn folder_text_autosuggests_ports_until_edited_and_refreshes_checks() {
 #[test]
 fn advance_and_back_are_animated_and_guarded() {
     let (mut state, root) = new_state();
-    assert_eq!(state.step, OnboardingStep::Welcome);
+    assert_eq!(state.step, OnboardingStep::Language);
     assert!(!state.back());
+    assert!(state.advance());
+    assert_eq!(state.step, OnboardingStep::Welcome);
     assert!(state.advance());
     assert_eq!(state.step, OnboardingStep::Tour);
     assert!(state.advance());
     assert_eq!(state.step, OnboardingStep::Folders);
-    assert_eq!(state.step_anim_seq, 2);
+    assert_eq!(state.step_anim_seq, 3);
     assert_eq!(state.step_anim_dir, 1);
     assert!(state.advance());
     assert_eq!(state.step, OnboardingStep::Saves);
@@ -403,6 +406,8 @@ fn an_updated_launcher_goes_through_setup_with_its_old_choices_filled_in() {
     let mut state = OnboardingState::new(&root, &settings, &deps, &drivers);
 
     assert!(state.updated);
+    assert_eq!(state.title(), "Choose your language");
+    assert!(state.advance());
     assert_eq!(state.title(), "Welcome back");
     assert_eq!(state.game_folder, game);
     assert_eq!(state.ports_folder, ports);
@@ -439,8 +444,10 @@ fn an_updated_launcher_goes_through_setup_with_its_old_choices_filled_in() {
 
 #[test]
 fn a_new_launcher_keeps_the_first_run_words_and_checks() {
-    let (state, root) = new_state();
+    let (mut state, root) = new_state();
     assert!(!state.updated);
+    assert_eq!(state.title(), "Choose your language");
+    assert!(state.advance());
     assert_eq!(state.title(), "Welcome to ViceLauncher");
     assert!(state.folders_problem().is_some());
     let _ = fs::remove_dir_all(root);

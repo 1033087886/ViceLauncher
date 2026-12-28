@@ -3907,6 +3907,19 @@
       },
       "flags": [
         {
+          "key": "VODKA_RENDERER",
+          "label": "Renderer",
+          "desc": "Native is the port's experimental second renderer. It needs an RTX card, Windows 11 24H2 or newer and ViceLauncher 3.0.7 or newer. Mods are off in it, and its first start prepares shaders for about 15 minutes.",
+          "kind": "Env",
+          "default": "",
+          "value": "normal",
+          "section": "Performance",
+          "choices": [
+            "normal|Normal",
+            "native|Native (experimental)"
+          ]
+        },
+        {
           "key": "--console",
           "label": "Console model",
           "desc": "Which Xbox the game thinks it runs on. Series S uses less memory and suits 8 to 12 GB cards. Series X is the full version.",
@@ -7402,7 +7415,7 @@
   },
   {
     "id": "suspect",
-    "name": "VIctory Suspect",
+    "name": "Suspect",
     "repo": "DKSus17/Suspect",
     "branch": "main",
     "approach": "D3D12",
@@ -7419,7 +7432,6 @@
       "None of its 44 PortWatch testers reported a crash.",
       "About 27 fps on average, and 99% say it works.",
       "Everything is in the download: DLSS, Ray Reconstruction, FSR, XeSS and frame generation up to 6x.",
-      "VISE is built in, so its mod menu opens with Insert.",
       "Uses less video memory than most: about 10 GB.",
       "Ultrawide, HDR with fine controls, and full keyboard and mouse support."
     ],
@@ -7430,7 +7442,7 @@
       "It keeps its own saves, so progress from other ports has to be copied over.",
       "Nobody has played it on Linux yet."
     ],
-    "notes": "VIctory Suspect by DKSus17: a Windows x64 port in the victory line, made for NVIDIA cards, with VISE built in and every upscaler in the download. F9 shows the frame rate, F10 opens the settings, Insert opens VISE and End switches to the keyboard. The numbers come from 44 PortWatch testers.",
+    "notes": "Suspect by DKSus17: a Windows x64 port in the victory line, made for NVIDIA cards, with every upscaler in the download. This is its Classic version; VISE is no longer part of it since 3.0. F9 shows the frame rate, F10 opens the settings and End switches to the keyboard. The numbers come from 44 PortWatch testers.",
     "recipe": {
       "id": "suspect",
       "repo": "DKSus17/Suspect",
@@ -7438,14 +7450,14 @@
       "homepage": "https://github.com/DKSus17/Suspect",
       "source": {
         "type": "release",
-        "asset": "VIctory-Suspect-Engine-*.zip",
+        "asset": "Suspect-Classic-*.zip",
         "dest": "app"
       },
       "prep": {
         "type": "none"
       },
       "run": {
-        "exe": "app\\victory-suspect.exe",
+        "exe": "app\\suspect-classic.exe",
         "args": "run \"{gameExe}\" --execute",
         "workingDir": "app"
       },
@@ -8820,7 +8832,8 @@
         }
       ],
       "ownedEnv": "SUSPECT_OWNED",
-      "saves": "%LOCALAPPDATA%/VIctorySuspect/data/7952987A/saves",
+      "saves": "%LOCALAPPDATA%/Suspect/data/7952987A/saves",
+      "savesKept": "%LOCALAPPDATA%/VIctorySuspect/data/7952987A/saves",
       "savesFirst": ["app/data/7952987A/saves"],
       "dataEnv": "SUSPECT_DATA_DIR",
       "links": [
@@ -8835,7 +8848,7 @@
       ],
       "notice": {
         "title": "NVIDIA only",
-        "text": "VIctory Suspect needs an NVIDIA card: GTX 16 series or RTX. AMD and Intel cards are not supported. It keeps its own saves, so copy your saves over in the Save Manager if you want to carry on from another port.",
+        "text": "Suspect needs an NVIDIA card: GTX 16 series or RTX. AMD and Intel cards are not supported. It keeps its own saves, so copy your saves over in the Save Manager if you want to carry on from another port.",
         "url": "https://github.com/DKSus17/Suspect#readme",
         "link": "Suspect requirements"
       }

@@ -29,13 +29,14 @@ pub const NV_HEAP: &str = "nvheap";
 pub const NV_HEAP_FLAG: &str = "--nvidia-heap";
 /// The driver goes by file name, so one setting covers every port with that program. The second
 /// one is what larp-more-better runs on AMD Zen 5 processors.
-const NV_HEAP_EXES: [&str; 6] = [
+const NV_HEAP_EXES: [&str; 7] = [
     "larp.exe",
     "larp-znver5.exe",
     "kestrel-next.exe",
     "coroq-engine.exe",
     "tequila.exe",
     "victory-suspect.exe",
+    "suspect-classic.exe",
 ];
 
 /// How much LARP's own guide asks for: 1024 MB on cards with up to 10 GB, else 2048 MB.

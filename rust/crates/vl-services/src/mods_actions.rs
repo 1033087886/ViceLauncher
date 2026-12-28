@@ -23,6 +23,10 @@ const CATALOGUE_TTL_SECS: i64 = 3 * 3600;
 /// shortcut: refresh caches at most this many missing banners, the rest load lazily; raise if the Mods page feels slow
 /// Wide enough for the big picture on top of the Mods page.
 const BANNER_WIDTH: u32 = 800;
+/// A picture above any of these is not worth what it costs to fetch or to open.
+const MAX_BANNER_BYTES: u64 = 20 << 20;
+const MAX_BANNER_MEMORY: u64 = 256 << 20;
+const MAX_BANNER_SIDE: u32 = 12_000;
 
 pub fn refresh_catalogue(
     local_root: &Path,
@@ -62,7 +66,17 @@ fn shrink_banner(from: &Path, to: &Path) -> bool {
         return false;
     };
     // By content, as the names have no ending.
-    let Ok(full) = image::load_from_memory(&bytes) else {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(&bytes));
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(MAX_BANNER_MEMORY);
+    limits.max_image_width = Some(MAX_BANNER_SIDE);
+    limits.max_image_height = Some(MAX_BANNER_SIDE);
+    reader.limits(limits);
+    let decoded = reader
+        .with_guessed_format()
+        .ok()
+        .and_then(|reader| reader.decode().ok());
+    let Some(full) = decoded else {
         // An SVG or another small file the page can draw as it is.
         return bytes.len() < 500_000 && crate::store::atomic_write(to, &bytes).is_ok();
     };
@@ -80,6 +94,19 @@ fn shrink_banner(from: &Path, to: &Path) -> bool {
             .write_to(&mut out, image::ImageFormat::Jpeg)
     };
     written.is_ok() && crate::store::atomic_write(to, out.get_ref()).is_ok()
+}
+
+/// Some mods name a video or a huge animation as their picture: those are given up early.
+fn fetch_banner(url: &str, path: &Path, settings: &Settings) -> bool {
+    let too_big = std::cell::Cell::new(false);
+    net::download_to_with_cancel(
+        url,
+        path,
+        Some(settings),
+        &mut |done, total| too_big.set(done.max(total.unwrap_or(0)) > MAX_BANNER_BYTES),
+        &|| too_big.get(),
+    )
+    .is_ok()
 }
 
 /// Downloads any missing banner images for the installable catalogue, calling `on_ready` after
@@ -108,7 +135,8 @@ pub fn cache_missing_banners(
     if pending.is_empty() {
         return Ok(0);
     }
-    let workers = 4usize.min(pending.len());
+    // Two at a time leave the connection to the game and to downloads of ports.
+    let workers = 2usize.min(pending.len());
     let mut queues: Vec<Vec<(String, PathBuf)>> = (0..workers).map(|_| Vec::new()).collect();
     for (index, item) in pending.into_iter().enumerate() {
         queues[index % workers].push(item);
@@ -122,11 +150,14 @@ pub fn cache_missing_banners(
             scope.spawn(move || {
                 for (url, path) in queue {
                     // Older versions kept the pictures as they came.
-                    let there = path.is_file()
-                        || net::download_to(&url, &path, Some(&settings), &mut |_, _| {}).is_ok();
-                    if there && shrink_banner(&path, &path.with_file_name(small_image_name(&url))) {
+                    let there = path.is_file() || fetch_banner(&url, &path, &settings);
+                    if there {
+                        let small = path.with_file_name(small_image_name(&url));
+                        let shrunk = shrink_banner(&path, &small);
                         let _ = fs::remove_file(&path);
-                        let _ = tx.send(());
+                        if shrunk {
+                            let _ = tx.send(());
+                        }
                     }
                 }
             });
@@ -1999,6 +2030,7 @@ impl ModLayout {
             "vodka-continued.exe",
             "tequila.exe",
             "victory-suspect.exe",
+            "suspect-classic.exe",
         ]
         .iter()
         .any(|exe| app.join(exe).is_file())
@@ -4256,7 +4288,7 @@ mod tests {
 
         for (id, exe) in [
             ("recompdev-tequila", "tequila.exe"),
-            ("suspect", "victory-suspect.exe"),
+            ("suspect", "suspect-classic.exe"),
         ] {
             write(&local, &format!("ports/{id}/app/{exe}"), "exe");
             let port = make(id);

@@ -33,7 +33,7 @@
 > 而不是复制。
 
 > [!NOTE]
-> 3.0.6 之后的版本可在首个设置页面或 Settings 的 Appearance 中将启动器切换为简体中文。3.0.6 及更早版本仅有英文，因此下文中的按钮和页面名称保留英文。如有出入，以[英文版](README.md)为准。
+> 从 3.0.7 版起，可在首个设置页面或 Settings 的 Appearance 中将启动器切换为简体中文。更早版本仅有英文，因此下文中的按钮和页面名称保留英文。如有出入，以[英文版](README.md)为准。
 
 ## 用 Rust 打造
 
@@ -194,7 +194,7 @@ Vodka Continued 以及你安装过的所有移植版，因此会有变化。最�
 | larp-more-better | NVIDIA、AMD | Proton | 支持 DLSS、FSR 和 XeSS、帧生成、硬件配置，并带有 F10 菜单。 |
 | PengVIn | AMD | 原生 | 仅限 Linux，面向 Radeon RDNA 2、3 和 4 显卡，从源代码构建。 |
 | SHADDER | NVIDIA、AMD、Intel | Proton | 面向 6 GB 及以上显存的显卡，支持 DLSS、XeSS、FSR 和帧生成。 |
-| Suspect | NVIDIA | Proton | VIctory 系列的移植版，内置 VISE，F9 显示帧率，F10 打开设置。 |
+| Suspect | NVIDIA | Proton | VIctory 系列的移植版，下载包内含所有升频技术，F9 显示帧率，F10 打开设置。 |
 | Tequila | NVIDIA | Proton | VODKA 系列的移植版，带有自己的启动器和均衡的着色器准备方式。 |
 | Vice-Tay | NVIDIA | Proton | 在 RTX 4090 上调校的 VIctory 分支。 |
 | VIctory lowmem | NVIDIA | Proton | 面向 6 GB 显存的显卡和 16 GB 内存。 |

@@ -339,6 +339,17 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
             "The launcher looked for a copy and found none, or copies are switched off in Settings, Updates. Open Tools and use Change repository link to point it at a copy, or wait for the port to be updated.",
         );
     }
+    // PengVIn ends itself before Linux would.
+    if ["about to run out of RAM", "about to run out of memory"]
+        .iter()
+        .any(|sign| contains_ci(&text, sign))
+    {
+        return env(
+            "the port ran out of memory",
+            "The port closed itself because the PC had almost no memory left. Graphics that are part of the processor take theirs from the same memory, so 16 GB is very tight.",
+            "Close the browser and other programs first. Then set the Xbox console profile to Series S, turn ray tracing off and pick a lower output resolution in the port's options. More swap space helps too.",
+        );
+    }
     if code != 0 && contains_ci(&text, "memory allocation of") && contains_ci(&text, "bytes failed")
     {
         let amount = regex::Regex::new(r"memory allocation of (\d+) bytes failed")
@@ -539,7 +550,7 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
             "Try a newer build of the port; its log has the line that stopped it.",
         ),
         0xC000_0017 => env(
-            "the PC ran out of memory",
+            "the port ran out of memory",
             "Windows could not give the port any more memory. Close what is running and try again.",
             "Close other games and browsers, check the page file is system-managed, then launch again.",
         ),
@@ -1234,6 +1245,11 @@ mod tests {
             "INFO larp_gpu::reflex: Reflex auto\nlarp: host GPU failure: device removed while checking relay fences; device removed: 0x887A0005; no debug layer messages (vkd3d-proton has none)",
         );
         assert!(nvidia.advice.contains("Frame generation"));
+        let full = classify(
+            4,
+            "PengVIn: the computer was about to run out of memory, stopping",
+        );
+        assert_eq!(full.reason, "the port ran out of memory");
         let info = classify_install("weird new error");
         assert!(info.offer_issue());
         let body = "**What happened**\nInstall failed";

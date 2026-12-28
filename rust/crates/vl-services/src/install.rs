@@ -5869,6 +5869,55 @@ fn owned_editions(settings: &Settings) -> Option<String> {
     (!owned.is_empty()).then(|| owned.join(","))
 }
 
+/// Vodka Continued brings a second renderer: another program, which takes the settings the normal
+/// one gets as arguments from the environment, like the port's own launcher hands them over.
+#[cfg(any(target_os = "windows", test))]
+fn native_renderer(
+    exe: &Path,
+    app: &Path,
+    game: &Path,
+    flags: &[LaunchFlag],
+    env: &mut BTreeMap<String, String>,
+) -> Option<(PathBuf, String)> {
+    let program = exe.with_file_name("native").join("vodka-native.exe");
+    if !program.is_file() {
+        return None;
+    }
+    for (flag, name) in [
+        ("--console", "LARP_CONSOLE"),
+        ("--stream-budget", "LARP_STREAM_BUDGET_MB"),
+    ] {
+        let value = flags
+            .iter()
+            .find(|one| one.checked && one.key == flag)
+            .and_then(|one| one.value.as_deref())
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        if let Some(value) = value {
+            env.insert(name.to_owned(), value.to_owned());
+        }
+    }
+    // It would keep saves of its own otherwise.
+    env.entry("LARP_DATA_DIR".to_owned()).or_insert_with(|| {
+        let own = app.join("data");
+        let data = if own.is_dir() {
+            own
+        } else {
+            vl_platform::data_home().join("larp").join("data")
+        };
+        data.to_string_lossy().into_owned()
+    });
+    env.insert(
+        "VODKA_NATIVE_ROOT".to_owned(),
+        app.join("cache")
+            .join("native")
+            .to_string_lossy()
+            .into_owned(),
+    );
+    let args = format!("play \"{}\" --hosted --nvidia", game.display());
+    Some((program, args))
+}
+
 fn launch_env(
     settings: &Settings,
     recipe: &Recipe,
@@ -6494,6 +6543,27 @@ pub fn launch(
             format!(" {}", argv.join(" "))
         }
     );
+    #[cfg(target_os = "windows")]
+    let (exe, args) = if env
+        .remove("VODKA_RENDERER")
+        .is_some_and(|chosen| chosen.trim().eq_ignore_ascii_case("native"))
+    {
+        let nvidia = crate::score::gpu_adapters()
+            .iter()
+            .any(|(name, _)| name.to_ascii_uppercase().contains("NVIDIA"));
+        match native_renderer(&exe, &work, &game_dir, &flags, &mut env).filter(|_| nvidia) {
+            Some(native) => {
+                progress.log("Starting the port's native renderer. Mods are off in it, and its first start prepares shaders for about 15 minutes.");
+                native
+            }
+            None => {
+                progress.log("The native renderer needs an NVIDIA card and version 1.1.3 or newer of the port, so the normal one starts.");
+                (exe, args)
+            }
+        }
+    } else {
+        (exe, args)
+    };
     let report_env: Vec<(String, String)> = env
         .iter()
         .map(|(key, value)| (key.clone(), value.clone()))
@@ -8456,6 +8526,34 @@ mod tests {
     }
 
     #[test]
+    fn the_native_renderer_gets_the_choices_and_the_same_saves() {
+        let root = std::env::temp_dir().join(format!("vl-native-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let app = root.join("app");
+        fs::create_dir_all(app.join("native")).unwrap();
+        fs::create_dir_all(app.join("data")).unwrap();
+        let exe = app.join("vodka-continued.exe");
+        let flags = [LaunchFlag {
+            key: "--console".to_owned(),
+            kind: "Value".to_owned(),
+            checked: true,
+            value: Some("series-s".to_owned()),
+            off_value: None,
+        }];
+        let mut env = BTreeMap::new();
+        let mut start = || native_renderer(&exe, &app, Path::new("G"), &flags, &mut env);
+        // A version of the port without it starts as always.
+        assert!(start().is_none());
+        fs::write(app.join("native/vodka-native.exe"), "").unwrap();
+        let (program, args) = start().unwrap();
+        assert!(program.ends_with("vodka-native.exe"));
+        assert_eq!(args, "play \"G\" --hosted --nvidia");
+        assert_eq!(env["LARP_CONSOLE"], "series-s");
+        assert_eq!(Path::new(&env["LARP_DATA_DIR"]), app.join("data"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn suspect_and_tequila_take_their_engine_and_know_the_game_folder() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
         let runners =
@@ -8465,10 +8563,7 @@ mod tests {
             (
                 "suspect",
                 "SUSPECT_",
-                [
-                    "VIctory-Suspect-v2.4.0-source.zip",
-                    "VIctory-Suspect-Engine-2.4.0.zip",
-                ],
+                ["Suspect-v3.0.0-source.zip", "Suspect-Classic-3.0.0.zip"],
             ),
             (
                 "recompdev-tequila",

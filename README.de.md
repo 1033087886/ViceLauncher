@@ -32,7 +32,7 @@
 > ViceLauncher enthält keine Spieldateien. Jeder Port nutzt die Kopie, die du schon besitzt. Sie wird mit dem Ordner des Ports verknüpft, nicht kopiert.
 
 > [!NOTE]
-> Auf Deutsch lässt sich der Launcher auf der ersten Seite der Einrichtung oder unter Einstellungen, Aussehen umstellen, in Versionen nach 3.0.6. Frühere gibt es nur auf Englisch. Bei Abweichungen gilt die [englische Fassung](README.md).
+> Auf Deutsch lässt sich der Launcher auf der ersten Seite der Einrichtung oder unter Einstellungen, Aussehen umstellen, ab Version 3.0.7. Bei Abweichungen gilt die [englische Fassung](README.md).
 
 ## In Rust geschrieben
 
@@ -179,7 +179,7 @@ Diese kann ViceLauncher installieren, starten und einrichten. Die Liste im Launc
 | larp-more-better | NVIDIA, AMD | Proton | DLSS, FSR und XeSS, Bilderzeugung, Hardwareprofile und ein Menü auf F10. |
 | PengVIn | AMD | Nativ | Ein Port nur für Linux und Radeon-Karten mit RDNA 2, 3 und 4, aus dem Quellcode gebaut. |
 | SHADDER | NVIDIA, AMD, Intel | Proton | Für Karten ab 6 GB, mit DLSS, XeSS, FSR und Bilderzeugung. |
-| Suspect | NVIDIA | Proton | Ein Port aus der VIctory-Linie mit eingebautem VISE, Bildratenanzeige auf F9 und Einstellungen auf F10. |
+| Suspect | NVIDIA | Proton | Ein Port aus der VIctory-Linie mit allen Upscalern im Download, Bildratenanzeige auf F9 und Einstellungen auf F10. |
 | Tequila | NVIDIA | Proton | Ein Port aus der VODKA-Linie mit eigenem Launcher und ausgewogener Shader-Vorbereitung. |
 | Vice-Tay | NVIDIA | Proton | Ein Ableger von VIctory, abgestimmt auf einer RTX 4090. |
 | VIctory lowmem | NVIDIA | Proton | Für eine Karte mit 6 GB und 16 GB Arbeitsspeicher gemacht. |

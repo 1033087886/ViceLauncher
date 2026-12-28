@@ -202,7 +202,7 @@ top ten, plus Coroq, VODKA and Vodka Continued and every port you installed, so 
 | larp-more-better | NVIDIA, AMD | Proton | DLSS, FSR and XeSS, frame generation, hardware profiles and an F10 menu. |
 | PengVIn | AMD | Native | A Linux-only port for Radeon RDNA 2, 3 and 4 cards, built from source. |
 | SHADDER | NVIDIA, AMD, Intel | Proton | For cards with 6 GB and up, with DLSS, XeSS, FSR and frame generation. |
-| Suspect | NVIDIA | Proton | A port in the VIctory line with VISE built in, a frame rate display on F9 and settings on F10. |
+| Suspect | NVIDIA | Proton | A port in the VIctory line with every upscaler in the download, a frame rate display on F9 and settings on F10. |
 | Tequila | NVIDIA | Proton | A port in the VODKA line with its own launcher and balanced shader preparation. |
 | Vice-Tay | NVIDIA | Proton | A VIctory fork tuned on an RTX 4090. |
 | VIctory lowmem | NVIDIA | Proton | Made for a 6 GB card and 16 GB of memory. |

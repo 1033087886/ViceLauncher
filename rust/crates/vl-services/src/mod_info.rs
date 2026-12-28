@@ -3,7 +3,7 @@
 
 use crate::mods_actions::{self, LiveMod};
 use crate::store;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::ops::Range;
@@ -37,7 +37,7 @@ pub fn key(port_id: &str, mod_id: &str) -> (String, String) {
     (port_id.to_lowercase(), mod_id.to_lowercase())
 }
 
-/// Reports on every mod that is switched on.
+/// Reports on every mod that is switched on. Reads many files, so not for the thread that draws.
 pub fn reports(local_root: &Path, settings: &Settings) -> ModReports {
     let mut out = ModReports::new();
     for (port_id, mods) in mods_actions::live_mods(local_root, settings) {
@@ -48,9 +48,12 @@ pub fn reports(local_root: &Path, settings: &Settings) -> ModReports {
         let log_time = fs::metadata(&log).and_then(|meta| meta.modified()).ok();
         for item in &mods {
             // Added or switched on after that run: the folder of its files changed since.
-            let changed = item.files.iter().any(|file| {
-                file.parent()
-                    .and_then(|dir| fs::metadata(dir).and_then(|meta| meta.modified()).ok())
+            let folders: HashSet<&Path> =
+                item.files.iter().filter_map(|file| file.parent()).collect();
+            let changed = folders.into_iter().any(|dir| {
+                fs::metadata(dir)
+                    .and_then(|meta| meta.modified())
+                    .ok()
                     .zip(log_time)
                     .is_some_and(|(dir, log)| dir > log)
             });
@@ -150,23 +153,24 @@ fn last_run_of(item: &LiveMod, said: &HashMap<String, LastRun>) -> Option<LastRu
 }
 
 fn sharing(item: &LiveMod, all: &[LiveMod]) -> Vec<String> {
+    let own: HashSet<&PathBuf> = item.files.iter().collect();
     let other = |id: &str| all.iter().find(|one| one.mod_id.eq_ignore_ascii_case(id));
-    let mut names: Vec<String> = item
-        .kept_out_by
-        .iter()
-        .filter_map(|id| other(id))
-        .chain(all.iter().filter(|one| {
-            !one.mod_id.eq_ignore_ascii_case(&item.mod_id)
-                && (one
-                    .kept_out_by
-                    .iter()
-                    .any(|id| id.eq_ignore_ascii_case(&item.mod_id))
-                    || one.files.iter().any(|file| {
-                        !mods_actions::is_shared_loader(file) && item.files.contains(file)
-                    }))
-        }))
-        .map(|one| one.name.clone())
-        .collect();
+    let mut names: Vec<String> =
+        item.kept_out_by
+            .iter()
+            .filter_map(|id| other(id))
+            .chain(all.iter().filter(|one| {
+                !one.mod_id.eq_ignore_ascii_case(&item.mod_id)
+                    && (one
+                        .kept_out_by
+                        .iter()
+                        .any(|id| id.eq_ignore_ascii_case(&item.mod_id))
+                        || one.files.iter().any(|file| {
+                            own.contains(file) && !mods_actions::is_shared_loader(file)
+                        }))
+            }))
+            .map(|one| one.name.clone())
+            .collect();
     names.sort();
     names.dedup();
     names
@@ -846,5 +850,23 @@ mod tests {
         assert!(is_settings_file("Menu/settings.ini") && is_settings_file("a.TOML"));
         assert!(!is_settings_file("Kerosene/locales/de-DE.ini"));
         assert!(!is_settings_file("menu.json"));
+    }
+
+    #[test]
+    fn mods_with_thousands_of_files_are_compared_quickly() {
+        let big = |id: &str, folder: &str| LiveMod {
+            mod_id: id.to_owned(),
+            name: id.to_owned(),
+            files: (0..20_000)
+                .map(|index| Path::new(folder).join(format!("file-{index}.bin")))
+                .collect(),
+            ..LiveMod::default()
+        };
+        let all = [big("a", "one"), big("b", "two"), big("c", "two")];
+        let start = std::time::Instant::now();
+        assert!(sharing(&all[0], &all).is_empty());
+        assert_eq!(sharing(&all[1], &all), ["c"]);
+        // Comparing each file with each other one took minutes.
+        assert!(start.elapsed().as_secs() < 5);
     }
 }

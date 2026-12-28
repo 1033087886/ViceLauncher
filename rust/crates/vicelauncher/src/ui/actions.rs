@@ -759,6 +759,12 @@ impl LauncherApp {
                         self.log_lines.drain(0..100);
                     }
                 }
+                AppEvent::ModReports { asked, reports } => {
+                    if asked == self.mod_reports_asked {
+                        self.mod_reports = reports;
+                        cx.notify();
+                    }
+                }
                 AppEvent::ModsChanged => {
                     mods_changed = true;
                 }
@@ -1371,8 +1377,16 @@ impl LauncherApp {
     }
 
     pub fn reload_mod_reports(&mut self) {
-        self.mod_reports =
-            vl_services::mod_info::reports(&self.snapshot.local_root, &self.snapshot.settings);
+        let root = self.snapshot.local_root.clone();
+        let settings = self.snapshot.settings.clone();
+        let tx = self.tx.clone();
+        self.mod_reports_asked += 1;
+        let asked = self.mod_reports_asked;
+        // Big mods have thousands of files, and reading them took the window along.
+        std::thread::spawn(move || {
+            let reports = vl_services::mod_info::reports(&root, &settings);
+            let _ = tx.send(AppEvent::ModReports { asked, reports });
+        });
     }
 
     /// Fetches banners for installable mods that are not cached yet, batching UI refreshes.

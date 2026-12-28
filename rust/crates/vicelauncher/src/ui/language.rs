@@ -55,6 +55,23 @@ pub fn index_of(code: Option<&str>) -> usize {
         .unwrap_or(0)
 }
 
+/// The language for a PC that is set to `locale`, such as "de-AT" or "pt_BR.UTF-8".
+pub fn for_locale(locale: &str) -> Option<&'static str> {
+    let locale = locale.replace('_', "-").to_lowercase();
+    // Traditional Chinese is another script.
+    if ["zh-tw", "zh-hk", "zh-mo", "zh-hant"]
+        .iter()
+        .any(|other| locale.starts_with(other))
+    {
+        return None;
+    }
+    let spoken = locale.split(['-', '.', '@']).next()?;
+    LANGUAGES
+        .iter()
+        .map(|(id, ..)| *id)
+        .find(|id| id.split('-').next() == Some(spoken))
+}
+
 /// Called for every frame; does nothing while the language stays the same.
 pub fn select(code: Option<&str>) {
     let (id, _, file) = LANGUAGES[index_of(code)];
@@ -331,6 +348,21 @@ impl Translator {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_language_of_the_pc_is_recognised() {
+        for (locale, wanted) in [
+            ("de-AT", Some("de")),
+            ("pt_BR.UTF-8", Some("pt")),
+            ("en-US", Some("en")),
+            ("zh-CN", Some("zh-CN")),
+            ("zh-TW", None),
+            ("C.UTF-8", None),
+            ("", None),
+        ] {
+            assert_eq!(for_locale(locale), wanted, "{locale}");
+        }
+    }
 
     #[test]
     fn texts_values_and_order() {

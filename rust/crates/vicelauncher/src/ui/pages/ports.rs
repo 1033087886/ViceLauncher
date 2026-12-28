@@ -1440,7 +1440,13 @@ fn compare_card(
             higher(fit(row), fit(other)),
         ))
         .child(line(
-            "Speed",
+            "Speed on this PC",
+            number(own_speed(app, row), " fps"),
+            number(own_speed(app, other), " fps"),
+            higher(own_speed(app, row), own_speed(app, other)),
+        ))
+        .child(line(
+            "Speed for others",
             number(row.fps, " fps"),
             number(other.fps, " fps"),
             higher(row.fps, other.fps),
@@ -1470,6 +1476,14 @@ fn compare_card(
             Winner::Nobody,
         ));
     card
+}
+
+/// What was measured while playing it here; 0 when nothing was.
+fn own_speed(app: &LauncherApp, row: &PortRow) -> f64 {
+    vl_services::sessions::port_groups(&app.sessions.reports)
+        .iter()
+        .find(|group| group.port_id.eq_ignore_ascii_case(&row.id))
+        .map_or(0.0, |group| group.avg_fps)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

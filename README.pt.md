@@ -32,7 +32,7 @@
 > O ViceLauncher não inclui arquivos do jogo. Cada port usa a cópia que você já tem, ligada à pasta do port em vez de copiada.
 
 > [!NOTE]
-> O launcher pode ficar em português na primeira página da configuração ou em Configurações, Aparência, nas versões depois da 3.0.6. As anteriores só têm inglês. Se algo não bater, vale a [versão em inglês](README.md).
+> O launcher pode ficar em português na primeira página da configuração ou em Configurações, Aparência, a partir da versão 3.0.7. Se algo não bater, vale a [versão em inglês](README.md).
 
 ## Feito em Rust
 
@@ -179,7 +179,7 @@ O ViceLauncher sabe instalar, iniciar e configurar estes. A lista do launcher mo
 | larp-more-better | NVIDIA, AMD | Proton | DLSS, FSR e XeSS, geração de quadros, perfis de hardware e um menu no F10. |
 | PengVIn | AMD | Nativo | Um port só para Linux e placas Radeon RDNA 2, 3 e 4, compilado do código-fonte. |
 | SHADDER | NVIDIA, AMD, Intel | Proton | Para placas de 6 GB ou mais, com DLSS, XeSS, FSR e geração de quadros. |
-| Suspect | NVIDIA | Proton | Um port da linha do VIctory com VISE embutido, taxa de quadros no F9 e ajustes no F10. |
+| Suspect | NVIDIA | Proton | Um port da linha do VIctory com todos os upscalers no download, taxa de quadros no F9 e ajustes no F10. |
 | Tequila | NVIDIA | Proton | Um port da linha do VODKA com launcher próprio e preparação equilibrada de shaders. |
 | Vice-Tay | NVIDIA | Proton | Um fork do VIctory ajustado em uma RTX 4090. |
 | VIctory lowmem | NVIDIA | Proton | Feito para uma placa de 6 GB e 16 GB de memória. |

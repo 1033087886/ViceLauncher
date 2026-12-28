@@ -509,19 +509,20 @@ fn shared_entries(settings: &Settings, data_home: &Path) -> (Vec<PortCache>, Has
         );
     }
 
-    let suspect_cache = data_home.join("VIctorySuspect").join("cache");
-    let suspect_bytes = dir_size(&suspect_cache);
-    if suspect_bytes > 0 {
+    // The second name is the one from before Suspect 3.
+    let suspect_dirs: Vec<(String, PathBuf, u64, bool)> = ["Suspect", "VIctorySuspect"]
+        .into_iter()
+        .map(|name| data_home.join(name).join("cache"))
+        .map(|path| (dir_size(&path), path))
+        .filter(|(bytes, _)| *bytes > 0)
+        .map(|(bytes, path)| ("Suspect cache".to_owned(), path, bytes, false))
+        .collect();
+    if !suspect_dirs.is_empty() {
         add(
             "suspect",
-            "VIctory Suspect cache",
-            "Shaders VIctory Suspect has prepared. The next start takes longer after deleting them.",
-            vec![(
-                "VIctory Suspect cache".to_owned(),
-                suspect_cache,
-                suspect_bytes,
-                false,
-            )],
+            "Suspect cache",
+            "Shaders Suspect has prepared. The next start takes longer after deleting them.",
+            suspect_dirs,
         );
     }
 

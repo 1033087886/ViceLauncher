@@ -32,7 +32,7 @@
 > ViceLauncher ne contient aucun fichier du jeu. Chaque portage utilise la copie que vous possédez déjà, reliée à son dossier au lieu d’être copiée.
 
 > [!NOTE]
-> Le lanceur se met en français sur la première page de la configuration ou dans Paramètres, Apparence, dans les versions après 3.0.6. Les précédentes sont en anglais. En cas de différence, la [version anglaise](README.md) fait foi.
+> Le lanceur se met en français sur la première page de la configuration ou dans Paramètres, Apparence, à partir de la version 3.0.7. En cas de différence, la [version anglaise](README.md) fait foi.
 
 ## Écrit en Rust
 
@@ -179,7 +179,7 @@ ViceLauncher sait installer, lancer et régler ceux-ci. La liste du lanceur mont
 | larp-more-better | NVIDIA, AMD | Proton | DLSS, FSR et XeSS, génération d’images, profils matériels et un menu sur F10. |
 | PengVIn | AMD | Natif | Un portage réservé à Linux et aux cartes Radeon RDNA 2, 3 et 4, compilé depuis les sources. |
 | SHADDER | NVIDIA, AMD, Intel | Proton | Pour les cartes de 6 Go et plus, avec DLSS, XeSS, FSR et génération d’images. |
-| Suspect | NVIDIA | Proton | Un portage de la lignée VIctory avec VISE intégré, l’affichage des images par seconde sur F9 et les réglages sur F10. |
+| Suspect | NVIDIA | Proton | Un portage de la lignée VIctory avec tous les upscalers dans le téléchargement, l’affichage des images par seconde sur F9 et les réglages sur F10. |
 | Tequila | NVIDIA | Proton | Un portage de la lignée VODKA avec son propre lanceur et une préparation équilibrée des shaders. |
 | Vice-Tay | NVIDIA | Proton | Un dérivé de VIctory réglé sur une RTX 4090. |
 | VIctory lowmem | NVIDIA | Proton | Fait pour une carte de 6 Go et 16 Go de mémoire. |

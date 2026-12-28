@@ -2,7 +2,10 @@
 
 pub mod clock;
 pub mod desktop;
+mod locale;
 pub mod nvidia;
+
+pub use locale::locale;
 
 use std::env;
 use std::ffi::OsStr;

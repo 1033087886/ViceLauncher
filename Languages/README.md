@@ -23,7 +23,7 @@ about what is sent is still English.
 
 **The launcher** shows a translation once it has a line in the `LANGUAGES` list at the top of
 `rust/crates/vicelauncher/src/ui/language.rs`. Players choose the language on the first setup page, or under
-Settings, Appearance. This starts with the version after 3.0.6. Text that comes from elsewhere stays as it is:
+Settings, Appearance. This starts with version 3.0.7. Text that comes from elsewhere stays as it is:
 the options of a port, what mods say about themselves, release notes and reviews.
 
 `python scripts/strings.py` updates both English files after texts changed, and checks the translations.

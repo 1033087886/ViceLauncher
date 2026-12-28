@@ -53,6 +53,11 @@ pub enum AppEvent {
     },
     /// A mod banner was cached; reload the Mods page to show it.
     ModsChanged,
+    /// What is known about the mods on the ports. Only the answer to the last question counts.
+    ModReports {
+        asked: u64,
+        reports: crate::mod_info::ModReports,
+    },
     /// Ports that were not in the list before; shown as a card in the corner.
     NewPorts {
         title: String,

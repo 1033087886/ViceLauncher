@@ -24,6 +24,7 @@ use super::widgets::{self, Glow, Tone};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OnboardingStep {
+    Language,
     Welcome,
     Tour,
     Folders,
@@ -37,7 +38,8 @@ pub enum OnboardingStep {
 }
 
 impl OnboardingStep {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
+        Self::Language,
         Self::Welcome,
         Self::Tour,
         Self::Folders,
@@ -52,16 +54,17 @@ impl OnboardingStep {
 
     pub fn index(self) -> usize {
         match self {
-            Self::Welcome => 0,
-            Self::Tour => 1,
-            Self::Folders => 2,
-            Self::Saves => 3,
-            Self::Runtime => 4,
-            Self::Controller => 5,
-            Self::Privacy => 6,
-            Self::Theme => 7,
-            Self::Accessibility => 8,
-            Self::Features => 9,
+            Self::Language => 0,
+            Self::Welcome => 1,
+            Self::Tour => 2,
+            Self::Folders => 3,
+            Self::Saves => 4,
+            Self::Runtime => 5,
+            Self::Controller => 6,
+            Self::Privacy => 7,
+            Self::Theme => 8,
+            Self::Accessibility => 9,
+            Self::Features => 10,
         }
     }
 
@@ -82,6 +85,7 @@ impl OnboardingStep {
     /// The name in the list of steps.
     pub fn label(self) -> &'static str {
         match self {
+            Self::Language => "Language",
             Self::Welcome => "Welcome",
             Self::Tour => "What is inside",
             Self::Folders => "Your game",
@@ -97,6 +101,7 @@ impl OnboardingStep {
 
     pub fn title(self) -> &'static str {
         match self {
+            Self::Language => "Choose your language",
             Self::Welcome => "Welcome to ViceLauncher",
             Self::Tour => "Everything it can do",
             Self::Folders => "Where is your game?",
@@ -112,6 +117,7 @@ impl OnboardingStep {
 
     pub fn subtitle(self) -> &'static str {
         match self {
+            Self::Language => "You can change it later in Settings, under Appearance.",
             Self::Welcome => {
                 "Every port, mod, save and controller in one place. Setup takes about two minutes."
             }
@@ -175,7 +181,7 @@ impl OnboardingStep {
                 "You are up to date",
                 "Your ports, saves and play time are right where you left them.",
             ),
-            Self::Saves | Self::Controller | Self::Accessibility => return None,
+            Self::Language | Self::Saves | Self::Controller | Self::Accessibility => return None,
         })
     }
 
@@ -281,7 +287,11 @@ impl OnboardingState {
         let news = due == Some(SetupKind::News);
         let saved_folders = (updated || news).then(|| (game_folder.clone(), ports_folder.clone()));
         let mut state = Self {
-            step: OnboardingStep::Welcome,
+            step: if news {
+                OnboardingStep::Welcome
+            } else {
+                OnboardingStep::Language
+            },
             step_anim_seq: 0,
             step_anim_dir: 0,
             needs_focus: true,
@@ -566,6 +576,7 @@ impl OnboardingState {
         }
         let previous = match self.step {
             OnboardingStep::Saves if self.by_hand => None,
+            OnboardingStep::Welcome if self.news => None,
             OnboardingStep::Saves if self.news => Some(OnboardingStep::Welcome),
             step => step.previous(),
         };
@@ -618,7 +629,10 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
     let reduce = app.snapshot.settings.reduce_motion();
     let festive = vl_services::festive::active(&app.snapshot.settings);
     let welcome = state.step == OnboardingStep::Welcome;
-    let page = if welcome && state.news {
+    let language = state.step == OnboardingStep::Language;
+    let page = if language {
+        language_page(app, state, festive, p, cx)
+    } else if welcome && state.news {
         super::carry_saves::news_page(app, state, festive, p, cx)
     } else if welcome {
         welcome_page(app, state, festive, p, cx)
@@ -638,7 +652,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .min_h(px(0.0))
         .w_full()
         .flex()
-        .when(!welcome && !state.news, |row| {
+        .when(!language && !welcome && !state.news, |row| {
             row.child(rail(state, festive, p, cx, reduce))
         })
         .child(page);
@@ -695,6 +709,9 @@ pub(super) fn gradient_bar(height: f32, p: &Palette) -> Div {
 
 // ------------------------------------------------------------------------------------ rail
 
+/// The language and the welcome come before the list of steps.
+const NOT_LISTED: usize = 2;
+
 /// The steps on the left: what is done, where you are and what is still to come.
 fn rail(
     state: &OnboardingState,
@@ -705,7 +722,7 @@ fn rail(
 ) -> Div {
     let now = state.step.index();
     let mut list = div().flex().flex_col().gap(px(4.0));
-    for step in OnboardingStep::ALL.into_iter().skip(1) {
+    for step in OnboardingStep::ALL.into_iter().skip(NOT_LISTED) {
         list = list.child(rail_step(step, state, p, cx));
     }
     let left = state.step.total() - 1 - now;
@@ -773,6 +790,7 @@ fn rail_step(
 ) -> AnyElement {
     let now = state.step.index();
     let index = step.index();
+    let number = (index + 1 - NOT_LISTED).to_string();
     let done = index < now;
     let here = index == now;
     let ink = widgets::chart_ink(p);
@@ -796,12 +814,12 @@ fn rail_step(
             } else if here {
                 mark.bg(rgb(p.accent))
                     .text_color(rgb(p.accent_text))
-                    .child(index.to_string())
+                    .child(number)
             } else {
                 mark.border_1()
                     .border_color(rgb(p.line))
                     .text_color(rgb(p.muted))
-                    .child(index.to_string())
+                    .child(number)
             }
         });
     let row = div()
@@ -1098,44 +1116,159 @@ fn welcome_page(
             .on_click(cx.listener(|this, _, _, cx| this.onboarding_skip_setup(cx)))
             .pad_focus(),
         )
-        .child(super::dropdown::language(app, "onboarding-language", p, cx));
+        .child(
+            widgets::ghost_button("onboarding-welcome-back", "Back", p)
+                .on_click(cx.listener(|this, _, _, cx| this.onboarding_back(cx)))
+                .pad_focus(),
+        );
+    let content = div()
+        .flex()
+        .flex_col()
+        .gap(px(if state.updated { 24.0 } else { 40.0 }))
+        .child(enter(0, "welcome", hero))
+        .when(state.updated, |page| {
+            page.child(enter(1, "welcome-kept", kept_card(app, state, p)))
+        })
+        .child(enter(2, "welcome", points))
+        .child(enter(4, "welcome", actions));
+    centered_page("onboarding-welcome-scroll", content)
+}
+
+/// A page without the list of steps beside it.
+fn centered_page(id: &'static str, content: Div) -> Div {
     div()
         .flex_1()
         .min_w(px(0.0))
         .h_full()
         .pt(px(DRAG_HEIGHT))
         .child(
-            div()
-                .id("onboarding-welcome-scroll")
-                .size_full()
-                .overflow_y_scroll()
-                .child(
-                    div()
-                        .min_h_full()
-                        .w_full()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .justify_center()
-                        .px(px(24.0))
-                        .pt(px(4.0))
-                        .pb(px(48.0))
-                        .child(
-                            div()
-                                .w_full()
-                                .max_w(px(CONTENT_WIDTH))
-                                .flex()
-                                .flex_col()
-                                .gap(px(if state.updated { 24.0 } else { 40.0 }))
-                                .child(enter(0, "welcome", hero))
-                                .when(state.updated, |page| {
-                                    page.child(enter(1, "welcome-kept", kept_card(app, state, p)))
-                                })
-                                .child(enter(2, "welcome", points))
-                                .child(enter(4, "welcome", actions)),
-                        ),
-                ),
+            div().id(id).size_full().overflow_y_scroll().child(
+                div()
+                    .min_h_full()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .px(px(24.0))
+                    .pt(px(4.0))
+                    .pb(px(48.0))
+                    .child(content.w_full().max_w(px(CONTENT_WIDTH))),
+            ),
         )
+}
+
+/// The first question of the setup. The one of the PC is chosen already, when there is one for it.
+fn language_page(
+    app: &LauncherApp,
+    state: &OnboardingState,
+    festive: bool,
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> Div {
+    let current = super::language::index_of(app.snapshot.settings.string("language"));
+    let hero = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .child(img(logo_path(festive)).size(px(72.0)))
+        .child(
+            div()
+                .mt(px(16.0))
+                .text_size(px(32.0))
+                .line_height(px(40.0))
+                .font_weight(FontWeight::BOLD)
+                .text_align(gpui::TextAlign::Center)
+                .text_color(rgb(p.text))
+                .child(state.title()),
+        )
+        .child(
+            div()
+                .mt(px(8.0))
+                .text_size(px(16.0))
+                .line_height(px(22.0))
+                .text_align(gpui::TextAlign::Center)
+                .text_color(rgb(p.muted))
+                .child(state.subtitle()),
+        );
+    let mut rows = div()
+        .w_full()
+        .flex()
+        .flex_wrap()
+        .justify_center()
+        .gap(px(8.0));
+    for (index, (code, name, _)) in super::language::LANGUAGES.into_iter().enumerate() {
+        let on = index == current;
+        rows =
+            rows.child(
+                div()
+                    .id(SharedString::from(format!("onboarding-language-{code}")))
+                    .role(Role::Button)
+                    .aria_label(name)
+                    .cursor_pointer()
+                    .w(px(240.0))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px(px(16.0))
+                    .py(px(12.0))
+                    .rounded(px(10.0))
+                    .bg(rgb(p.panel2))
+                    .border_1()
+                    .border_color(rgb(if on { p.accent } else { p.line }))
+                    .when(!on, |row| {
+                        row.hover(|style| style.border_color(rgb(p.muted)))
+                    })
+                    .child(
+                        div()
+                            .text_size(px(16.0))
+                            .font_weight(if on {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .text_color(rgb(p.text))
+                            .child(super::language::as_is(name)),
+                    )
+                    .child(
+                        // Keeps its room, so that nothing moves when another one is picked.
+                        svg()
+                            .path("icons/check.svg")
+                            .size(px(16.0))
+                            .text_color(rgb(widgets::chart_ink(p)))
+                            .opacity(if on { 1.0 } else { 0.0 }),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_setting("language", code.into(), cx)
+                    }))
+                    .pad_focus(),
+            );
+    }
+    let next = div()
+        .w_full()
+        .flex()
+        .justify_center()
+        .child(app.primary_button_ext(
+            "onboarding-language-next",
+            "Continue",
+            None,
+            p,
+            16.0,
+            24.0,
+            12.0,
+            Some(220.0),
+            PrimaryAction::OnboardingNext,
+            cx,
+        ));
+    let content = div()
+        .flex()
+        .flex_col()
+        .gap(px(32.0))
+        .child(enter(0, "language", hero))
+        .child(enter(1, "language", rows))
+        .child(enter(2, "language", next));
+    centered_page("onboarding-language-scroll", content)
 }
 
 fn step_page(
@@ -1227,7 +1360,7 @@ fn step_content(
     cx: &mut Context<LauncherApp>,
 ) -> AnyElement {
     match state.step {
-        OnboardingStep::Welcome => div().into_any_element(),
+        OnboardingStep::Language | OnboardingStep::Welcome => div().into_any_element(),
         OnboardingStep::Tour => super::onboarding_tour::render(state.updated, p),
         OnboardingStep::Folders => folders_step(state, p, cx),
         OnboardingStep::Saves => super::carry_saves::step(state, p, cx),
@@ -2813,7 +2946,8 @@ impl LauncherApp {
                 self.onboarding_back(cx);
             }
             "enter" => match step {
-                OnboardingStep::Welcome
+                OnboardingStep::Language
+                | OnboardingStep::Welcome
                 | OnboardingStep::Tour
                 | OnboardingStep::Folders
                 | OnboardingStep::Controller

@@ -42,6 +42,7 @@ pub struct LauncherApp {
     /// The mod whose settings are open.
     pub(super) mod_settings: Option<super::mod_settings::ModSettingsView>,
     pub(super) mod_reports: vl_services::mod_info::ModReports,
+    pub(super) mod_reports_asked: u64,
     pub(super) sessions_detail: Option<String>,
     pub(super) save_manager: Option<SaveManagerView>,
     pub(super) play: vl_services::play::PlaySnapshot,
@@ -220,7 +221,6 @@ impl LauncherApp {
         let mods =
             vl_services::mods::ModsSnapshot::load(&snapshot.local_root, snapshot.assets.as_ref());
         let mod_sets = vl_services::mod_sets::load(&snapshot.local_root).unwrap_or_default();
-        let mod_reports = vl_services::mod_info::reports(&snapshot.local_root, &snapshot.settings);
         let sessions = vl_services::sessions::SessionsSnapshot::load(&snapshot.local_root);
         let play = vl_services::play::load(&snapshot.local_root);
         let controller_profiles =
@@ -234,6 +234,14 @@ impl LauncherApp {
         // Each check runs programs, so only setup waits for them.
         let setup = vl_services::onboarding::setup_due(&snapshot.settings);
         let first_run = setup.is_some();
+        if first_run
+            && snapshot.settings.string("language").is_none()
+            && let Some(language) = super::language::for_locale(&vl_platform::locale())
+            && let Ok(settings) =
+                vl_services::store::set_setting(&snapshot.local_root, "language", language.into())
+        {
+            snapshot.settings = settings;
+        }
         let deps = if first_run && setup != Some(vl_services::onboarding::SetupKind::News) {
             vl_services::deps::check()
         } else {
@@ -294,7 +302,8 @@ impl LauncherApp {
             hovered_tab: None,
             mods_detail: None,
             mod_settings: None,
-            mod_reports,
+            mod_reports: Default::default(),
+            mod_reports_asked: 0,
             sessions_detail: None,
             save_manager: None,
             play,
