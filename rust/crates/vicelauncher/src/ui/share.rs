@@ -248,11 +248,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                             .as_mut()
                             .is_none_or(|view| toggle(&mut view.shots, index));
                         if !ok {
-                            this.set_status(
-                                "每份报告最多可附带 5 张截图。",
-                                true,
-                                cx,
-                            );
+                            this.set_status("每份报告最多可附带 5 张截图。", true, cx);
                         }
                         cx.notify();
                     }))

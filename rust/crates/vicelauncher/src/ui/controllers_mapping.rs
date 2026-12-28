@@ -105,10 +105,7 @@ pub fn editor(
             }
             keys
         }
-        2 => div().child(widgets::meta_text(
-            "游戏中按下此键不会触发任何操作。",
-            p,
-        )),
+        2 => div().child(widgets::meta_text("游戏中按下此键不会触发任何操作。", p)),
         _ => {
             let mut buttons = group();
             for button in PAD_TARGETS {

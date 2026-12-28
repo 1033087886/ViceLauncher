@@ -13,7 +13,9 @@ pub enum WorkspaceError {
 impl fmt::Display for WorkspaceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::VolumeRoot => f.write_str("请选择用于安装移植版的文件夹，不能直接选择驱动器根目录。"),
+            Self::VolumeRoot => {
+                f.write_str("请选择用于安装移植版的文件夹，不能直接选择驱动器根目录。")
+            }
             Self::SameAsGame => f.write_str("移植版文件夹不能与游戏文件夹相同。"),
             Self::ContainsGame => f.write_str("移植版文件夹不能包含游戏文件夹。"),
             Self::InvalidPortId => f.write_str("该移植版 ID 不能安全地用作文件夹名称。"),

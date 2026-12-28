@@ -165,19 +165,12 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
     if let Some(setting) = dialog.never {
         buttons = buttons
             .child(
-                widgets::ghost_button_sized(
-                    "dialog-never",
-                    "不再显示",
-                    p,
-                    12.5,
-                    12.0,
-                    6.0,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.set_setting(setting, serde_json::json!(true), cx);
-                    this.close_dialog(window, cx);
-                }))
-                .pad_focus(),
+                widgets::ghost_button_sized("dialog-never", "不再显示", p, 12.5, 12.0, 6.0)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.set_setting(setting, serde_json::json!(true), cx);
+                        this.close_dialog(window, cx);
+                    }))
+                    .pad_focus(),
             )
             .child(div().flex_1());
     }

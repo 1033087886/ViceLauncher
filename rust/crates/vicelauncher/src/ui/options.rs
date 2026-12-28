@@ -255,10 +255,7 @@ fn option_row(
         if let Some(wanted) = wanted
             && wanted != on
         {
-            advice = format!(
-                "本机建议：{}",
-                if wanted { "开启" } else { "关闭" }
-            );
+            advice = format!("本机建议：{}", if wanted { "开启" } else { "关闭" });
         }
         let next = !on;
         let click_key = key.clone();
@@ -479,10 +476,7 @@ fn option_row(
                 .id(SharedString::from(format!("opt-undo-{index}")))
                 .role(Role::Button)
                 .aria_label(format!("将{label}恢复为默认值"))
-                .tooltip(super::pages::ports::tip(
-                    "已手动修改。点击恢复默认值",
-                    p,
-                ))
+                .tooltip(super::pages::ports::tip("已手动修改。点击恢复默认值", p))
                 .cursor_pointer()
                 .size(px(32.0))
                 .flex()
@@ -678,7 +672,11 @@ fn suggestion_card(
                 } else {
                     "icons/star.svg"
                 },
-                if active { "使用中" } else { "应用推荐设置" },
+                if active {
+                    "使用中"
+                } else {
+                    "应用推荐设置"
+                },
                 p,
             )
             .flex_none()
@@ -702,12 +700,7 @@ fn quality_card(
     let rig = &app.ports.rig;
     let title = "画质预设";
     if quality::options_for(flags, rig, 0).options.is_empty() {
-        return card(p).child(line(
-            title,
-            "此移植版没有可由预设调整的画面选项。",
-            true,
-            p,
-        ));
+        return card(p).child(line(title, "此移植版没有可由预设调整的画面选项。", true, p));
     }
     let current = quality::current(options, flags, rig);
     let about = match current {

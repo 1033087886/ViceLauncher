@@ -427,12 +427,8 @@ fn linux_hint(id: &str) -> &'static str {
         "git" => {
             "请通过系统包管理器安装 Git（sudo apt-get install -y git、sudo dnf install -y git 或 sudo pacman -S --noconfirm git）。"
         }
-        "rust" => {
-            "请使用 rustup（https://rustup.rs）或发行版提供的 rust/cargo 软件包安装 Rust。"
-        }
-        "vcredist" => {
-            "Visual C++ 运行库仅用于 Windows。Linux 版本使用系统库。"
-        }
+        "rust" => "请使用 rustup（https://rustup.rs）或发行版提供的 rust/cargo 软件包安装 Rust。",
+        "vcredist" => "Visual C++ 运行库仅用于 Windows。Linux 版本使用系统库。",
         "dxc" => {
             "请从 https://github.com/microsoft/DirectXShaderCompiler/releases 或发行版的 dxcompiler 软件包安装 DirectX Shader Compiler。"
         }
@@ -462,10 +458,7 @@ pub fn install(id: &str, progress: &Reporter) -> Result<String, String> {
         if let Some(current) = check().into_iter().find(|entry| entry.id == id)
             && current.ok
         {
-            return Ok(format!(
-                "{} 已安装（{}）。",
-                current.name, current.detail
-            ));
+            return Ok(format!("{} 已安装（{}）。", current.name, current.detail));
         }
         match id.as_str() {
             "git" => install_git(progress),
@@ -605,7 +598,10 @@ fn download_with_progress(
             let whole = ((done as f64 * 100.0 / total as f64).round() as i64).min(100);
             if whole != last {
                 last = whole;
-                progress.progress(Some(whole as f64), format!("正在下载 {label}，已完成 {whole}%"));
+                progress.progress(
+                    Some(whole as f64),
+                    format!("正在下载 {label}，已完成 {whole}%"),
+                );
             }
         }
         None => progress.progress(None, format!("正在下载 {label}，已下载 {done} 字节")),
@@ -636,7 +632,9 @@ fn winget_install(package: &str, progress: &Reporter) -> Result<(), String> {
     if already {
         return Ok(());
     }
-    Err(format!("使用 winget 安装 {package} 时出错，退出码为 {code}。"))
+    Err(format!(
+        "使用 winget 安装 {package} 时出错，退出码为 {code}。"
+    ))
 }
 
 #[cfg(target_os = "windows")]
@@ -712,9 +710,8 @@ fn install_rustup_direct(progress: &Reporter) -> Result<(), String> {
     download_with_progress(url, &exe, "rustup-init.exe", progress)?;
     let published = crate::net::get_text(&format!("{url}.sha256"), None)?;
     let expected = published.split_whitespace().next().unwrap_or("");
-    crate::updater::verify_sha256_file(&exe, expected).map_err(|_| {
-        "下载的 rustup 与官方公布的 SHA-256 校验值不符，已取消运行。".to_owned()
-    })?;
+    crate::updater::verify_sha256_file(&exe, expected)
+        .map_err(|_| "下载的 rustup 与官方公布的 SHA-256 校验值不符，已取消运行。".to_owned())?;
     progress.log("rustup-init.exe 与官方公布的 SHA-256 校验值一致。");
     let mut command = Command::new(&exe);
     command
@@ -752,19 +749,13 @@ fn install_vcredist(progress: &Reporter) -> Result<String, String> {
     let (code, _) = run_streaming(command, progress)?;
     let _ = fs::remove_file(&exe);
     if code == 3010 {
-        return Ok(
-            "Visual C++ 运行库已安装。重启 Windows 后移植版才能使用该运行库。"
-                .to_owned(),
-        );
+        return Ok("Visual C++ 运行库已安装。重启 Windows 后移植版才能使用该运行库。".to_owned());
     }
     if vc_runtime_installed() {
         return Ok("Visual C++ 运行库已安装。".to_owned());
     }
     if code == 0 {
-        return Err(
-            "Visual C++ 安装程序已结束，但仍未检测到运行库。"
-                .to_owned(),
-        );
+        return Err("Visual C++ 安装程序已结束，但仍未检测到运行库。".to_owned());
     }
     Err(format!(
         "Visual C++ 安装程序退出，退出码为 {code}。如果 Windows 拒绝了授权请求，请以管理员身份运行 ViceLauncher 后重试。"

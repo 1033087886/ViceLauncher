@@ -307,23 +307,23 @@ cx,
         fixes.push(FailureFix::OpenPortFolder);
         fixes.push(FailureFix::OpenLatestLog);
         self.show_failure_view(
-FailureView {
-            port_id,
-            title,
-            header: "出现问题".to_owned(),
-            subtitle: format!(
-                "{name} 启动失败。请先尝试以下步骤。如果问题仍然存在，可以提交已生成的报告。"
-            ),
-            details,
-            status: String::new(),
-            offer_issue: true,
-            external_url: String::new(),
-            port_report_url: String::new(),
-            fixes,
-            mod_id: None,
-        },
-cx,
-);
+            FailureView {
+                port_id,
+                title,
+                header: "出现问题".to_owned(),
+                subtitle: format!(
+                    "{name} 启动失败。请先尝试以下步骤。如果问题仍然存在，可以提交已生成的报告。"
+                ),
+                details,
+                status: String::new(),
+                offer_issue: true,
+                external_url: String::new(),
+                port_report_url: String::new(),
+                fixes,
+                mod_id: None,
+            },
+            cx,
+        );
         true
     }
 
@@ -361,8 +361,7 @@ cx,
                 suspect.name, suspect.line
             );
             info.advice =
-                "请停用该模组后重试。模组文件会保留，可在“模组”的“已安装”页面重新启用。"
-                    .to_owned();
+                "请停用该模组后重试。模组文件会保留，可在“模组”的“已安装”页面重新启用。".to_owned();
         }
         if info.offer_issue() && suspect.is_none() {
             let cleaned_output = svc::strip(output);
@@ -549,9 +548,7 @@ cx,
                 };
                 self.set_failure_status(message, cx);
             }
-            Err(error) => {
-                self.set_failure_status(format!("无法打开浏览器：{error}"), cx)
-            }
+            Err(error) => self.set_failure_status(format!("无法打开浏览器：{error}"), cx),
         }
     }
 
@@ -561,13 +558,10 @@ cx,
         };
         let url = svc::search_issues_url(&view.details, &view.title);
         match vl_platform::open_url(&url) {
-            Ok(()) => self.set_failure_status(
-                "已打开问题搜索页。提交新问题前请先查看已有问题。",
-                cx,
-            ),
-            Err(error) => {
-                self.set_failure_status(format!("无法打开浏览器：{error}"), cx)
+            Ok(()) => {
+                self.set_failure_status("已打开问题搜索页。提交新问题前请先查看已有问题。", cx)
             }
+            Err(error) => self.set_failure_status(format!("无法打开浏览器：{error}"), cx),
         }
     }
 
@@ -579,13 +573,10 @@ cx,
             return;
         }
         match vl_platform::open_url(&view.port_report_url) {
-            Ok(()) => self.set_failure_status(
-                "已打开移植版崩溃报告表单，退出代码和日志已填好。",
-                cx,
-            ),
-            Err(error) => {
-                self.set_failure_status(format!("无法打开浏览器：{error}"), cx)
+            Ok(()) => {
+                self.set_failure_status("已打开移植版崩溃报告表单，退出代码和日志已填好。", cx)
             }
+            Err(error) => self.set_failure_status(format!("无法打开浏览器：{error}"), cx),
         }
     }
 
@@ -727,8 +718,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
         ));
     }
     steps = steps.child(small(if update_first {
-        "新版本可能已经修复此问题。请先更新并重试，再决定是否提交报告。"
-            .to_owned()
+        "新版本可能已经修复此问题。请先更新并重试，再决定是否提交报告。".to_owned()
     } else if checking {
         "正在检查新版本…".to_owned()
     } else {
@@ -789,8 +779,7 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
             );
     } else {
         report = report.child(small(
-            "此问题需要移植版开发者修复，请向他们反馈。"
-                .to_owned(),
+            "此问题需要移植版开发者修复，请向他们反馈。".to_owned(),
         ));
         if !view.external_url.is_empty() {
             buttons = buttons.child(

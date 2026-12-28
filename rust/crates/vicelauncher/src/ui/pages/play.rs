@@ -165,11 +165,9 @@ fn activity_chart(activity: &BoardActivity, p: &Palette) -> AnyElement {
                 )),
         );
     }
-    let axis = div()
-        .mt(px(4.0))
-        .flex()
-        .justify_between()
-        .children(["48 小时前", "36 小时", "24 小时", "12 小时", "现在"].map(|text| meta(text, 11.0, p)));
+    let axis = div().mt(px(4.0)).flex().justify_between().children(
+        ["48 小时前", "36 小时", "24 小时", "12 小时", "现在"].map(|text| meta(text, 11.0, p)),
+    );
     div()
         .w_full()
         .child(
@@ -313,12 +311,8 @@ fn suggestions<'a>(
             picks.push((reason, row));
         }
     };
-    add("最适合本机", &|row| {
-        f64::from(row.score.unwrap_or(0))
-    });
-    add("玩家评分最高", &|row| {
-        verdict(&row.id).unwrap_or(0.0)
-    });
+    add("最适合本机", &|row| f64::from(row.score.unwrap_or(0)));
+    add("玩家评分最高", &|row| verdict(&row.id).unwrap_or(0.0));
     add("完成度最高", &|row| row.percent);
     picks
 }
@@ -452,10 +446,7 @@ fn ports_card(
                 .as_deref()
                 .map(ports::ago_text)
                 .filter(|text| !text.is_empty())
-                .map_or_else(
-                    || "尚未游玩".to_owned(),
-                    |ago| format!("上次游玩于{ago}"),
-                ),
+                .map_or_else(|| "尚未游玩".to_owned(), |ago| format!("上次游玩于{ago}")),
         ];
         if row.playtime_seconds >= 60.0 {
             facts.push(format!(
@@ -1076,11 +1067,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
     if app.play.trending.is_empty() && app.tasks.contains_key("bg:play-refresh") {
         trend_rows = trend_rows.child(widgets::skeleton_rows("trend-loading", 3, 24.0, p));
     } else if app.play.trending.is_empty() {
-        trend_rows = trend_rows.child(meta(
-            "过去一天没有移植版的游玩人数上升。",
-            11.0,
-            p,
-        ));
+        trend_rows = trend_rows.child(meta("过去一天没有移植版的游玩人数上升。", 11.0, p));
     } else {
         for trend in &app.play.trending {
             let (name, id) = app

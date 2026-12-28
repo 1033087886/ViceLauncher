@@ -108,12 +108,8 @@ fn side_menu(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> A
         let on = chosen == Some(device.id.as_str());
         let id = device.id.clone();
         let line = match device.state.battery {
-            _ if device.kind == ControllerKind::Switch2JoyConLeft => {
-                "正在搜索右手柄".to_owned()
-            }
-            _ if device.kind == ControllerKind::Switch2JoyConRight => {
-                "正在搜索左手柄".to_owned()
-            }
+            _ if device.kind == ControllerKind::Switch2JoyConLeft => "正在搜索右手柄".to_owned(),
+            _ if device.kind == ControllerKind::Switch2JoyConRight => "正在搜索左手柄".to_owned(),
             Some(level) => format!("{}  \u{00b7}  {level}%", device.connection),
             None => device.connection.clone(),
         };
@@ -375,7 +371,11 @@ fn game_gets(out: &OutputState) -> String {
         .iter()
         .filter(|button| out.is_down(**button))
         .map(|button| output_label(*button).to_owned())
-        .chain(out.keys.iter().map(|key| format!("键盘按键 {}", key.label())))
+        .chain(
+            out.keys
+                .iter()
+                .map(|key| format!("键盘按键 {}", key.label())),
+        )
         .collect();
     if names.is_empty() {
         "未按下任何按键".to_owned()
@@ -544,8 +544,7 @@ fn live_page(
         )
         .child(widgets::meta_text(
             if !testing && checked == 0 {
-                "请依次按下每个按键，检查是否正常。测试期间，手柄不会触发启动器操作。"
-                    .to_owned()
+                "请依次按下每个按键，检查是否正常。测试期间，手柄不会触发启动器操作。".to_owned()
             } else if left_over.is_empty() {
                 format!("{checked} 个按键均正常。")
             } else {
@@ -558,10 +557,7 @@ fn live_page(
             p,
         ))
         .when(testing, |card| {
-            card.child(widgets::meta_text(
-                "最后一次按键 5 秒后自动结束测试。",
-                p,
-            ))
+            card.child(widgets::meta_text("最后一次按键 5 秒后自动结束测试。", p))
         });
     div()
         .flex()
@@ -1034,9 +1030,7 @@ fn tilt_page(
             Some(ControllerKind::Xbox) => {
                 "Xbox 手柄没有运动传感器。请使用支持体感的 PlayStation 或 Switch 2 手柄。"
             }
-            Some(_) => {
-                "暂未收到手柄的运动数据。请移动手柄或重新连接。"
-            }
+            Some(_) => "暂未收到手柄的运动数据。请移动手柄或重新连接。",
         };
         return page.child(panel(p).child(widgets::meta_text(line, p)));
     };
@@ -1391,9 +1385,7 @@ fn port_rules(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 app,
                 "port-rule-profile",
                 190.0,
-                current
-                    .clone()
-                    .unwrap_or_else(|| "当前配置方案".to_owned()),
+                current.clone().unwrap_or_else(|| "当前配置方案".to_owned()),
                 "配置方案",
                 names
                     .iter()
@@ -1430,7 +1422,11 @@ fn driver_row(driver: &DriverStatus, p: &Palette, cx: &mut Context<LauncherApp>)
                         .child(driver.title.clone()),
                 )
                 .child(widgets::status_chip(
-                    if driver.ok { "已就绪" } else { "需要设置" },
+                    if driver.ok {
+                        "已就绪"
+                    } else {
+                        "需要设置"
+                    },
                     if driver.ok {
                         Tone::Success
                     } else {
@@ -1540,11 +1536,7 @@ fn setup_page(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
 fn sight_line(device: &DeviceSnapshot, p: &Palette, cx: &mut Context<LauncherApp>) -> Div {
     use vl_services::controllers::GameSight;
     let (icon, ink, text) = match device.sight {
-        GameSight::Itself => (
-            "icons/check.svg",
-            p.success,
-            "游戏可使用此手柄。",
-        ),
+        GameSight::Itself => ("icons/check.svg", p.success, "游戏可使用此手柄。"),
         GameSight::Virtual => (
             "icons/check.svg",
             p.success,
@@ -1669,22 +1661,10 @@ fn search_line(app: &LauncherApp, p: &Palette) -> Div {
 
 /// How to put each kind of controller in pairing mode.
 const PAIR_STEPS: [(&str, &str); 4] = [
-    (
-        "PS5",
-        "同时按住创建键和 PS 键，直到灯条闪烁。",
-    ),
-    (
-        "Xbox",
-        "按住顶部的小配对键，直到 Xbox 键快速闪烁。",
-    ),
-    (
-        "Switch 2",
-        "按住小同步键，直到指示灯来回闪动。",
-    ),
-    (
-        "其他",
-        "按住说明书中标明的配对键，直到指示灯闪烁。",
-    ),
+    ("PS5", "同时按住创建键和 PS 键，直到灯条闪烁。"),
+    ("Xbox", "按住顶部的小配对键，直到 Xbox 键快速闪烁。"),
+    ("Switch 2", "按住小同步键，直到指示灯来回闪动。"),
+    ("其他", "按住说明书中标明的配对键，直到指示灯闪烁。"),
 ];
 
 pub fn pair_steps(p: &Palette) -> Div {
@@ -1828,10 +1808,7 @@ fn save_bar(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Di
                         .child(if new {
                             "请将更改保存为配置方案后再使用".to_owned()
                         } else {
-                            format!(
-                                "对“{}”的更改尚未保存",
-                                app.controller_loaded.name
-                            )
+                            format!("对“{}”的更改尚未保存", app.controller_loaded.name)
                         }),
                 )
                 .child(widgets::meta_text("保存后，修改就会在游戏中生效。", p)),
@@ -1854,9 +1831,13 @@ fn save_bar(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> Di
                     .pad_focus(),
             )
         })
-        .child(accent_button("mapping-save", "保存", p, cx, |this, cx| {
-            this.save_controller_draft(cx)
-        }))
+        .child(accent_button(
+            "mapping-save",
+            "保存",
+            p,
+            cx,
+            |this, cx| this.save_controller_draft(cx),
+        ))
 }
 
 pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> AnyElement {
@@ -1956,10 +1937,7 @@ mod tests {
         assert_eq!(profile_summary(&profile), "未做更改");
         profile.set_target(InputId::South, Target::Disabled);
         profile.sticks.swap = true;
-        assert_eq!(
-            profile_summary(&profile),
-            "已调整 1 个按键  ·  已调整摇杆"
-        );
+        assert_eq!(profile_summary(&profile), "已调整 1 个按键  ·  已调整摇杆");
         profile.tilt = Some(TiltControl::new(TiltUse::Steer));
         assert!(profile_summary(&profile).ends_with("体感控制"));
     }

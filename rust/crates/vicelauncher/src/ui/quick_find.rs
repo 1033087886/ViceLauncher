@@ -14,7 +14,11 @@ const MOST: usize = 9;
 
 /// Every setting by the words on its row, the page it is on, and other words people try.
 pub const SETTINGS: [(&str, SettingsPage, &str); 35] = [
-    ("游戏文件夹", SettingsPage::General, "game folder gta vi path location 路径 位置"),
+    (
+        "游戏文件夹",
+        SettingsPage::General,
+        "game folder gta vi path location 路径 位置",
+    ),
     (
         "移植版文件夹",
         SettingsPage::General,
@@ -30,7 +34,11 @@ pub const SETTINGS: [(&str, SettingsPage, &str); 35] = [
         SettingsPage::General,
         "cache folder shader pipeline path 着色器 管线 路径",
     ),
-    ("启动时打开的页面", SettingsPage::General, "opens on start tab play ports 首页 开始游戏 移植版"),
+    (
+        "启动时打开的页面",
+        SettingsPage::General,
+        "opens on start tab play ports 首页 开始游戏 移植版",
+    ),
     (
         "启动移植版时最小化",
         SettingsPage::General,
@@ -91,7 +99,11 @@ pub const SETTINGS: [(&str, SettingsPage, &str); 35] = [
         SettingsPage::Accessibility,
         "reduce background effects glow banner gradient 光晕 横幅 渐变",
     ),
-    ("粗体文本", SettingsPage::Accessibility, "bold text font weight 字体 字重 加粗"),
+    (
+        "粗体文本",
+        SettingsPage::Accessibility,
+        "bold text font weight 字体 字重 加粗",
+    ),
     (
         "启动时检查更新",
         SettingsPage::Updates,
@@ -102,7 +114,11 @@ pub const SETTINGS: [(&str, SettingsPage, &str); 35] = [
         SettingsPage::Updates,
         "install port updates by itself automatic auto update 升级",
     ),
-    ("启动器更新", SettingsPage::Updates, "launcher updates app version 应用 版本 升级"),
+    (
+        "启动器更新",
+        SettingsPage::Updates,
+        "launcher updates app version 应用 版本 升级",
+    ),
     (
         "显卡",
         SettingsPage::Runtime,
@@ -123,7 +139,11 @@ pub const SETTINGS: [(&str, SettingsPage, &str); 35] = [
         SettingsPage::Saves,
         "automatic save backups before after 启动前 退出后",
     ),
-    ("保留的备份数量", SettingsPage::Saves, "how many backups to keep limit 限制 存档"),
+    (
+        "保留的备份数量",
+        SettingsPage::Saves,
+        "how many backups to keep limit 限制 存档",
+    ),
     (
         "游戏报告",
         SettingsPage::Statistics,
@@ -139,15 +159,31 @@ pub const SETTINGS: [(&str, SettingsPage, &str); 35] = [
         SettingsPage::Statistics,
         "cpu ram and vram sampling system hardware 系统 硬件 处理器",
     ),
-    ("网络代理", SettingsPage::Advanced, "network proxy http address 地址"),
+    (
+        "网络代理",
+        SettingsPage::Advanced,
+        "network proxy http address 地址",
+    ),
     (
         "MCP 控制",
         SettingsPage::Advanced,
         "mcp control claude opencode assistant server 助手 服务",
     ),
-    ("移植版来源", SettingsPage::Advanced, "port source portwatch source 数据源"),
-    ("日志", SettingsPage::Advanced, "logs debug trace level 调试 跟踪 级别"),
-    ("关于", SettingsPage::Advanced, "about version licence 版本 许可"),
+    (
+        "移植版来源",
+        SettingsPage::Advanced,
+        "port source portwatch source 数据源",
+    ),
+    (
+        "日志",
+        SettingsPage::Advanced,
+        "logs debug trace level 调试 跟踪 级别",
+    ),
+    (
+        "关于",
+        SettingsPage::Advanced,
+        "about version licence 版本 许可",
+    ),
     (
         "回退到旧版",
         SettingsPage::Advanced,
@@ -283,7 +319,12 @@ impl LauncherApp {
             ("开始游戏", "Play", "icons/play.svg", Tab::Play),
             ("移植版", "Ports", "icons/ports.svg", Tab::Ports),
             ("模组", "Mods", "icons/mods.svg", Tab::Mods),
-            ("手柄", "Controllers", "icons/controller.svg", Tab::Controllers),
+            (
+                "手柄",
+                "Controllers",
+                "icons/controller.svg",
+                Tab::Controllers,
+            ),
             ("统计", "Statistics", "icons/chart.svg", Tab::Statistics),
             ("设置", "Settings", "icons/sliders.svg", Tab::Settings),
         ] {
@@ -296,12 +337,7 @@ impl LauncherApp {
         add(
             2,
             "refresh the port list reload trackers check 重新加载 检查",
-            hit(
-                "刷新移植版列表",
-                "操作",
-                "icons/refresh.svg",
-                Go::Refresh,
-            ),
+            hit("刷新移植版列表", "操作", "icons/refresh.svg", Go::Refresh),
         );
         add(
             2,
@@ -577,10 +613,7 @@ mod tests {
         let first = |query| find_settings(query).first().copied();
         assert_eq!(first("theme"), Some(("主题", SettingsPage::Appearance)));
         assert_eq!(first("gpu"), Some(("显卡", SettingsPage::Runtime)));
-        assert_eq!(
-            first("claude"),
-            Some(("MCP 控制", SettingsPage::Advanced))
-        );
+        assert_eq!(first("claude"), Some(("MCP 控制", SettingsPage::Advanced)));
         assert!(find_settings("zebra").is_empty());
         assert_eq!(find_settings("").len(), SETTINGS.len());
     }

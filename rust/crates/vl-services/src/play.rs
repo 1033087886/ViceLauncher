@@ -46,10 +46,9 @@ impl PlaySnapshot {
             count => format!("{count} 人在玩"),
         };
         let reviews = match port.verdict {
-            Some(verdict) if port.reviews > 0 => format!(
-                "{} 条评价 · {verdict:.1}/5",
-                port.reviews
-            ),
+            Some(verdict) if port.reviews > 0 => {
+                format!("{} 条评价 · {verdict:.1}/5", port.reviews)
+            }
             _ => "暂无评价".to_owned(),
         };
         format!("{playing}   ·   {reviews}")
@@ -302,10 +301,7 @@ mod tests {
             snapshot.live_line("LARP"),
             "3 人在玩   ·   1 条评价 · 4.0/5"
         );
-        assert_eq!(
-            snapshot.live_line("other"),
-            "暂时无人游玩   ·   暂无评价"
-        );
+        assert_eq!(snapshot.live_line("other"), "暂时无人游玩   ·   暂无评价");
     }
 
     #[test]

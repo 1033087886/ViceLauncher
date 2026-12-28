@@ -332,7 +332,8 @@ fn slot_list_row(
                     cx,
                 );
             }
-        })).pad_focus()
+        }))
+        .pad_focus()
         .into_any_element();
     let title = title_with_badge(row.name.clone(), None, row.progress.as_deref(), p);
     row_shell(

@@ -134,7 +134,11 @@ fn answer_status(answer: Option<&ModAnswer>, _p: &Palette) -> (String, widgets::
                 "可用 · {}/{}{}",
                 answer.yes,
                 answer.n,
-                if answer.n < 3 { "（初步结果）" } else { "" }
+                if answer.n < 3 {
+                    "（初步结果）"
+                } else {
+                    ""
+                }
             ),
             widgets::Tone::Success,
         ),
@@ -199,10 +203,7 @@ fn add_file_button(p: &Palette, cx: &mut Context<LauncherApp>) -> Stateful<Div> 
     .on_click(cx.listener(move |this, _, _, cx| {
         let ports = installed_ports(this);
         if ports.is_empty() {
-            this.show_info(
-                "未安装移植版",
-                "请先安装一个移植版，再为其添加模组。",
-            );
+            this.show_info("未安装移植版", "请先安装一个移植版，再为其添加模组。");
             cx.notify();
             return;
         }
@@ -401,11 +402,11 @@ fn side_menu(
                     None,
                     on,
                 )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.mods_kind = Some(pick.clone());
-                        cx.notify();
-                    }))
-                    .pad_focus_ring(10.0),
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.mods_kind = Some(pick.clone());
+                    cx.notify();
+                }))
+                .pad_focus_ring(10.0),
             );
         }
     }
@@ -1457,8 +1458,7 @@ fn render_catalogue(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp
 
     let mine = app.mods_show_installed;
     let line = if mine {
-        "可以暂时停用某个模组进行测试。模组文件会保留，重新启用后即可恢复。"
-            .to_owned()
+        "可以暂时停用某个模组进行测试。模组文件会保留，重新启用后即可恢复。".to_owned()
     } else if app.mods.offline {
         "无法读取在线列表，当前显示启动器自带的列表。".to_owned()
     } else {
@@ -1676,8 +1676,7 @@ fn render_detail(
 
     if !entry.installable {
         content = content.child(note_card(
-            "这是独立的启动器或工具，请前往项目仓库查看使用方法。"
-                .to_owned(),
+            "这是独立的启动器或工具，请前往项目仓库查看使用方法。".to_owned(),
             p,
         ));
         return detail_root(content, p);
@@ -1686,10 +1685,7 @@ fn render_detail(
         && rule.blocked
     {
         content = content.child(note_card(
-            format!(
-                "{} 具体操作请参阅项目页面。",
-                rule.blocked_reason()
-            ),
+            format!("{} 具体操作请参阅项目页面。", rule.blocked_reason()),
             p,
         ));
         return detail_root(content, p);
@@ -1916,10 +1912,7 @@ fn render_detail(
                 if this.mods.is_installed(&port_id, &mod_id) {
                     this.remove_mod_action(&mod_id, &port_id, cx);
                 } else {
-                    this.show_info(
-                        "此处未安装",
-                        "该移植版尚未安装此模组。",
-                    );
+                    this.show_info("此处未安装", "该移植版尚未安装此模组。");
                     cx.notify();
                 }
             }))
@@ -1939,10 +1932,7 @@ fn render_detail(
                 if this.mods.is_installed(&port_id, &mod_id) {
                     this.verify_mod_action(&mod_id, &port_id, cx);
                 } else {
-                    this.show_info(
-                        "此处未安装",
-                        "该移植版尚未安装此模组。",
-                    );
+                    this.show_info("此处未安装", "该移植版尚未安装此模组。");
                     cx.notify();
                 }
             }))

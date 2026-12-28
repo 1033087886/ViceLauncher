@@ -853,7 +853,11 @@ impl Render for ConsoleView {
             .child(
                 widgets::ghost_button_sized(
                     "console-copy",
-                    if self.copied { "已复制" } else { "复制输出" },
+                    if self.copied {
+                        "已复制"
+                    } else {
+                        "复制输出"
+                    },
                     p,
                     11.5,
                     10.0,
@@ -1006,9 +1010,7 @@ impl Render for ConsoleView {
                         .text_size(px(13.0))
                         .line_height(px(18.0))
                         .text_color(rgb(p.muted))
-                        .child(
-                            "关闭此窗口将同时停止运行中的程序，结束本次游戏。",
-                        ),
+                        .child("关闭此窗口将同时停止运行中的程序，结束本次游戏。"),
                 )
                 .child(
                     div()

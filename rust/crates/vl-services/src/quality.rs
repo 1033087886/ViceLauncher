@@ -287,7 +287,10 @@ pub fn options_for(flags: &[FlagSpec], rig: &Rig, level: usize) -> Recommendatio
                 continue;
             }
         };
-        out.summary.push((option_menu::display_label(flag.label.trim()).to_owned(), shown));
+        out.summary.push((
+            option_menu::display_label(flag.label.trim()).to_owned(),
+            shown,
+        ));
     }
     out
 }

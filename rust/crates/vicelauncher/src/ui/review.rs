@@ -225,11 +225,7 @@ impl LauncherApp {
             match view.fps.trim().parse::<i64>() {
                 Ok(value) if (1..=2000).contains(&value) => Some(value),
                 _ => {
-                    fail(
-                        self,
-                        "帧率请填写 1 到 2000 之间的整数，也可留空。",
-                        cx,
-                    );
+                    fail(self, "帧率请填写 1 到 2000 之间的整数，也可留空。", cx);
                     return;
                 }
             }

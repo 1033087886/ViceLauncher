@@ -1451,11 +1451,7 @@ impl LauncherApp {
                             let stop = queue.stop.clone();
                             move |this, _, _, cx| {
                                 stop.store(true, std::sync::atomic::Ordering::SeqCst);
-                                this.set_status(
-                                    "当前移植版处理完毕后将停止队列。",
-                                    true,
-                                    cx,
-                                );
+                                this.set_status("当前移植版处理完毕后将停止队列。", true, cx);
                             }
                         }))
                         .pad_focus(),

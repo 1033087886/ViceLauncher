@@ -76,9 +76,7 @@ impl LauncherApp {
         if self.running_port_id().is_some() || vl_services::install::session_open() {
             Some("更新会重启 ViceLauncher。请先关闭正在运行的游戏。")
         } else if self.is_install_busy() || vl_services::install::any_installing() {
-            Some(
-                "更新会重启 ViceLauncher。请等待当前安装完成。",
-            )
+            Some("更新会重启 ViceLauncher。请等待当前安装完成。")
         } else {
             None
         }
@@ -184,10 +182,7 @@ impl LauncherApp {
             Ok(updater::Applied::NextStart) => {
                 self.app_update = None;
                 self.update_screen.open = false;
-                self.show_info(
-                    "更新已安装",
-                    "关闭并重新打开 ViceLauncher 即可使用新版本。",
-                );
+                self.show_info("更新已安装", "关闭并重新打开 ViceLauncher 即可使用新版本。");
             }
             Err(error) => {
                 self.update_screen.open = true;
@@ -266,10 +261,9 @@ impl LauncherApp {
             self.set_setting("autoUpdateApp", json!(false), cx);
             match updater::apply_and_restart(std::path::Path::new(&message)) {
                 Ok(updater::Applied::Restarting) => self.quit(cx),
-                Ok(updater::Applied::NextStart) => self.show_info(
-                    "已安装旧版",
-                    "关闭并重新打开 ViceLauncher 即可使用旧版。",
-                ),
+                Ok(updater::Applied::NextStart) => {
+                    self.show_info("已安装旧版", "关闭并重新打开 ViceLauncher 即可使用旧版。")
+                }
                 Err(error) => {
                     self.set_setting("autoUpdateApp", json!(auto), cx);
                     self.show_info("未能更改 ViceLauncher 版本", error);
@@ -294,7 +288,9 @@ impl LauncherApp {
             if self.snapshot.settings.string("updateFailed") != Some(tried.as_str()) {
                 self.set_setting("updateFailed", json!(tried), cx);
                 self.toast(
-                    format!("更新到 {tried} 的操作未完成，当前版本仍为 {VERSION}。可以从顶部栏重试。"),
+                    format!(
+                        "更新到 {tried} 的操作未完成，当前版本仍为 {VERSION}。可以从顶部栏重试。"
+                    ),
                     None,
                     cx,
                 );
@@ -414,9 +410,7 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                     p,
                 ))
                 .child(label(task.detail.clone()))
-                .child(label(
-                    "下载完成后 ViceLauncher 将自动重启。".to_owned(),
-                )),
+                .child(label("下载完成后 ViceLauncher 将自动重启。".to_owned())),
         );
     } else if let Some(why) = blocked.filter(|_| itself) {
         side = side.child(label(why.to_owned()));
@@ -551,18 +545,11 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
                 )
                 .when(!page_url.is_empty(), |row| {
                     row.child(
-                        widgets::ghost_button_sized(
-                            "update-page",
-                            "发布页面",
-                            p,
-                            12.5,
-                            12.0,
-                            6.0,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.open_release_page(&page_url, cx);
-                        }))
-                        .pad_focus(),
+                        widgets::ghost_button_sized("update-page", "发布页面", p, 12.5, 12.0, 6.0)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.open_release_page(&page_url, cx);
+                            }))
+                            .pad_focus(),
                     )
                 }),
         )

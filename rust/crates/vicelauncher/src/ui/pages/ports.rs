@@ -1462,12 +1462,7 @@ fn compare_card(
             memory(other.ram_gb),
             higher(other.ram_gb, row.ram_gb),
         ))
-        .child(line(
-            "支持的显卡",
-            cards(row),
-            cards(other),
-            Winner::Nobody,
-        ));
+        .child(line("支持的显卡", cards(row), cards(other), Winner::Nobody));
     card
 }
 
@@ -1880,14 +1875,9 @@ fn render_detail(
         .when(has_folder, |bar| {
             let id = row.id.clone();
             bar.child(
-                widgets::ghost_icon_button(
-                    "port-open-folder",
-                    "icons/folder.svg",
-                    "打开文件夹",
-                    p,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.open_port_folder(&id, cx)))
-                .pad_focus(),
+                widgets::ghost_icon_button("port-open-folder", "icons/folder.svg", "打开文件夹", p)
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_port_folder(&id, cx)))
+                    .pad_focus(),
             )
         })
         .when(
@@ -1919,14 +1909,11 @@ fn render_detail(
         .when(row.installed, |bar| {
             let id = row.id.clone();
             bar.child(
-                widgets::ghost_icon_button(
-                    "port-shortcut",
-                    "icons/monitor.svg",
-                    "桌面快捷方式",
-                    p,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.open_desktop_shortcut(&id, cx)))
-                .pad_focus(),
+                widgets::ghost_icon_button("port-shortcut", "icons/monitor.svg", "桌面快捷方式", p)
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.open_desktop_shortcut(&id, cx)),
+                    )
+                    .pad_focus(),
             )
         })
         .when(row.installed || app.steam.has(Some(&row.id)), |bar| {
@@ -2094,9 +2081,7 @@ fn render_detail(
     } else if row.shaders_prepared {
         Some("此版本的着色器已准备好。")
     } else {
-        Some(
-            "此版本尚未准备着色器。首次启动时会边玩边编译，也可以使用“准备着色器”一次完成编译。",
-        )
+        Some("此版本尚未准备着色器。首次启动时会边玩边编译，也可以使用“准备着色器”一次完成编译。")
     };
     content = content.children(shader.map(|line| {
         div()
@@ -2341,8 +2326,7 @@ fn render_detail(
             .as_ref()
             .is_some_and(|recipe| recipe.source.kind.eq_ignore_ascii_case("url"));
         let subtitle = if url_source {
-            "此版本由启动器提供下载，安装配置现已指向其他文件"
-                .to_owned()
+            "此版本由启动器提供下载，安装配置现已指向其他文件".to_owned()
         } else {
             let installed = if row.installed_ref.trim().is_empty() {
                 "旧版本".to_owned()
@@ -2773,11 +2757,11 @@ fn render_detail(
     };
     // Rail 344, padding 28 and 46: below 820 the side card moves under the text.
     let narrow = app.window_width.get() - rail_width(app) - 48.0 < 820.0;
-    let mut left = div().min_w(px(0.0)).flex().flex_col().child(
-        div()
-            .mb(px(8.0))
-            .child(widgets::eyebrow("关于此版本", p)),
-    );
+    let mut left = div()
+        .min_w(px(0.0))
+        .flex()
+        .flex_col()
+        .child(div().mb(px(8.0)).child(widgets::eyebrow("关于此版本", p)));
     if !summary.is_empty() {
         left = left.child(
             div()
@@ -2847,8 +2831,7 @@ fn render_detail(
         let rig = &app.ports.rig;
         let rec = vl_services::option_menu::recommended_for(recipe, rig);
         let options_summary = if total == 0 {
-            "此版本尚未提供参数说明。可在“工具”中设置启动参数和环境变量。"
-                .to_owned()
+            "此版本尚未提供参数说明。可在“工具”中设置启动参数和环境变量。".to_owned()
         } else if changed == 0 && prefs.active_preset.trim().is_empty() {
             format!("共 {total} 项 · 使用安装配置的默认值")
         } else if !prefs.active_preset.trim().is_empty() {
@@ -3261,7 +3244,14 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
         .text_size(px(11.0))
         .child(div().flex_1().min_w(px(0.0)).flex().child(sort_menu))
         .when(!narrow, |row| {
-            row.child(sort_heading(app, PortsSort::Speed, "帧率", FPS_WIDTH, p, cx))
+            row.child(sort_heading(
+                app,
+                PortsSort::Speed,
+                "帧率",
+                FPS_WIDTH,
+                p,
+                cx,
+            ))
         })
         .child(sort_heading(
             app,
@@ -3307,17 +3297,10 @@ pub fn render(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
     all_actions = all_actions.child(div().flex_1());
     if rows_all.iter().any(|row| row.installed) {
         all_actions = all_actions.child(
-            mini_action(
-                "ports-update-all",
-                "全部更新",
-                p,
-                cx,
-                |this, _, cx| this.install_all_ports(true, cx),
-            )
-            .tooltip(tip(
-                "检查并更新所有已安装的移植版，保留手动锁定的版本。",
-                p,
-            )),
+            mini_action("ports-update-all", "全部更新", p, cx, |this, _, cx| {
+                this.install_all_ports(true, cx)
+            })
+            .tooltip(tip("检查并更新所有已安装的移植版，保留手动锁定的版本。", p)),
         );
     }
     all_actions = all_actions.child(mini_action(
@@ -3607,10 +3590,7 @@ mod tests {
             updates_text("", false, false, true, Some(&blank)),
             "已是最新版本"
         );
-        assert_eq!(
-            updates_text("", false, false, true, None),
-            "尚未检查。"
-        );
+        assert_eq!(updates_text("", false, false, true, None), "尚未检查。");
         assert_eq!(
             updates_text("", false, false, false, Some(&current)),
             "安装时将使用最新版本。"

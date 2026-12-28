@@ -96,9 +96,7 @@ impl GameFolderCheck {
             Self::Empty => Some("请选择 GTA VI 的安装文件夹以继续。"),
             Self::Missing => Some("该文件夹不存在。"),
             Self::NotAFolder => Some("此路径并非文件夹。"),
-            Self::Root => {
-                Some("请选择存放游戏文件的文件夹，不能选择系统根目录。")
-            }
+            Self::Root => Some("请选择存放游戏文件的文件夹，不能选择系统根目录。"),
             Self::Ready(_) => None,
         }
     }
@@ -399,20 +397,18 @@ pub fn check_ports_folder(game_raw: &str, ports_raw: &str) -> Result<String, Str
     if let Err(error) = validate_workspace(&ports, Some(&game), &root) {
         return Err(match error {
             WorkspaceError::ContainsGame => {
-                "此文件夹包含游戏文件夹。请改选与游戏文件夹同级的其他文件夹。"
-                    .to_owned()
+                "此文件夹包含游戏文件夹。请改选与游戏文件夹同级的其他文件夹。".to_owned()
             }
             other => other.to_string(),
         });
     }
     if ports.starts_with(&game) {
-        return Err(
-            "此文件夹位于游戏文件夹内。请改选与游戏文件夹同级的其他文件夹。".to_owned(),
-        );
+        return Err("此文件夹位于游戏文件夹内。请改选与游戏文件夹同级的其他文件夹。".to_owned());
     }
     if !same_filesystem(&game, &ports) {
         #[cfg(windows)]
-        let message = "此文件夹位于其他驱动器上。硬链接不能跨驱动器创建，请选择游戏所在驱动器上的文件夹。";
+        let message =
+            "此文件夹位于其他驱动器上。硬链接不能跨驱动器创建，请选择游戏所在驱动器上的文件夹。";
         #[cfg(not(windows))]
         let message = "此文件夹位于其他文件系统上。硬链接不能跨文件系统创建，请选择游戏所在文件系统上的文件夹。";
         return Err(message.to_owned());
@@ -479,8 +475,7 @@ pub fn save_folders(
 
     let game_abs = absolute_lexical(Path::new(&game_clean));
     let ports_abs = absolute_lexical(Path::new(&ports_clean));
-    fs::create_dir_all(&ports_abs)
-        .map_err(|error| format!("无法创建移植版文件夹。{error}"))?;
+    fs::create_dir_all(&ports_abs).map_err(|error| format!("无法创建移植版文件夹。{error}"))?;
 
     let suggested = suggest_ports_folder(local_root, &game_clean);
     let suggested_abs = absolute_lexical(Path::new(&suggested));

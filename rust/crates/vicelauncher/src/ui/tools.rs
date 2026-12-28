@@ -213,10 +213,7 @@ impl LauncherApp {
 
     fn open_console_or_explain(&mut self, cx: &mut Context<Self>) {
         if !self.snapshot.settings.boolean("showConsole", true) {
-            self.show_info(
-                "控制台已关闭",
-                "请在“设置”中的“常规”页面开启控制台窗口。",
-            );
+            self.show_info("控制台已关闭", "请在“设置”中的“常规”页面开启控制台窗口。");
         } else if vl_services::console::snapshot().is_some() {
             self.open_console(true, cx);
         } else {
@@ -435,7 +432,11 @@ pub fn render(app: &mut LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>)
             )),
             line("运行库文件", need(&runtimes), false, p).child(button(
                 "tools-runtimes",
-                if missing.is_empty() { "检查" } else { "下载缺失文件" },
+                if missing.is_empty() {
+                    "检查"
+                } else {
+                    "下载缺失文件"
+                },
                 when(
                     installed && !tools.runtimes.is_empty(),
                     Box::new(move |this, _, cx| {

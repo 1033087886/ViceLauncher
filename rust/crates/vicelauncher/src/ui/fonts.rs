@@ -42,7 +42,10 @@ pub fn init(names: &[String]) {
         "Source Han Sans SC",
         "DengXian",
         "SimHei",
-    ].into_iter().find(|family| has(family)) {
+    ]
+    .into_iter()
+    .find(|family| has(family))
+    {
         family
     } else if has("Segoe UI Variable Text") {
         "Segoe UI Variable Text"

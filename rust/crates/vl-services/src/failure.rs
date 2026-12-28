@@ -254,8 +254,7 @@ fn unknown_failure(exit_code: i32, text: &str) -> FailureInfo {
         kind: FailureKind::Unknown,
         reason: format!("exit code {exit_code} (0x{code:08X})"),
         display_reason: format!("退出代码 {exit_code}（0x{code:08X}）"),
-        explanation: "启动器无法识别此退出代码，问题可能来自启动器本身。"
-            .to_owned(),
+        explanation: "启动器无法识别此退出代码，问题可能来自启动器本身。".to_owned(),
         advice: "提交包含下方日志的报告有助于尽快找出原因。".to_owned(),
         needs_vc_runtime: false,
     }
@@ -388,16 +387,16 @@ pub fn classify(exit_code: i32, output: &str) -> FailureInfo {
             };
             let dump_note = dump
                 .as_ref()
-                .map(|path| format!("崩溃处理程序已将包含故障线程信息的小型转储文件保存到 {path}。"))
+                .map(|path| {
+                    format!("崩溃处理程序已将包含故障线程信息的小型转储文件保存到 {path}。")
+                })
                 .unwrap_or_default();
             let log_note = crash_log
                 .as_ref()
                 .map(|path| format!("崩溃日志已写入 {path}。"))
                 .unwrap_or_default();
             let attach = match (dump.is_some(), crash_log.is_some()) {
-                (true, true) => {
-                    "请在该移植版的问题跟踪页面附上 .dmp 文件和崩溃日志。"
-                }
+                (true, true) => "请在该移植版的问题跟踪页面附上 .dmp 文件和崩溃日志。",
                 (true, false) => "请在该移植版的问题跟踪页面附上 .dmp 文件。",
                 (false, true) => "请在该移植版的问题跟踪页面附上崩溃日志。",
                 (false, false) => "",

@@ -435,18 +435,9 @@ mod tests {
             port_subtitle(&catalog, "larp-more-better"),
             "目录条目 · x/larp"
         );
-        assert_eq!(
-            port_subtitle(&catalog, "bare"),
-            "目录条目 · Custom runner"
-        );
-        assert_eq!(
-            port_subtitle(&catalog, "recipe-only"),
-            "目录中已有安装方案"
-        );
-        assert_eq!(
-            port_subtitle(&catalog, "missing"),
-            "当前目录中没有此项"
-        );
+        assert_eq!(port_subtitle(&catalog, "bare"), "目录条目 · Custom runner");
+        assert_eq!(port_subtitle(&catalog, "recipe-only"), "目录中已有安装方案");
+        assert_eq!(port_subtitle(&catalog, "missing"), "当前目录中没有此项");
     }
 
     #[test]

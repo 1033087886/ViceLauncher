@@ -354,11 +354,7 @@ impl LauncherApp {
         );
         self.away_from_game = true;
         self.show_main_window(cx);
-        self.set_status(
-            "游戏正在等待。长按 HOME 键 5 秒即可返回。",
-            true,
-            cx,
-        );
+        self.set_status("游戏正在等待。长按 HOME 键 5 秒即可返回。", true, cx);
     }
 
     // ---- installs --------------------------------------------------------------------------
@@ -382,11 +378,7 @@ impl LauncherApp {
         let missing = self.ports.rows.iter().filter(|row| !row.installed);
         let (can, cannot): (Vec<_>, Vec<_>) = missing.partition(|row| row.recipe.is_some());
         if can.is_empty() {
-            self.set_status(
-                "所有可安装的移植版均已安装。",
-                true,
-                cx,
-            );
+            self.set_status("所有可安装的移植版均已安装。", true, cx);
             return;
         }
         let skipped = if cannot.is_empty() {

@@ -106,19 +106,11 @@ impl OnboardingStep {
 
     pub fn subtitle(self) -> &'static str {
         match self {
-            Self::Welcome => {
-                "在这里管理移植版、模组、存档和手柄。首次设置约需两分钟。"
-            }
+            Self::Welcome => "在这里管理移植版、模组、存档和手柄。首次设置约需两分钟。",
             Self::Tour => "开始前先了解一下各项功能。完成设置后即可使用。",
-            Self::Folders => {
-                "移植版会从你提供的游戏副本中读取文件，不会修改该文件夹中的内容。"
-            }
-            Self::Runtime => {
-                "请勾选需要的组件。缺少推荐组件时，部分移植版可能无法启动。"
-            }
-            Self::Controller => {
-                "启动器会持续搜索并自动连接手柄。没有手柄也可以继续。"
-            }
+            Self::Folders => "移植版会从你提供的游戏副本中读取文件，不会修改该文件夹中的内容。",
+            Self::Runtime => "请勾选需要的组件。缺少推荐组件时，部分移植版可能无法启动。",
+            Self::Controller => "启动器会持续搜索并自动连接手柄。没有手柄也可以继续。",
             Self::Privacy => {
                 "这些数据能帮助玩家选择适合自己电脑的移植版。只有你同意后才会发送报告。"
             }
@@ -136,11 +128,7 @@ impl OnboardingStep {
                 "欢迎回来",
                 "ViceLauncher 已全面重写，并沿用了你的移植版、存档和设置。确认一下就可以开始游戏了。",
             ),
-            Self::Tour => (
-                "新功能",
-                "新功能",
-                "先看看新功能，熟悉的功能也列在下方。",
-            ),
+            Self::Tour => ("新功能", "新功能", "先看看新功能，熟悉的功能也列在下方。"),
             Self::Folders => (
                 "文件夹",
                 "这些路径还正确吗？",
@@ -1767,18 +1755,11 @@ fn folders_step(state: &OnboardingState, p: &Palette, cx: &mut Context<LauncherA
             .pad_focus(),
         )
         .child(
-            widgets::secondary_button_sized(
-                "onboarding-browse-game",
-                "浏览…",
-                p,
-                11.5,
-                10.0,
-                5.0,
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.onboarding_browse_folder(OnboardingField::GameFolder, cx);
-            }))
-            .pad_focus(),
+            widgets::secondary_button_sized("onboarding-browse-game", "浏览…", p, 11.5, 10.0, 5.0)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.onboarding_browse_folder(OnboardingField::GameFolder, cx);
+                }))
+                .pad_focus(),
         );
     let game_row = div()
         .flex()
@@ -1819,18 +1800,11 @@ fn folders_step(state: &OnboardingState, p: &Palette, cx: &mut Context<LauncherA
             cx,
         ))
         .child(
-            widgets::secondary_button_sized(
-                "onboarding-browse-ports",
-                "浏览…",
-                p,
-                11.5,
-                10.0,
-                5.0,
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.onboarding_browse_folder(OnboardingField::PortsFolder, cx);
-            }))
-            .pad_focus(),
+            widgets::secondary_button_sized("onboarding-browse-ports", "浏览…", p, 11.5, 10.0, 5.0)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.onboarding_browse_folder(OnboardingField::PortsFolder, cx);
+                }))
+                .pad_focus(),
         );
     let ports_block = folder_block_shell(
         "移植版文件夹",
@@ -2086,7 +2060,10 @@ fn privacy_step(state: &OnboardingState, p: &Palette, cx: &mut Context<LauncherA
                     [
                         ("icons/cpu.svg", "电脑硬件配置和移植版运行速度"),
                         ("icons/ports.svg", "使用的移植版及其运行进度"),
-                        ("icons/monitor.svg", "使用 Linux 或 Steam Deck 时还会分享系统版本或设备类型"),
+                        (
+                            "icons/monitor.svg",
+                            "使用 Linux 或 Steam Deck 时还会分享系统版本或设备类型",
+                        ),
                     ],
                     PrivacyAnswer::Share,
                     state,
@@ -2905,9 +2882,7 @@ impl LauncherApp {
             }
         };
         let title = match field {
-            OnboardingField::GameFolder => {
-                "请选择 GTA VI 的安装文件夹。启动器仅读取其中的文件。"
-            }
+            OnboardingField::GameFolder => "请选择 GTA VI 的安装文件夹。启动器仅读取其中的文件。",
             OnboardingField::PortsFolder => "请选择移植版的安装文件夹。",
         }
         .to_owned();
@@ -3045,8 +3020,7 @@ impl LauncherApp {
                     app.onboarding_apply_folder(OnboardingField::GameFolder, &folder, true, cx);
                 } else if let Some(state) = app.onboarding.as_mut() {
                     state.notice = Some((
-                        "未能自动找到 GTA VI。请点击“浏览”手动选择文件夹。"
-                            .to_owned(),
+                        "未能自动找到 GTA VI。请点击“浏览”手动选择文件夹。".to_owned(),
                         false,
                     ));
                     cx.notify();
@@ -3078,11 +3052,7 @@ impl LauncherApp {
                 }
             }
             OnboardingStep::Runtime if self.tasks.contains_key("onboarding-packs") => {
-                self.onboarding_notice(
-                    "正在安装选中的组件，请等待安装完成。",
-                    false,
-                    cx,
-                );
+                self.onboarding_notice("正在安装选中的组件，请等待安装完成。", false, cx);
                 return;
             }
             _ => {}

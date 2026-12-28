@@ -124,9 +124,7 @@ fn toggle_row(
             "sessionSystem" => "游戏期间采集 CPU、内存和显存使用情况",
             "sessionScreenshots" => "移植版运行期间自动截图",
             "proxyEnabled" => "为启动器的 HTTP 和 HTTPS 流量使用代理",
-            "mcpEnabled" => {
-                "允许 Claude / OpenCode 通过本地 MCP 服务器控制 ViceLauncher"
-            }
+            "mcpEnabled" => "允许 Claude / OpenCode 通过本地 MCP 服务器控制 ViceLauncher",
             "controllerUiNavigation" => "允许使用手柄操作启动器",
             other => other,
         })
@@ -203,8 +201,7 @@ fn dependency_report() -> String {
         }
     }
     if cfg!(target_os = "windows") {
-        lines
-            .push("安装时如需 Visual C++ 运行库，启动器会自动检查。".to_owned());
+        lines.push("安装时如需 Visual C++ 运行库，启动器会自动检查。".to_owned());
         lines.push(
             "\nGit 来自 git-scm.com/download/win，Rust 来自 rustup.rs，Microsoft Visual C++ 运行库来自 aka.ms/vs/17/release/vc_redist.x64.exe。\n点击上方的“安装”即可一键配置。"
                 .to_owned(),
@@ -971,13 +968,11 @@ fn page_appearance(
         let selected = current == id;
         cards = cards.child(theme_card(id, name, selected, system_dark, 190.0, p, cx));
     }
-    let theme = card(p)
-        .child(card_title("主题", p))
-        .child(cards)
-        .child(div().mt(px(8.0)).child(help(
-            "选择“跟随系统”后，主题会随桌面切换深色和浅色。",
-            p,
-        )));
+    let theme = card(p).child(card_title("主题", p)).child(cards).child(
+        div()
+            .mt(px(8.0))
+            .child(help("选择“跟随系统”后，主题会随桌面切换深色和浅色。", p)),
+    );
 
     let in_season = vl_services::festive::in_season_today();
     let winter = card(p)
@@ -985,10 +980,11 @@ fn page_appearance(
         .child(div().h(px(4.0)))
         .child(toggle_row(
             "christmasDecorations",
-                    "圣诞装饰",
+            "圣诞装饰",
             "显示圣诞帽、彩灯和雪花。1 月 2 日自动关闭，11 月 15 日重新显示此选项。",
             app.snapshot.settings.christmas_decorations(),
-            p, cx,
+            p,
+            cx,
         ));
 
     div()
@@ -1098,31 +1094,32 @@ fn page_updates(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
     };
 
     card(p)
-        .child(
-            card_title("检查更新", p).mb(px(8.0)),
-        )
+        .child(card_title("检查更新", p).mb(px(8.0)))
         .child(interval_row)
         .child(div().h(px(10.0)))
         .child(toggle_row(
             "checkOnStart",
-                    "启动时检查更新",
+            "启动时检查更新",
             "",
             settings.boolean("checkOnStart", true),
-            p, cx,
+            p,
+            cx,
         ))
         .child(toggle_row(
             "autoUpdatePorts",
-                    "自动更新已安装的移植版",
+            "自动更新已安装的移植版",
             "",
             settings.boolean("autoUpdatePorts", false),
-            p, cx,
+            p,
+            cx,
         ))
         .child(toggle_row(
             "autoUpdateApp",
-                    "自动安装 ViceLauncher 更新",
+            "自动安装 ViceLauncher 更新",
             "自动下载、安装并重启启动器。",
             settings.boolean("autoUpdateApp", false),
-            p, cx,
+            p,
+            cx,
         ))
         .child(toggle_row(
             "virusCheck",
@@ -1162,7 +1159,8 @@ fn page_updates(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.check_updates_action(cx);
-                    })).pad_focus(),
+                    }))
+                    .pad_focus(),
                 )
                 .child(help(last_checked, p)),
         )
@@ -1357,28 +1355,23 @@ fn page_runtime(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -
                 .pad_focus(),
             )
             .child(
-                widgets::ghost_icon_button(
-                    "runtime-packs",
-                    "icons/package.svg",
-                    "运行组件",
-                    p,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.refresh_deps(cx);
-                    // Three programs run for this, so not on the UI thread.
-                    cx.spawn(async move |this, cx| {
-                        let report = cx
-                            .background_executor()
-                            .spawn(async { dependency_report() })
-                            .await;
-                        let _ = this.update(cx, |this, cx| {
-                            this.show_info("运行组件", report);
-                            cx.notify();
-                        });
-                    })
-                    .detach();
-                }))
-                .pad_focus(),
+                widgets::ghost_icon_button("runtime-packs", "icons/package.svg", "运行组件", p)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.refresh_deps(cx);
+                        // Three programs run for this, so not on the UI thread.
+                        cx.spawn(async move |this, cx| {
+                            let report = cx
+                                .background_executor()
+                                .spawn(async { dependency_report() })
+                                .await;
+                            let _ = this.update(cx, |this, cx| {
+                                this.show_info("运行组件", report);
+                                cx.notify();
+                            });
+                        })
+                        .detach();
+                    }))
+                    .pad_focus(),
             ),
     );
 
@@ -1398,8 +1391,7 @@ fn page_cache(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) -> 
     let total = report.map(|report| report.total_bytes).unwrap_or(0);
     let count = report.map(|report| report.entries.len()).unwrap_or(0);
 
-    let refresh =
-        widgets::secondary_icon_button("cache-refresh", "icons/refresh.svg", "刷新", p);
+    let refresh = widgets::secondary_icon_button("cache-refresh", "icons/refresh.svg", "刷新", p);
     let refresh = if loading {
         widgets::disabled(refresh)
     } else {
@@ -2212,35 +2204,14 @@ fn page_advanced(app: &LauncherApp, p: &Palette, cx: &mut Context<LauncherApp>) 
 fn page_heading(page: SettingsPage) -> (&'static str, &'static str) {
     match page {
         SettingsPage::Home => ("设置", "集中管理启动器的各项设置。"),
-        SettingsPage::General => (
-            "常规",
-            "设置文件夹和开始游戏时的行为。",
-        ),
+        SettingsPage::General => ("常规", "设置文件夹和开始游戏时的行为。"),
         SettingsPage::Appearance => ("外观", "主题和节日装饰。"),
-        SettingsPage::Accessibility => (
-            "辅助功能",
-            "动效、对比度、状态配色、文字粗细和背景效果。",
-        ),
-        SettingsPage::Updates => (
-            "更新",
-            "设置检查新版本的时间及是否自动安装。",
-        ),
-        SettingsPage::Runtime => (
-            "运行环境",
-            "选择适配评分所用的显卡，管理安装所需的工具。",
-        ),
-        SettingsPage::Cache => (
-            "缓存",
-            "查看各移植版的着色器、管线和下载缓存及磁盘占用。",
-        ),
-        SettingsPage::Saves => (
-            "存档",
-            "自动备份各移植版的存档文件夹，并由启动器保存。",
-        ),
-        SettingsPage::Statistics => (
-            "统计",
-            "设置游戏期间要记录的数据和分享报告时可包含的内容。",
-        ),
+        SettingsPage::Accessibility => ("辅助功能", "动效、对比度、状态配色、文字粗细和背景效果。"),
+        SettingsPage::Updates => ("更新", "设置检查新版本的时间及是否自动安装。"),
+        SettingsPage::Runtime => ("运行环境", "选择适配评分所用的显卡，管理安装所需的工具。"),
+        SettingsPage::Cache => ("缓存", "查看各移植版的着色器、管线和下载缓存及磁盘占用。"),
+        SettingsPage::Saves => ("存档", "自动备份各移植版的存档文件夹，并由启动器保存。"),
+        SettingsPage::Statistics => ("统计", "设置游戏期间要记录的数据和分享报告时可包含的内容。"),
         SettingsPage::Advanced => ("高级", "其他不常用的设置。"),
     }
 }
@@ -2305,12 +2276,7 @@ fn page_state(app: &LauncherApp, page: SettingsPage) -> String {
                 count => format!("已开启 {count}/5 项辅助功能"),
             }
         }
-        SettingsPage::Updates => on(
-            "autoUpdatePorts",
-            false,
-            "自动更新移植版",
-            "手动更新移植版",
-        ),
+        SettingsPage::Updates => on("autoUpdatePorts", false, "自动更新移植版", "手动更新移植版"),
         SettingsPage::Runtime => {
             let card = app.ports.rig.gpu_name.trim();
             if card.is_empty() {
@@ -2335,12 +2301,9 @@ fn page_state(app: &LauncherApp, page: SettingsPage) -> String {
                 "备份已关闭".to_owned()
             }
         }
-        SettingsPage::Statistics => on(
-            "sessionReports",
-            true,
-            "正在记录游戏数据",
-            "未记录游戏数据",
-        ),
+        SettingsPage::Statistics => {
+            on("sessionReports", true, "正在记录游戏数据", "未记录游戏数据")
+        }
         SettingsPage::Advanced => on(
             "mcpEnabled",
             false,

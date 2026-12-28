@@ -14,7 +14,8 @@ const MONTHS: [&str; 12] = [
 ];
 
 /// Initial hint before any report has been kept, and the empty-state wording.
-pub const DEFAULT_HINT: &str = "这里会记录每次游戏的帧时间、各帧率区间的时长、内存占用和移植版输出的运行信息。";
+pub const DEFAULT_HINT: &str =
+    "这里会记录每次游戏的帧时间、各帧率区间的时长、内存占用和移植版输出的运行信息。";
 pub const EMPTY_HINT: &str = "暂无游戏记录。运行移植版后，报告会显示在这里。";
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -1152,7 +1153,10 @@ mod tests {
                 &local[11..16]
             )
         );
-        assert_eq!(short, format!("12月{}日", local[8..10].trim_start_matches('0')));
+        assert_eq!(
+            short,
+            format!("12月{}日", local[8..10].trim_start_matches('0'))
+        );
         assert_eq!(started_from_string("").1, "—");
         assert_eq!(
             started_from_string("2026-02-31T10:00").1,

@@ -1344,8 +1344,7 @@ fn compare_card(report: &SessionReport, compare: sessions::CompareBand, p: &Pale
             p,
         ))
         .child(
-            widgets::meta_text("仅统计此移植版的游戏记录，按每次游戏的时长加权。", p)
-                .mt(px(4.0)),
+            widgets::meta_text("仅统计此移植版的游戏记录，按每次游戏的时长加权。", p).mt(px(4.0)),
         )
         .child(
             div()
@@ -1574,10 +1573,7 @@ fn render_detail(
 
     let mut caveats: Vec<String> = Vec::new();
     if report.whole_session {
-        caveats.push(
-            "本次游戏时长未达到通常跳过的时长，所有采样均已计入统计。"
-                .to_owned(),
-        );
+        caveats.push("本次游戏时长未达到通常跳过的时长，所有采样均已计入统计。".to_owned());
     } else if report.skip_seconds > 0.0 {
         caveats.push(format!(
             "所有指标均已排除前 {} 分钟的数据，实际计入统计的时长为 {:.1} 分钟。",
@@ -1587,8 +1583,7 @@ fn render_detail(
     }
     if !report.has_frames() {
         caveats.push(
-            "启动器无法读取帧数据，此版本也未输出帧时间，因此仅显示时长、内存和备注。"
-                .to_owned(),
+            "启动器无法读取帧数据，此版本也未输出帧时间，因此仅显示时长、内存和备注。".to_owned(),
         );
     }
     if !caveats.is_empty() {
@@ -1658,10 +1653,7 @@ fn render_detail(
                 .child(row);
             content = content.child(section(
                 "本次游戏的硬件使用情况",
-                Some(
-                    "移植版运行期间每 5 秒采样一次，显示各项指标的峰值和平均值。"
-                        .to_owned(),
-                ),
+                Some("移植版运行期间每 5 秒采样一次，显示各项指标的峰值和平均值。".to_owned()),
                 card,
                 p,
             ));

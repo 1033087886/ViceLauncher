@@ -348,9 +348,7 @@ pub fn snapshot() -> Option<ConsoleSnapshot> {
 /// Stops the running port through the installer's stop path and records that the player stopped it.
 pub fn stop() -> Result<String, String> {
     let port_id = {
-        let guard = global()
-            .lock()
-            .map_err(|_| "控制台会话不可用".to_owned())?;
+        let guard = global().lock().map_err(|_| "控制台会话不可用".to_owned())?;
         match guard.as_ref() {
             Some(state) if state.running && !state.finished => state.port_id.clone(),
             _ => return Err("当前没有控制台会话".to_owned()),

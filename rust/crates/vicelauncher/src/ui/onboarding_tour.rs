@@ -31,12 +31,7 @@ pub(super) fn render(updated: bool, p: &Palette) -> AnyElement {
             sync(p),
             p,
         ),
-        card(
-            "查看剧情进度",
-            "直接从存档读取剧情进度。",
-            story(p),
-            p,
-        ),
+        card("查看剧情进度", "直接从存档读取剧情进度。", story(p), p),
         card(
             "一键开关模组",
             "可为各移植版单独启用或停用模组，更新后自动恢复。",
@@ -289,11 +284,7 @@ fn install(p: &Palette) -> Div {
                 .child(text("64%", 13.0, p.text)),
         )
         .child(row().child(bar(0.64, 8.0, p)))
-        .child(text(
-            "仅读取游戏文件，不会修改。",
-            11.0,
-            p.muted,
-        ))
+        .child(text("仅读取游戏文件，不会修改。", 11.0, p.muted))
 }
 
 fn sync(p: &Palette) -> Div {
@@ -432,18 +423,14 @@ fn compare(p: &Palette) -> Div {
 fn failure(p: &Palette) -> Div {
     column()
         .child(
-            row().child(icon("icons/alert.svg", 16.0, p.warn)).child(
-                text("缺少游戏文件", 13.0, p.text).font_weight(FontWeight::SEMIBOLD),
-            ),
+            row()
+                .child(icon("icons/alert.svg", 16.0, p.warn))
+                .child(text("缺少游戏文件", 13.0, p.text).font_weight(FontWeight::SEMIBOLD)),
         )
         .child(
             row()
                 .child(icon("icons/wrench.svg", 16.0, chart_ink(p)))
-                .child(text(
-                    "请检查游戏文件夹后重试。",
-                    13.0,
-                    p.muted,
-                )),
+                .child(text("请检查游戏文件夹后重试。", 13.0, p.muted)),
         )
 }
 

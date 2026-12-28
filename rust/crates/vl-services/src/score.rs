@@ -291,18 +291,12 @@ pub fn pros_cons(row: &PortRow, rig: &Rig) -> (Vec<String>, Vec<String>) {
     }
     if row.playable >= 1.0 {
         if row.percent > 0.0 {
-            pros.push(format!(
-                "已有可玩版本，移植进度 {:.0}%。",
-                row.percent
-            ));
+            pros.push(format!("已有可玩版本，移植进度 {:.0}%。", row.percent));
         } else {
             pros.push("已有可玩版本。".to_owned());
         }
     } else if row.percent > 0.0 {
-        cons.push(format!(
-            "早期版本，移植进度 {:.0}%。",
-            row.percent
-        ));
+        cons.push(format!("早期版本，移植进度 {:.0}%。", row.percent));
     }
     if row.fps > 0.0 {
         if row.fps >= 20.0 {
@@ -319,10 +313,7 @@ pub fn pros_cons(row: &PortRow, rig: &Rig) -> (Vec<String>, Vec<String>) {
         }
     }
     if row.story > 0.0 && row.story < 0.5 {
-        cons.push(format!(
-            "剧情最多可推进至 {:.0}%。",
-            row.story * 100.0
-        ));
+        cons.push(format!("剧情最多可推进至 {:.0}%。", row.story * 100.0));
     }
     if row.stability > 0.0 && row.stability < 0.7 {
         cons.push("运行仍不稳定。".to_owned());

@@ -608,9 +608,7 @@ impl LauncherApp {
             _ if task == "bg:update-check" => "正在检查移植版更新".to_owned(),
             _ if task == "bg:app-update" => "正在检查启动器更新".to_owned(),
             _ if task == "app-update" => "正在下载 ViceLauncher 更新".to_owned(),
-            _ if task == super::update_screen::LEGACY_TASK => {
-                "正在下载旧版".to_owned()
-            }
+            _ if task == super::update_screen::LEGACY_TASK => "正在下载旧版".to_owned(),
             _ => task.to_owned(),
         };
         self.activity_start(task, title)
@@ -2305,10 +2303,7 @@ impl LauncherApp {
 
     pub fn uninstall_port(&mut self, port_id: &str, cx: &mut Context<Self>) {
         if vl_services::install::is_running(port_id) || self.is_installing_port(port_id) {
-            self.show_info(
-                "移植版正忙",
-                "请先停止移植版或等待安装完成，再卸载。",
-            );
+            self.show_info("移植版正忙", "请先停止移植版或等待安装完成，再卸载。");
             cx.notify();
             return;
         }
@@ -2336,9 +2331,7 @@ impl LauncherApp {
                     "before uninstall",
                     keep,
                 )
-                .map_err(|error| {
-                    format!("无法备份存档，已取消卸载并保留所有文件（{error}）")
-                })?;
+                .map_err(|error| format!("无法备份存档，已取消卸载并保留所有文件（{error}）"))?;
                 reporter.progress(None, "正在移除移植版文件");
                 vl_services::install::uninstall(&local_root, &settings, &id)
             },
@@ -2629,10 +2622,7 @@ impl LauncherApp {
             self.console_window = None;
         }
         if !self.snapshot.settings.boolean("showConsole", true) {
-            self.show_info(
-                "控制台已禁用",
-                "请在“设置”→“常规”中开启“启用控制台窗口”。",
-            );
+            self.show_info("控制台已禁用", "请在“设置”→“常规”中开启“启用控制台窗口”。");
             cx.notify();
             return;
         }
@@ -2876,7 +2866,11 @@ impl LauncherApp {
                     parts.push("已停止".to_owned());
                 }
                 if done_count > 0 {
-                    let done = if update_only { "已更新" } else { "已安装" };
+                    let done = if update_only {
+                        "已更新"
+                    } else {
+                        "已安装"
+                    };
                     parts.push(format!("{}{done}", count_text(done_count, "port")));
                 }
                 if skipped > 0 {
@@ -3063,19 +3057,13 @@ impl LauncherApp {
         if cfg!(target_os = "windows") && row.platform.eq_ignore_ascii_case("linux") {
             return PortPrimary {
                 enabled: false,
-                ..button(
-                    "仅限 Linux",
-                    "这是 Linux 原生版本，请在 Linux 设备上安装。",
-                )
+                ..button("仅限 Linux", "这是 Linux 原生版本，请在 Linux 设备上安装。")
             };
         }
         if self.queued_install_position(&row.id).is_some() {
             return PortPrimary {
                 does: PrimaryDoes::Cancel,
-                ..button(
-                    "退出队列",
-                    "此移植版正在排队等待安装",
-                )
+                ..button("退出队列", "此移植版正在排队等待安装")
             };
         }
         if row.installed {
@@ -3114,10 +3102,7 @@ impl LauncherApp {
             return if linked {
                 PortPrimary {
                     does: PrimaryDoes::OpenRepo,
-                    ..button(
-                        "打开仓库",
-                        "此移植版不支持自动安装，请按项目说明自行构建。",
-                    )
+                    ..button("打开仓库", "此移植版不支持自动安装，请按项目说明自行构建。")
                 }
             } else {
                 PortPrimary {
@@ -3433,10 +3418,7 @@ impl LauncherApp {
                 };
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(tail));
                 self.set_status(
-                    format!(
-                        "已将最新日志复制到剪贴板（{}）",
-                        path.display()
-                    ),
+                    format!("已将最新日志复制到剪贴板（{}）", path.display()),
                     true,
                     cx,
                 );
@@ -3500,10 +3482,7 @@ impl LauncherApp {
         } else if !recipe_home.is_empty() {
             recipe_home
         } else {
-            self.show_info(
-                "缺少仓库链接",
-                "此移植版暂无仓库链接。",
-            );
+            self.show_info("缺少仓库链接", "此移植版暂无仓库链接。");
             cx.notify();
             return;
         };
@@ -3949,19 +3928,24 @@ impl LauncherApp {
             return;
         };
         let port_id = view.data.port_id.clone();
-        self.pick_folder_then("导入存档文件夹", None, cx, move |this, source, cx| {
-            this.open_dialog_later(
-                DialogState::prompt(
-                    "导入存档文件夹",
-                    format!("导入 {}", source.display()),
-                    &["名称", "备注"],
-                    &["导入的存档", ""],
-                    "导入",
-                    DialogAction::ImportSave { port_id, source },
-                ),
-                cx,
-            );
-        });
+        self.pick_folder_then(
+            "导入存档文件夹",
+            None,
+            cx,
+            move |this, source, cx| {
+                this.open_dialog_later(
+                    DialogState::prompt(
+                        "导入存档文件夹",
+                        format!("导入 {}", source.display()),
+                        &["名称", "备注"],
+                        &["导入的存档", ""],
+                        "导入",
+                        DialogAction::ImportSave { port_id, source },
+                    ),
+                    cx,
+                );
+            },
+        );
     }
 
     pub fn change_save_folder_dialog(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
@@ -3992,11 +3976,7 @@ impl LauncherApp {
                     Ok(settings) => {
                         this.snapshot.settings = settings;
                         this.reload_save_manager();
-                        this.set_status(
-                            format!("存档文件夹已设为 {}", folder.display()),
-                            true,
-                            cx,
-                        );
+                        this.set_status(format!("存档文件夹已设为 {}", folder.display()), true, cx);
                     }
                     Err(error) => {
                         this.show_info("无法更改存档文件夹", error);
@@ -4110,9 +4090,7 @@ impl LauncherApp {
         };
         self.queue_dialog(DialogState::confirm(
             "要恢复此存档吗？",
-            format!(
-                "要用{from}替换此移植版的存档吗？替换前会先备份当前存档。{shared}"
-            ),
+            format!("要用{from}替换此移植版的存档吗？替换前会先备份当前存档。{shared}"),
             "恢复",
             false,
             DialogAction::RestoreSave {
@@ -4325,11 +4303,7 @@ impl LauncherApp {
                     })
                     .unwrap_or_default();
                 if assigned.is_empty() {
-                    self.set_status(
-                        "存档同步已开启。请选择各移植版要使用的存档。",
-                        true,
-                        cx,
-                    );
+                    self.set_status("存档同步已开启。请选择各移植版要使用的存档。", true, cx);
                 } else {
                     self.sync_save_ports_action(assigned, cx);
                 }
@@ -4453,10 +4427,7 @@ impl LauncherApp {
             .unwrap_or_else(|| port_id.to_owned());
         let Some(recipe) = vl_services::store::recipe_for_id(&self.snapshot.catalog, port_id)
         else {
-            self.show_info(
-                "缺少安装方案",
-                "此移植版缺少安装方案，无法使用工具。",
-            );
+            self.show_info("缺少安装方案", "此移植版缺少安装方案，无法使用工具。");
             cx.notify();
             return;
         };
@@ -4670,7 +4641,8 @@ impl LauncherApp {
                         Ok(info) => {
                             if info.update_available {
                                 updates += 1;
-                                lines.push(format!("{}：新版本 {} 已发布。", row.name, info.latest));
+                                lines
+                                    .push(format!("{}：新版本 {} 已发布。", row.name, info.latest));
                             }
                             if let Ok(mut guard) = port_results.lock() {
                                 guard.insert(row.id.clone(), info);
@@ -5070,10 +5042,7 @@ impl LauncherApp {
                         .map(|choice| choice.key.clone())
                 });
                 let Some(key) = key else {
-                    self.show_info(
-                        "选择存档",
-                        "请在对话框中选择一个存档。",
-                    );
+                    self.show_info("选择存档", "请在对话框中选择一个存档。");
                     cx.notify();
                     return;
                 };
@@ -5106,10 +5075,7 @@ impl LauncherApp {
                         id.eq_ignore_ascii_case(&port) || name.trim().eq_ignore_ascii_case(&port)
                     })
                 else {
-                    self.show_info(
-                        "选择移植版",
-                        "请为此模组选择一个已安装的移植版。",
-                    );
+                    self.show_info("选择移植版", "请为此模组选择一个已安装的移植版。");
                     cx.notify();
                     return;
                 };
@@ -5511,10 +5477,7 @@ impl LauncherApp {
             DialogAction::ClearPortCache { .. } | DialogAction::ResetCaches
                 if vl_services::install::any_installing() =>
             {
-                self.show_info(
-                    "正在安装",
-                    "请等待安装完成后再清理缓存。",
-                );
+                self.show_info("正在安装", "请等待安装完成后再清理缓存。");
             }
             DialogAction::ClearPortCache { port_id } => {
                 let entry = self
@@ -5528,10 +5491,7 @@ impl LauncherApp {
                 {
                     self.show_info(
                         "有移植版正在运行",
-                        format!(
-                            "请先停止 {}，再清理此缓存。",
-                            port_name(self, &running)
-                        ),
+                        format!("请先停止 {}，再清理此缓存。", port_name(self, &running)),
                     );
                     cx.notify();
                     return;
@@ -5566,10 +5526,7 @@ impl LauncherApp {
                 if let Some(running) = self.running_port_id() {
                     self.show_info(
                         "有移植版正在运行",
-                        format!(
-                            "请先停止 {}，再清理移植版缓存。",
-                            port_name(self, &running)
-                        ),
+                        format!("请先停止 {}，再清理移植版缓存。", port_name(self, &running)),
                     );
                     cx.notify();
                     return;
@@ -5828,10 +5785,7 @@ impl LauncherApp {
     pub fn load_controller_profile(&mut self, name: &str, cx: &mut Context<Self>) {
         let root = self.snapshot.local_root.clone();
         let Some(profile) = vl_services::controllers::profiles::find_profile(&root, name) else {
-            self.show_info(
-                "找不到配置方案",
-                format!("未找到名为“{name}”的配置方案。"),
-            );
+            self.show_info("找不到配置方案", format!("未找到名为“{name}”的配置方案。"));
             cx.notify();
             return;
         };
@@ -5988,11 +5942,7 @@ impl LauncherApp {
                 self.controller_mapping_open = true;
                 self.controllers_page = ControllersPage::Buttons;
                 self.controller_profiles = vl_services::controllers::profiles::list_profiles(&root);
-                self.set_status(
-                    format!("已创建并加载配置方案 · {}", saved.name),
-                    true,
-                    cx,
-                );
+                self.set_status(format!("已创建并加载配置方案 · {}", saved.name), true, cx);
             }
             Err(error) => {
                 self.show_info("无法创建配置方案", error);
@@ -6120,11 +6070,7 @@ impl LauncherApp {
         let left = state.left_x.hypot(state.left_y);
         let right = state.right_x.hypot(state.right_y);
         if left > 0.4 || right > 0.4 {
-            self.set_status(
-                "检测到摇杆偏移。请松开两个摇杆后重试。",
-                false,
-                cx,
-            );
+            self.set_status("检测到摇杆偏移。请松开两个摇杆后重试。", false, cx);
             return;
         }
         let zone = |rest: f32| ((rest * 100.0).ceil() + 4.0) / 100.0;

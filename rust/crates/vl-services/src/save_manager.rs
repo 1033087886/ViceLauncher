@@ -564,7 +564,8 @@ fn display_time(raw: &str) -> String {
     } else {
         raw.trim()
     };
-    if !raw.get(..16).is_some_and(|stamp| stamp.is_ascii()) || raw.as_bytes().get(4) != Some(&b'-') {
+    if !raw.get(..16).is_some_and(|stamp| stamp.is_ascii()) || raw.as_bytes().get(4) != Some(&b'-')
+    {
         return raw.to_owned();
     }
     let year = &raw[0..4];

@@ -242,7 +242,10 @@ mod platform {
             })?;
         }
         if hidhide::installed() {
-            Ok("HidHide 已安装。如有提示，请重启 Windows，之后映射的按键会替代实体按键。".to_owned())
+            Ok(
+                "HidHide 已安装。如有提示，请重启 Windows，之后映射的按键会替代实体按键。"
+                    .to_owned(),
+            )
         } else {
             Err("安装程序已结束，但仍未检测到 HidHide。请重启 Windows，或从 https://github.com/nefarius/HidHide/releases 安装。".to_owned())
         }
@@ -286,8 +289,7 @@ mod platform {
     }
 
     fn switch2_note() -> String {
-        "ViceLauncher 通过低功耗蓝牙直接连接 Switch 2 Pro 手柄。请让手柄进入配对模式。"
-            .to_owned()
+        "ViceLauncher 通过低功耗蓝牙直接连接 Switch 2 Pro 手柄。请让手柄进入配对模式。".to_owned()
     }
 
     pub fn statuses() -> Vec<DriverStatus> {
@@ -308,15 +310,13 @@ mod platform {
         } else if module_loaded() {
             (
                 false,
-                "内核模块已加载，但缺少 /dev/uinput。请安装 udev 规则并重新加载 udev。"
-                    .to_owned(),
+                "内核模块已加载，但缺少 /dev/uinput。请安装 udev 规则并重新加载 udev。".to_owned(),
                 Some("修复 uinput 访问权限".to_owned()),
             )
         } else {
             (
                 false,
-                "uinput 内核模块尚未加载。安装时将加载该模块并添加 udev 规则。"
-                    .to_owned(),
+                "uinput 内核模块尚未加载。安装时将加载该模块并添加 udev 规则。".to_owned(),
                 Some("启用 uinput".to_owned()),
             )
         };

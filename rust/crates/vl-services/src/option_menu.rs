@@ -68,18 +68,8 @@ const RES_VICTORY: &[MenuChoice] = &[
 ];
 
 const DLSS_MODES: &[MenuChoice] = &[
-    c(
-        "quality",
-        "Quality",
-        "画质最佳，性能略有提升",
-        "12 GB+",
-    ),
-    c(
-        "balanced",
-        "Balanced",
-        "兼顾清晰度与性能",
-        "8 GB",
-    ),
+    c("quality", "Quality", "画质最佳，性能略有提升", "12 GB+"),
+    c("balanced", "Balanced", "兼顾清晰度与性能", "8 GB"),
     c(
         "performance",
         "Performance",
@@ -92,12 +82,7 @@ const DLSS_MODES: &[MenuChoice] = &[
         "最快的 DLSS 预设，画面最柔和",
         "",
     ),
-    c(
-        "dlaa",
-        "DLAA",
-        "原生分辨率，使用 DLSS 抗锯齿",
-        "",
-    ),
+    c("dlaa", "DLAA", "原生分辨率，使用 DLSS 抗锯齿", ""),
     c("off", "Off", "关闭 DLSS 超分辨率", ""),
 ];
 
@@ -130,12 +115,7 @@ const FPS_CAP: &[MenuChoice] = &[
     c("30", "30 fps", "主机帧率，负载最低", "6 GB"),
     c("60", "60 fps", "流畅稳定", "推荐"),
     c("120", "120 fps", "适合高刷新率显示器", "高端"),
-    c(
-        "1000",
-        "Uncapped",
-        "不限制帧率，只保持帧间隔均匀",
-        "",
-    ),
+    c("1000", "Uncapped", "不限制帧率，只保持帧间隔均匀", ""),
 ];
 
 const PRECOMPILE: &[MenuChoice] = &[
@@ -151,22 +131,12 @@ const PRECOMPILE: &[MenuChoice] = &[
         "优先预热之前运行时用过的着色器",
         "",
     ),
-    c(
-        "all",
-        "All",
-        "启动前全部编译，启动最慢，卡顿最少",
-        "",
-    ),
+    c("all", "All", "启动前全部编译，启动最慢，卡顿最少", ""),
     c("off", "Off", "不预编译", ""),
 ];
 
 const OUTPUT_SIZES: &[MenuChoice] = &[
-    c(
-        "monitor",
-        "Monitor native",
-        "使用屏幕的原生分辨率",
-        "推荐",
-    ),
+    c("monitor", "Monitor native", "使用屏幕的原生分辨率", "推荐"),
     c("1280x720", "720p", "1280×720", "6 GB"),
     c("1920x1080", "1080p", "1920×1080", "6–8 GB"),
     c("2560x1440", "1440p", "2560×1440", "12 GB+"),
@@ -178,12 +148,7 @@ const OUTPUT_SIZES: &[MenuChoice] = &[
 const PENGVIN_UPSCALER_QUALITY: &[MenuChoice] = &[
     c("native", "Native", "不使用超分辨率", "16 GB+"),
     c("ultra_quality", "Ultra Quality", "非常接近原生分辨率", ""),
-    c(
-        "quality",
-        "Quality",
-        "适合多数显卡的默认设置",
-        "12 GB+",
-    ),
+    c("quality", "Quality", "适合多数显卡的默认设置", "12 GB+"),
     c("balanced", "Balanced", "兼顾清晰度与速度", "8 GB"),
     c("performance", "Performance", "速度更快，画面更柔和", "6 GB"),
     c(
@@ -196,12 +161,7 @@ const PENGVIN_UPSCALER_QUALITY: &[MenuChoice] = &[
 
 const UPSCALER: &[MenuChoice] = &[
     c("dlss", "DLSS", "NVIDIA DLSS，适合 RTX 显卡", "NVIDIA"),
-    c(
-        "dlss-rr",
-        "DLSS Ray Reconstruction",
-        "DLSS 光线重建",
-        "",
-    ),
+    c("dlss-rr", "DLSS Ray Reconstruction", "DLSS 光线重建", ""),
     c(
         "fsr",
         "FSR",
@@ -220,12 +180,7 @@ const UPSCALER: &[MenuChoice] = &[
 ];
 
 const FSR_MODES: &[MenuChoice] = &[
-    c(
-        "auto",
-        "Auto",
-        "检测到 AMD 相关文件时选择质量模式",
-        "推荐",
-    ),
+    c("auto", "Auto", "检测到 AMD 相关文件时选择质量模式", "推荐"),
     c("native", "Native", "原生分辨率，使用 FSR", ""),
     c("quality", "Quality", "画质最佳", "12 GB+"),
     c("balanced", "Balanced", "兼顾清晰度与速度", "8 GB"),
@@ -251,7 +206,12 @@ const PENGVIN_RT: &[MenuChoice] = &[
 
 const PENGVIN_UPSCALER: &[MenuChoice] = &[
     c("dlss", "DLSS", "NVIDIA DLSS", "NVIDIA"),
-    c("fsr4", "FSR 4", "适用于 RDNA 2 及以上架构的 AMD FSR 4", "AMD RDNA 2+"),
+    c(
+        "fsr4",
+        "FSR 4",
+        "适用于 RDNA 2 及以上架构的 AMD FSR 4",
+        "AMD RDNA 2+",
+    ),
     c("fsr3", "FSR 3.1", "AMD FSR 3.1", "AMD"),
     c("xess", "XeSS", "Intel XeSS", "Intel"),
     c("title", "Game default (TAAU)", "保留内置的 TAAU", ""),
@@ -291,12 +251,7 @@ const DISPLAY_MODE: &[MenuChoice] = &[
 const UPSCALER_SCALE_LARP: &[MenuChoice] = &[
     c("native", "Native", "不使用超分辨率", "16 GB+"),
     c("ultra quality", "Ultra Quality", "非常接近原生分辨率", ""),
-    c(
-        "quality",
-        "Quality",
-        "适合多数显卡的默认设置",
-        "12 GB+",
-    ),
+    c("quality", "Quality", "适合多数显卡的默认设置", "12 GB+"),
     c("balanced", "Balanced", "兼顾清晰度与速度", "8 GB"),
     c("performance", "Performance", "速度更快，画面更柔和", "6 GB"),
     c(
@@ -311,12 +266,7 @@ const UPSCALER_SCALE_LARP: &[MenuChoice] = &[
 ];
 
 const FRAME_GEN_LARP: &[MenuChoice] = &[
-    c(
-        "2x",
-        "2×",
-        "每渲染一帧生成一帧",
-        "RTX 40/50",
-    ),
+    c("2x", "2×", "每渲染一帧生成一帧", "RTX 40/50"),
     c("3x", "3×", "每渲染一帧生成两帧", ""),
     c("4x", "4×", "生成三帧", ""),
     c("5x", "5×", "生成四帧", ""),
@@ -343,12 +293,7 @@ const REFLEX: &[MenuChoice] = &[
 ];
 
 const TEXTURE_DETAIL: &[MenuChoice] = &[
-    c(
-        "full",
-        "Full",
-        "使用游戏原有精度的流式纹理",
-        "12 GB+",
-    ),
+    c("full", "Full", "使用游戏原有精度的流式纹理", "12 GB+"),
     c(
         "1 level down",
         "1 level down",
@@ -365,12 +310,7 @@ const TEXTURE_DETAIL: &[MenuChoice] = &[
 
 const DLSS_PRESET: &[MenuChoice] = &[
     c("default", "Default", "使用驱动程序的默认预设", ""),
-    c(
-        "k",
-        "K",
-        "适用于多数 RTX 显卡的推荐预设",
-        "推荐",
-    ),
+    c("k", "K", "适用于多数 RTX 显卡的推荐预设", "推荐"),
     c("m", "M", "高端显卡预设", "高端"),
     c("j", "J", "较早的预设", ""),
     c("l", "L", "较早的预设", ""),
@@ -384,12 +324,7 @@ const CORES: &[MenuChoice] = &[
         "推荐",
     ),
     c("fast", "Fast cores", "优先使用性能核", ""),
-    c(
-        "title",
-        "Title placement",
-        "保持游戏原有的核心分配",
-        "",
-    ),
+    c("title", "Title placement", "保持游戏原有的核心分配", ""),
     c("spread", "Spread", "将线程分散到各个核心", ""),
     c("tiers", "Three tiers", "启用三级核心分配", ""),
 ];
@@ -397,22 +332,12 @@ const CORES: &[MenuChoice] = &[
 const THREADS: &[MenuChoice] = &[
     c("low", "Low", "使用较少的编译线程", "6 GB"),
     c("medium", "Medium", "适中的压缩负载", ""),
-    c(
-        "high",
-        "High",
-        "推荐默认值，使用 75% 的核心",
-        "推荐",
-    ),
+    c("high", "High", "推荐默认值，使用 75% 的核心", "推荐"),
     c("max", "Max", "使用全部可用线程", "高端"),
 ];
 
 const PREWARM: &[MenuChoice] = &[
-    c(
-        "full",
-        "Full",
-        "启动时预热全部着色器和管线",
-        "12 GB+",
-    ),
+    c("full", "Full", "启动时预热全部着色器和管线", "12 GB+"),
     c(
         "essential",
         "Essential",
@@ -422,58 +347,28 @@ const PREWARM: &[MenuChoice] = &[
 ];
 
 const FRAME_PACING: &[MenuChoice] = &[
-    c(
-        "smooth",
-        "Smooth",
-        "根据最近的帧耗时动态调整",
-        "推荐",
-    ),
+    c("smooth", "Smooth", "根据最近的帧耗时动态调整", "推荐"),
     c("cap", "Cap", "使用现有帧率上限", ""),
     c("static", "Static", "固定帧间隔", ""),
 ];
 
 const CONTROLS: &[MenuChoice] = &[
     c("auto", "Auto", "跟随最近使用的设备", "推荐"),
-    c(
-        "mnk",
-        "Mouse + keyboard",
-        "强制捕获键鼠输入",
-        "",
-    ),
-    c(
-        "pad",
-        "Controller",
-        "仅使用手柄，禁用原始鼠标输入捕获",
-        "",
-    ),
+    c("mnk", "Mouse + keyboard", "强制捕获键鼠输入", ""),
+    c("pad", "Controller", "仅使用手柄，禁用原始鼠标输入捕获", ""),
 ];
 
 const PROMPTS: &[MenuChoice] = &[
     c("auto", "Auto", "跟随最近使用的设备", "推荐"),
     c("xbox", "Xbox", "Xbox 按键提示", ""),
-    c(
-        "playstation",
-        "PlayStation",
-        "PlayStation 按键提示",
-        "",
-    ),
+    c("playstation", "PlayStation", "PlayStation 按键提示", ""),
     c("keys", "Keyboard", "键盘按键提示", ""),
 ];
 
 const DARNER_PROMPT: &[MenuChoice] = &[
     c("auto", "Auto", "跟随已连接的手柄", ""),
-    c(
-        "xbox",
-        "Xbox",
-        "Xbox 按键提示（默认）",
-        "推荐",
-    ),
-    c(
-        "playstation",
-        "PlayStation",
-        "PlayStation 按键提示",
-        "",
-    ),
+    c("xbox", "Xbox", "Xbox 按键提示（默认）", "推荐"),
+    c("playstation", "PlayStation", "PlayStation 按键提示", ""),
     c("keyboard", "Keyboard", "键盘按键提示", ""),
 ];
 
@@ -485,12 +380,7 @@ const JAXE_RATES: &[MenuChoice] = &[
 ];
 
 const JAXE_SCALE: &[MenuChoice] = &[
-    c(
-        "0.6667",
-        "Quality (0.6667)",
-        "最清晰的超分辨率模式",
-        "推荐",
-    ),
+    c("0.6667", "Quality (0.6667)", "最清晰的超分辨率模式", "推荐"),
     c("0.58", "Balanced (0.58)", "兼顾清晰度与速度", "8 GB"),
     c("0.5", "Performance (0.5)", "速度最快，画面最柔和", "6 GB"),
 ];
@@ -503,12 +393,7 @@ const JAXE_FG: &[MenuChoice] = &[c(
 )];
 
 const KEY_PROMPT: &[MenuChoice] = &[
-    c(
-        "1",
-        "Keyboard keys",
-        "提示中显示绑定的键盘按键",
-        "",
-    ),
+    c("1", "Keyboard keys", "提示中显示绑定的键盘按键", ""),
     c(
         "0",
         "Controller icons",
@@ -531,12 +416,7 @@ const LEONIDA_UPSCALE: &[MenuChoice] = &[
         "NVIDIA DLSS 文件（需运行一次 Get-NVIDIA-DLSS.cmd）",
         "NVIDIA",
     ),
-    c(
-        "stretch",
-        "Stretch",
-        "保持画面缩放至屏幕大小",
-        "推荐",
-    ),
+    c("stretch", "Stretch", "保持画面缩放至屏幕大小", "推荐"),
 ];
 
 const JAXE_UPSCALER: &[MenuChoice] = &[
@@ -566,12 +446,7 @@ const JAXE_MESH: &[MenuChoice] = &[c(
 
 const MOUSE_CAMERA: &[MenuChoice] = &[
     c("direct", "Direct", "1:1 原生鼠标视角控制", "推荐"),
-    c(
-        "stick",
-        "Stick emulation",
-        "用鼠标模拟右摇杆",
-        "",
-    ),
+    c("stick", "Stick emulation", "用鼠标模拟右摇杆", ""),
 ];
 
 const PERF_OVERLAY: &[MenuChoice] = &[
@@ -642,18 +517,8 @@ const EXPOSURE: &[MenuChoice] = &[
 ];
 
 const SKIP_BINK: &[MenuChoice] = &[
-    c(
-        "1",
-        "One-shot intros",
-        "跳过标志和一次性开场动画",
-        "推荐",
-    ),
-    c(
-        "all",
-        "All movies",
-        "同时跳过循环播放的菜单背景",
-        "",
-    ),
+    c("1", "One-shot intros", "跳过标志和一次性开场动画", "推荐"),
+    c("all", "All movies", "同时跳过循环播放的菜单背景", ""),
 ];
 
 const FG_BACKEND: &[MenuChoice] = &[
@@ -700,12 +565,7 @@ const DS_HAPTICS: &[MenuChoice] = &[
 ];
 
 const LIGHTBAR: &[MenuChoice] = &[
-    c(
-        "game",
-        "Game controlled",
-        "由游戏控制灯条",
-        "推荐",
-    ),
+    c("game", "Game controlled", "由游戏控制灯条", "推荐"),
     c("off", "Off", "关闭灯条", ""),
     c("red", "Red", "", ""),
     c("green", "Green", "", ""),
@@ -717,12 +577,7 @@ const LIGHTBAR: &[MenuChoice] = &[
 ];
 
 const TRIGGER_RUMBLE: &[MenuChoice] = &[
-    c(
-        "vibration",
-        "Vibration",
-        "动态 28–80 Hz（默认）",
-        "推荐",
-    ),
+    c("vibration", "Vibration", "动态 28–80 Hz（默认）", "推荐"),
     c("wall", "Wall", "模拟硬阻力", ""),
 ];
 
@@ -752,19 +607,12 @@ const AGILITY: &[MenuChoice] = &[
     ),
 ];
 
-const VICTORY_ON_OFF: &[MenuChoice] = &[
-    c("1", "On", "已启用", "推荐"),
-    c("0", "Off", "已禁用", ""),
-];
+const VICTORY_ON_OFF: &[MenuChoice] =
+    &[c("1", "On", "已启用", "推荐"), c("0", "Off", "已禁用", "")];
 
 const VICTORY_LEVELS: &[MenuChoice] = &[
     c("auto", "Auto", "仅适用于显存不超过 8 GB 的显卡", "推荐"),
-    c(
-        "1",
-        "On",
-        "始终按需加载纹理级别，可节省 2–3 GB 显存",
-        "",
-    ),
+    c("1", "On", "始终按需加载纹理级别，可节省 2–3 GB 显存", ""),
     c("0", "Off", "完整纹理细节", "12 GB+"),
 ];
 
@@ -888,16 +736,16 @@ const LMB_PROFILES: &[MenuChoice] = &[
         "适合 24 GB 及以上显卡和高速 CPU",
         "高端",
     ),
-    c("series-x", "Series X", "完整配置，适用于 16 GB 及以上显卡", "16 GB+"),
+    c(
+        "series-x",
+        "Series X",
+        "完整配置，适用于 16 GB 及以上显卡",
+        "16 GB+",
+    ),
     c("ps5-pro", "PS5 Pro", "PS5 Pro 配置", ""),
     c("series-s", "Series S", "8–12 GB 配置", "8–12 GB"),
     c("low-end", "Low-end", "6 GB 显卡", "6 GB"),
-    c(
-        "auto",
-        "Auto",
-        "首次启动时由程序根据显存选择",
-        "推荐",
-    ),
+    c("auto", "Auto", "首次启动时由程序根据显存选择", "推荐"),
 ];
 const VODKA_PROFILES: &[MenuChoice] = &[c(
     "s",
@@ -924,12 +772,7 @@ const SUBRENDER_WORKERS: &[MenuChoice] = &[
     c("4", "4 workers", "最少异步工作线程", ""),
 ];
 const GUARD_HOT: &[MenuChoice] = &[
-    c(
-        "20",
-        "20 ms",
-        "Wine 下的默认设置，重复写入更流畅",
-        "推荐",
-    ),
+    c("20", "20 ms", "Wine 下的默认设置，重复写入更流畅", "推荐"),
     c("0", "0 ms", "始终保持受保护页面处于保护状态", ""),
     c("10", "10 ms", "", ""),
     c("40", "40 ms", "", ""),
@@ -959,18 +802,8 @@ const VICTORY_BLOCK_ROOM: &[MenuChoice] = &[
     c("384", "384 MB", "12 GB 及以上显卡的可用空间预算", "12 GB+"),
 ];
 const VICTORY_TRIM_MB: &[MenuChoice] = &[
-    c(
-        "1200",
-        "1200 MB",
-        "可用内存低于 1.2 GB 时开始回收",
-        "16 GB",
-    ),
-    c(
-        "2400",
-        "2400 MB",
-        "在更高的可用内存阈值下回收",
-        "32 GB+",
-    ),
+    c("1200", "1200 MB", "可用内存低于 1.2 GB 时开始回收", "16 GB"),
+    c("2400", "2400 MB", "在更高的可用内存阈值下回收", "32 GB+"),
     c("4096", "4096 MB", "提前回收", ""),
 ];
 const VICTORY_WAIT: &[MenuChoice] = &[
@@ -984,12 +817,7 @@ const VICTORY_WAIT: &[MenuChoice] = &[
     ),
 ];
 const VICTORY_LOWEST: &[MenuChoice] = &[
-    c(
-        "0",
-        "High priority",
-        "提高编译线程优先级",
-        "推荐",
-    ),
+    c("0", "High priority", "提高编译线程优先级", "推荐"),
     c("1", "Normal priority", "默认优先级", ""),
 ];
 const MINIXS_FPS: &[MenuChoice] = &[
@@ -1307,7 +1135,10 @@ pub fn recommended_for(recipe: &Recipe, rig: &Rig) -> Recommendation {
         map.insert(key.to_owned(), if on { "1" } else { "0" }.to_owned());
     };
     let mut note = |label: &str, choice: &str| {
-        out.summary.push((display_label(label).to_owned(), display_label(choice).to_owned()));
+        out.summary.push((
+            display_label(label).to_owned(),
+            display_label(choice).to_owned(),
+        ));
     };
 
     // Console profile.
@@ -2231,7 +2062,9 @@ pub fn display_label(text: &str) -> &str {
         "No sparse buffers (Proton)" => "禁用稀疏缓冲区（Proton）",
         "No sparse buffers (Wine)" => "禁用稀疏缓冲区（Wine）",
         "No-RT (GTX 16xx)" => "禁用光追（GTX 16 系列）",
-        "No-RT / Legacy GPU runtime (GTX 16xx / 10xx)" => "无光追或旧版 GPU 运行库（GTX 16 / 10 系列）",
+        "No-RT / Legacy GPU runtime (GTX 16xx / 10xx)" => {
+            "无光追或旧版 GPU 运行库（GTX 16 / 10 系列）"
+        }
         "No-RT runtime" => "无光追运行库",
         "None" => "无",
         "Normal" => "正常",
@@ -2562,191 +2395,493 @@ pub fn display_label(text: &str) -> &str {
 /// Keep custom recipe help intact unless it matches a known description.
 pub fn display_description(text: &str) -> &str {
     match text {
-        "0 keeps no compiled pipelines on disk (pipelines\\blobs-*) and loads none from there: every pipeline is compiled anew each run, while the lists of earlier runs' pipelines are kept. A workaround for corruption from cached..." => "设为 0 时不在磁盘保存或读取编译后的管线（pipelines\\blobs-*）。每次启动都会重新编译管线，保留此前的管线列表。可用于排查缓存损坏。",
-        "0 keeps the vehicle camera where you left it (no auto-center); auto holds it free for 1.5 s after mouse motion, then auto-centers smoothly (build 1.0.2.1). Also vehicle_auto_center in controls.ini." => "设为 0 时载具视角保持在上次位置。auto 会在鼠标停止移动 1.5 秒后平滑回正。需要版本 1.0.2.1，也可在 controls.ini 中设置 vehicle_auto_center。",
-        "0 to 1. How much of the up and down stick movement is predicted." => "取值 0 至 1，控制摇杆上下移动的预测幅度。",
-        "0 to 1. How much the camera moves round the character instead of only turning." => "取值 0 至 1，控制视角转动时相机围绕角色移动的幅度。",
-        "0 to 2048 MiB for decoded DirectStorage data; 0 turns it off." => "为 DirectStorage 解码数据分配 0 至 2048 MiB。设为 0 可关闭。",
-        "0 to 50. Reads the mouse this long before the turn." => "取值 0 至 50，指定转动前提前多久读取鼠标输入。",
-        "0 to 60. How often the last picture may repeat when a frame misses its data. Normal is 8." => "取值 0 至 60，设置帧数据缺失时允许重复上次画面的次数，默认值为 8。",
-        "1 forces the title's native PS5 adaptive triggers (ps5_trigger), dynamic light bar, R2 vehicle throttle notch, and PS5 rumble curve (build 1.0.2.1); 0 disables all hooks; 2 fixed strong test; 3 PS5 preset demo. Triggers..." => "1 启用原生 PS5 自适应扳机、动态灯条、R2 油门阻力及 PS5 振动曲线（需 1.0.2.1）。0 关闭全部钩子，2 测试固定强阻力，3 演示 PS5 预设。",
-        "1 stretches the picture to the window instead of keeping its aspect with black letter/pillar-box bars on non-16:9 windows." => "设为 1 时将画面拉伸至整个窗口。窗口比例非 16:9 时也不会保留上下或左右黑边。",
-        "5 keeps the original arrays and allows native async compute. auto counts physical cores in the preferred class and L3 domain(s) within process affinity. On symmetric multi-CCD CPUs, LARP_CORES=ccd counts the selected..." => "设为 5 时保留原始数组，支持原生异步计算。auto 根据进程可用的物理核心、优先核心类型和三级缓存域自动计数。",
-        "A guarded memory block the title writes again within this time of its guarding stays unguarded that long and is re-copied at each refresh instead. Fewer write faults and protection changes, which are far more costly..." => "内存块受保护后在此时间内被再次写入时，会临时解除保护并在每次刷新时重新复制，减少写入异常和保护切换。",
-        "A language code the game knows. The port's own launcher lists them." => "游戏支持的语言代码。可在移植版自带的启动器中查看列表。",
-        "A larger buffer crackles less. The port's own launcher uses 150 for steadier sound." => "较大缓冲区可减少爆音。移植版自带启动器使用 150 提高音频稳定性。",
-        "Applies Windows 10/11 dark title bar (auto follows system theme)." => "在 Windows 10/11 中应用深色标题栏。自动模式跟随系统主题。",
-        "Asks for XeSS frame generation when the Intel files are there." => "检测到 Intel 相关文件时请求使用 XeSS 帧生成。",
-        "Auto skips the wait while the processor is the limit." => "自动模式会在 CPU 成为瓶颈时跳过等待。",
-        "Auto uses them when no Xbox controller is there. Native talks to them directly." => "自动模式在未连接 Xbox 手柄时使用这些手柄。原生模式直接与手柄通信。",
-        "Back buffers of the swap chain while Streamline owns it (Streamline backend only)." => "由 Streamline 管理交换链时的后缓冲区数量。仅适用于 Streamline 后端。",
-        "Borderless fills the screen. Windowed keeps a normal window." => "无边框模式铺满屏幕，窗口模式使用普通窗口。",
-        "Brightness of the HUD and menus in HDR. Normal is 150." => "HDR 模式下的抬头显示和菜单亮度，默认值为 150。",
-        "Brings back missing rain in free roam on game version 1.0.2.1. On by default." => "恢复游戏版本 1.0.2.1 在自由探索时缺失的降雨。默认开启。",
-        "Controls whether reflex::tick_begin() calls the driver's pre-tick Reflex CPU sleep. Setting 0 skips only the pre-tick sleep while keeping Streamline Reflex and PCL frame markers active for DLSS Frame Generation. Not a..." => "控制 reflex::tick_begin() 是否调用驱动的 Reflex 帧前 CPU 休眠。设为 0 时只跳过帧前休眠，保留 DLSS 帧生成需要的 Streamline Reflex 和 PCL 帧标记。",
-        "DLSS for NVIDIA and FSR for AMD come with this install. XeSS needs its files in an xess folder beside the port. Off uses the game's own." => "已包含适用于 NVIDIA 的 DLSS 和适用于 AMD 的 FSR。XeSS 需要将相关文件放在移植版旁的 xess 文件夹中。关闭后使用游戏自带的技术。",
-        "Dark corners while aiming or driving fast. Needs game version 1.0.2.1." => "瞄准或高速驾驶时使画面四角变暗。需要游戏版本 1.0.2.1。",
-        "Dark corners. Turning it off rebuilds about 13 shaders at the next start." => "屏幕四角变暗。关闭后，下次启动时将重新编译约 13 个着色器。",
-        "DirectStorage staging buffer size in MiB for fast NVMe drives." => "高速 NVMe 驱动器的 DirectStorage 暂存缓冲区大小，单位为 MiB。",
-        "Disables DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING and DXGI_PRESENT_ALLOW_TEARING even when the OS/driver supports them. Use when focused borderless/direct-flip presentation shows a tear band; leave unset when relying on VRR...." => "即使系统或驱动支持，也禁用 DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING 和 DXGI_PRESENT_ALLOW_TEARING。无边框或直接翻转模式出现撕裂时可尝试。使用可变刷新率时请留空。",
+        "0 keeps no compiled pipelines on disk (pipelines\\blobs-*) and loads none from there: every pipeline is compiled anew each run, while the lists of earlier runs' pipelines are kept. A workaround for corruption from cached..." => {
+            "设为 0 时不在磁盘保存或读取编译后的管线（pipelines\\blobs-*）。每次启动都会重新编译管线，保留此前的管线列表。可用于排查缓存损坏。"
+        }
+        "0 keeps the vehicle camera where you left it (no auto-center); auto holds it free for 1.5 s after mouse motion, then auto-centers smoothly (build 1.0.2.1). Also vehicle_auto_center in controls.ini." => {
+            "设为 0 时载具视角保持在上次位置。auto 会在鼠标停止移动 1.5 秒后平滑回正。需要版本 1.0.2.1，也可在 controls.ini 中设置 vehicle_auto_center。"
+        }
+        "0 to 1. How much of the up and down stick movement is predicted." => {
+            "取值 0 至 1，控制摇杆上下移动的预测幅度。"
+        }
+        "0 to 1. How much the camera moves round the character instead of only turning." => {
+            "取值 0 至 1，控制视角转动时相机围绕角色移动的幅度。"
+        }
+        "0 to 2048 MiB for decoded DirectStorage data; 0 turns it off." => {
+            "为 DirectStorage 解码数据分配 0 至 2048 MiB。设为 0 可关闭。"
+        }
+        "0 to 50. Reads the mouse this long before the turn." => {
+            "取值 0 至 50，指定转动前提前多久读取鼠标输入。"
+        }
+        "0 to 60. How often the last picture may repeat when a frame misses its data. Normal is 8." => {
+            "取值 0 至 60，设置帧数据缺失时允许重复上次画面的次数，默认值为 8。"
+        }
+        "1 forces the title's native PS5 adaptive triggers (ps5_trigger), dynamic light bar, R2 vehicle throttle notch, and PS5 rumble curve (build 1.0.2.1); 0 disables all hooks; 2 fixed strong test; 3 PS5 preset demo. Triggers..." => {
+            "1 启用原生 PS5 自适应扳机、动态灯条、R2 油门阻力及 PS5 振动曲线（需 1.0.2.1）。0 关闭全部钩子，2 测试固定强阻力，3 演示 PS5 预设。"
+        }
+        "1 stretches the picture to the window instead of keeping its aspect with black letter/pillar-box bars on non-16:9 windows." => {
+            "设为 1 时将画面拉伸至整个窗口。窗口比例非 16:9 时也不会保留上下或左右黑边。"
+        }
+        "5 keeps the original arrays and allows native async compute. auto counts physical cores in the preferred class and L3 domain(s) within process affinity. On symmetric multi-CCD CPUs, LARP_CORES=ccd counts the selected..." => {
+            "设为 5 时保留原始数组，支持原生异步计算。auto 根据进程可用的物理核心、优先核心类型和三级缓存域自动计数。"
+        }
+        "A guarded memory block the title writes again within this time of its guarding stays unguarded that long and is re-copied at each refresh instead. Fewer write faults and protection changes, which are far more costly..." => {
+            "内存块受保护后在此时间内被再次写入时，会临时解除保护并在每次刷新时重新复制，减少写入异常和保护切换。"
+        }
+        "A language code the game knows. The port's own launcher lists them." => {
+            "游戏支持的语言代码。可在移植版自带的启动器中查看列表。"
+        }
+        "A larger buffer crackles less. The port's own launcher uses 150 for steadier sound." => {
+            "较大缓冲区可减少爆音。移植版自带启动器使用 150 提高音频稳定性。"
+        }
+        "Applies Windows 10/11 dark title bar (auto follows system theme)." => {
+            "在 Windows 10/11 中应用深色标题栏。自动模式跟随系统主题。"
+        }
+        "Asks for XeSS frame generation when the Intel files are there." => {
+            "检测到 Intel 相关文件时请求使用 XeSS 帧生成。"
+        }
+        "Auto skips the wait while the processor is the limit." => {
+            "自动模式会在 CPU 成为瓶颈时跳过等待。"
+        }
+        "Auto uses them when no Xbox controller is there. Native talks to them directly." => {
+            "自动模式在未连接 Xbox 手柄时使用这些手柄。原生模式直接与手柄通信。"
+        }
+        "Back buffers of the swap chain while Streamline owns it (Streamline backend only)." => {
+            "由 Streamline 管理交换链时的后缓冲区数量。仅适用于 Streamline 后端。"
+        }
+        "Borderless fills the screen. Windowed keeps a normal window." => {
+            "无边框模式铺满屏幕，窗口模式使用普通窗口。"
+        }
+        "Brightness of the HUD and menus in HDR. Normal is 150." => {
+            "HDR 模式下的抬头显示和菜单亮度，默认值为 150。"
+        }
+        "Brings back missing rain in free roam on game version 1.0.2.1. On by default." => {
+            "恢复游戏版本 1.0.2.1 在自由探索时缺失的降雨。默认开启。"
+        }
+        "Controls whether reflex::tick_begin() calls the driver's pre-tick Reflex CPU sleep. Setting 0 skips only the pre-tick sleep while keeping Streamline Reflex and PCL frame markers active for DLSS Frame Generation. Not a..." => {
+            "控制 reflex::tick_begin() 是否调用驱动的 Reflex 帧前 CPU 休眠。设为 0 时只跳过帧前休眠，保留 DLSS 帧生成需要的 Streamline Reflex 和 PCL 帧标记。"
+        }
+        "DLSS for NVIDIA and FSR for AMD come with this install. XeSS needs its files in an xess folder beside the port. Off uses the game's own." => {
+            "已包含适用于 NVIDIA 的 DLSS 和适用于 AMD 的 FSR。XeSS 需要将相关文件放在移植版旁的 xess 文件夹中。关闭后使用游戏自带的技术。"
+        }
+        "Dark corners while aiming or driving fast. Needs game version 1.0.2.1." => {
+            "瞄准或高速驾驶时使画面四角变暗。需要游戏版本 1.0.2.1。"
+        }
+        "Dark corners. Turning it off rebuilds about 13 shaders at the next start." => {
+            "屏幕四角变暗。关闭后，下次启动时将重新编译约 13 个着色器。"
+        }
+        "DirectStorage staging buffer size in MiB for fast NVMe drives." => {
+            "高速 NVMe 驱动器的 DirectStorage 暂存缓冲区大小，单位为 MiB。"
+        }
+        "Disables DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING and DXGI_PRESENT_ALLOW_TEARING even when the OS/driver supports them. Use when focused borderless/direct-flip presentation shows a tear band; leave unset when relying on VRR...." => {
+            "即使系统或驱动支持，也禁用 DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING 和 DXGI_PRESENT_ALLOW_TEARING。无边框或直接翻转模式出现撕裂时可尝试。使用可变刷新率时请留空。"
+        }
         "Documented option for this port." => "此移植版文档中列出的选项。",
-        "Enables native HDR10 (DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020) when Windows HDR is on; the title is told the display's luminance and makes its own HDR picture. Also the F10 HDR10 output row (hdr in settings.ini);..." => "Windows 启用 HDR 时使用原生 HDR10。移植版将显示器亮度信息提供给游戏，由游戏生成 HDR 画面。也可使用 F10 菜单或 settings.ini 中的 hdr 选项。",
-        "Enables the built-in native MFG unlocker (2x–6x on RTX 40 Ada with DLSS-G 310.1+/310.7+ / OTA .bin and RTX 50 Blackwell) and loads an external winmm.dll / MFGUnlocker.dll from <exe>\\mfg\\, <exe>\\..\\mfg\\,..." => "启用内置多帧生成解锁组件，支持 RTX 40 Ada 与 RTX 50 Blackwell 的 2×–6× 帧生成，并从 mfg 目录加载外部 winmm.dll 或 MFGUnlocker.dll。",
-        "Enters borderless — a frameless window covering its monitor — at startup. fullscreen is not a separate exclusive mode: it posts the same borderless switch as borderless." => "启动时使用覆盖整个显示器的无边框窗口。fullscreen 与 borderless 都启用无边框模式。",
-        "Experimental fix for the title's stuck weather (also the F10 weather_fix row and weather_fix in settings.ini; the variable wins): clears expired weather holds, lets go of weather locks that scripts leave behind, and..." => "实验性天气修复。清理过期的天气保持状态和脚本遗留的天气锁定。此变量优先于 F10 菜单及 settings.ini 中的 weather_fix。",
-        "Experimental radar placement on native ultrawide output." => "实验性选项，用于调整原生超宽屏画面中的雷达位置。",
-        "Experimental radar size, anchored at the bottom left." => "实验性选项，以左下角为基准调整雷达大小。",
+        "Enables native HDR10 (DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020) when Windows HDR is on; the title is told the display's luminance and makes its own HDR picture. Also the F10 HDR10 output row (hdr in settings.ini);..." => {
+            "Windows 启用 HDR 时使用原生 HDR10。移植版将显示器亮度信息提供给游戏，由游戏生成 HDR 画面。也可使用 F10 菜单或 settings.ini 中的 hdr 选项。"
+        }
+        "Enables the built-in native MFG unlocker (2x–6x on RTX 40 Ada with DLSS-G 310.1+/310.7+ / OTA .bin and RTX 50 Blackwell) and loads an external winmm.dll / MFGUnlocker.dll from <exe>\\mfg\\, <exe>\\..\\mfg\\,..." => {
+            "启用内置多帧生成解锁组件，支持 RTX 40 Ada 与 RTX 50 Blackwell 的 2×–6× 帧生成，并从 mfg 目录加载外部 winmm.dll 或 MFGUnlocker.dll。"
+        }
+        "Enters borderless — a frameless window covering its monitor — at startup. fullscreen is not a separate exclusive mode: it posts the same borderless switch as borderless." => {
+            "启动时使用覆盖整个显示器的无边框窗口。fullscreen 与 borderless 都启用无边框模式。"
+        }
+        "Experimental fix for the title's stuck weather (also the F10 weather_fix row and weather_fix in settings.ini; the variable wins): clears expired weather holds, lets go of weather locks that scripts leave behind, and..." => {
+            "实验性天气修复。清理过期的天气保持状态和脚本遗留的天气锁定。此变量优先于 F10 菜单及 settings.ini 中的 weather_fix。"
+        }
+        "Experimental radar placement on native ultrawide output." => {
+            "实验性选项，用于调整原生超宽屏画面中的雷达位置。"
+        }
+        "Experimental radar size, anchored at the bottom left." => {
+            "实验性选项，以左下角为基准调整雷达大小。"
+        }
         "Experimental. Frees weather that got stuck." => "实验性功能，解除天气卡死状态。",
-        "Experimental. Loads more textures at once after two slow frames." => "实验性功能，连续出现两个慢帧后同时加载更多纹理。",
-        "Experimental. Soft loads more detail at speed when memory has room. Off removes the game's limit." => "实验性功能。柔和模式在内存充足时为高速移动场景加载更多细节。关闭后移除游戏的限制。",
-        "Experimental. Try it on Linux when a shader cannot be translated." => "实验性功能。在 Linux 上遇到着色器转译失败时可尝试。",
-        "Extra pictures between real frames. FSR works with this install. DLSS works on RTX 40 and 50 cards, whose files ViceLauncher installs. XeSS needs more files, which the port's own launcher can fetch under System, Runtimes." => "在真实帧之间生成额外画面。此安装支持 FSR 和 RTX 40/50 显卡上的 DLSS，ViceLauncher 会安装所需的 DLSS 文件。XeSS 所需的其他文件可从移植版自带启动器的“系统”→“运行库”获取。",
-        "Fine vibration over a USB cable. On by default." => "通过 USB 连接提供细腻的振动反馈，默认开启。",
-        "Folder holding DittoSR's amd_fidelityfx_dx12.dll (and its dittosr.ini): the upscaler dittosr and the frame generator ditto in the F10 menu. DittoSR's frame generation is given the frame without the interface and the..." => "存放 DittoSR 的 amd_fidelityfx_dx12.dll 和 dittosr.ini 的文件夹，对应 F10 菜单中的 dittosr 超分辨率和 ditto 帧生成。",
-        "Folder holding FSR's amd_fidelityfx_loader_dx12.dll for AMD FSR upscaling/frame generation. Unset with no fsr\\ folder beside larp.exe, FSR is unavailable." => "指定存放 amd_fidelityfx_loader_dx12.dll 的文件夹，供 AMD FSR 超分辨率和帧生成使用。若未设置且 larp.exe 旁没有 fsr 文件夹，FSR 将不可用。",
-        "Folder of replacement shaders; 0 runs every shader as translated (no folder needed). For bisecting 0x887A0005." => "指定替换着色器的文件夹。设为 0 时使用全部原始转译着色器，无需指定文件夹。可用于排查 0x887A0005。",
-        "Folder with sl.interposer.dll, for DLSS frame generation." => "包含 sl.interposer.dll 的文件夹，供 DLSS 帧生成使用。",
-        "For processors with fast and slow cores. On by default." => "适用于同时配备性能核和能效核的处理器。默认开启。",
-        "Frame generation excludes the title's interface (DLSS-G HUDLess / FSR HUDLessColor) by capturing the frame before the UI composite. Set to 0 only if that capture misbehaves; frame generation then works as before it..." => "在合成界面前捕获画面，使帧生成排除游戏界面（DLSS-G HUDLess / FSR HUDLessColor）。仅在捕获异常时设为 0，以恢复原有方式。",
-        "Frame generation paces the shown frames from when the GPU has made the first generated one, not from the title's present. Before, the generated frame reached the screen a generation's GPU time late while the title's own..." => "以 GPU 完成第一张生成帧的时间作为显示节奏的起点，减少生成帧与游戏原始画面的时间差。",
-        "Frame pacing: a frame begins at least one frame interval after the last one began, and is never begun early to catch up after a late one (otherwise a 45 ms frame at a 33 ms cap is followed by one 14 ms later, which..." => "每帧至少等待一个完整帧间隔，即使上一帧耗时过长也不提前启动下一帧追赶进度，以保持画面流畅。",
-        "Frame-rate cap the title aims for (the frame interval it asks for and the least step of its game clock). Wins over settings.ini." => "设置游戏目标帧率上限，同时影响帧间隔及游戏时钟的最小步长。优先于 settings.ini。",
+        "Experimental. Loads more textures at once after two slow frames." => {
+            "实验性功能，连续出现两个慢帧后同时加载更多纹理。"
+        }
+        "Experimental. Soft loads more detail at speed when memory has room. Off removes the game's limit." => {
+            "实验性功能。柔和模式在内存充足时为高速移动场景加载更多细节。关闭后移除游戏的限制。"
+        }
+        "Experimental. Try it on Linux when a shader cannot be translated." => {
+            "实验性功能。在 Linux 上遇到着色器转译失败时可尝试。"
+        }
+        "Extra pictures between real frames. FSR works with this install. DLSS works on RTX 40 and 50 cards, whose files ViceLauncher installs. XeSS needs more files, which the port's own launcher can fetch under System, Runtimes." => {
+            "在真实帧之间生成额外画面。此安装支持 FSR 和 RTX 40/50 显卡上的 DLSS，ViceLauncher 会安装所需的 DLSS 文件。XeSS 所需的其他文件可从移植版自带启动器的“系统”→“运行库”获取。"
+        }
+        "Fine vibration over a USB cable. On by default." => {
+            "通过 USB 连接提供细腻的振动反馈，默认开启。"
+        }
+        "Folder holding DittoSR's amd_fidelityfx_dx12.dll (and its dittosr.ini): the upscaler dittosr and the frame generator ditto in the F10 menu. DittoSR's frame generation is given the frame without the interface and the..." => {
+            "存放 DittoSR 的 amd_fidelityfx_dx12.dll 和 dittosr.ini 的文件夹，对应 F10 菜单中的 dittosr 超分辨率和 ditto 帧生成。"
+        }
+        "Folder holding FSR's amd_fidelityfx_loader_dx12.dll for AMD FSR upscaling/frame generation. Unset with no fsr\\ folder beside larp.exe, FSR is unavailable." => {
+            "指定存放 amd_fidelityfx_loader_dx12.dll 的文件夹，供 AMD FSR 超分辨率和帧生成使用。若未设置且 larp.exe 旁没有 fsr 文件夹，FSR 将不可用。"
+        }
+        "Folder of replacement shaders; 0 runs every shader as translated (no folder needed). For bisecting 0x887A0005." => {
+            "指定替换着色器的文件夹。设为 0 时使用全部原始转译着色器，无需指定文件夹。可用于排查 0x887A0005。"
+        }
+        "Folder with sl.interposer.dll, for DLSS frame generation." => {
+            "包含 sl.interposer.dll 的文件夹，供 DLSS 帧生成使用。"
+        }
+        "For processors with fast and slow cores. On by default." => {
+            "适用于同时配备性能核和能效核的处理器。默认开启。"
+        }
+        "Frame generation excludes the title's interface (DLSS-G HUDLess / FSR HUDLessColor) by capturing the frame before the UI composite. Set to 0 only if that capture misbehaves; frame generation then works as before it..." => {
+            "在合成界面前捕获画面，使帧生成排除游戏界面（DLSS-G HUDLess / FSR HUDLessColor）。仅在捕获异常时设为 0，以恢复原有方式。"
+        }
+        "Frame generation paces the shown frames from when the GPU has made the first generated one, not from the title's present. Before, the generated frame reached the screen a generation's GPU time late while the title's own..." => {
+            "以 GPU 完成第一张生成帧的时间作为显示节奏的起点，减少生成帧与游戏原始画面的时间差。"
+        }
+        "Frame pacing: a frame begins at least one frame interval after the last one began, and is never begun early to catch up after a late one (otherwise a 45 ms frame at a 33 ms cap is followed by one 14 ms later, which..." => {
+            "每帧至少等待一个完整帧间隔，即使上一帧耗时过长也不提前启动下一帧追赶进度，以保持画面流畅。"
+        }
+        "Frame-rate cap the title aims for (the frame interval it asks for and the least step of its game clock). Wins over settings.ini." => {
+            "设置游戏目标帧率上限，同时影响帧间隔及游戏时钟的最小步长。优先于 settings.ini。"
+        }
         "Full path of a bindings.ini to use." => "指定要使用的 bindings.ini 的完整路径。",
         "Full path of a file to write the log to." => "指定日志文件的完整路径。",
-        "Gain in dB applied to the PadHaptics USB actuator stream; a value outside the range is clamped to it. Also adjustable live (0 to +14 dB) in F10 → Controls." => "PadHaptics 的 USB 触觉反馈增益，超出范围的值将限制在有效区间内。也可在 F10 菜单的“控制”中实时调整（0 至 +14 dB）。",
-        "Gives the sound thread priority in Windows. Use it with a sound buffer of 150 for steadier sound." => "在 Windows 中提高音频线程的优先级。可配合 150 的音频缓冲值提高稳定性。",
+        "Gain in dB applied to the PadHaptics USB actuator stream; a value outside the range is clamped to it. Also adjustable live (0 to +14 dB) in F10 → Controls." => {
+            "PadHaptics 的 USB 触觉反馈增益，超出范围的值将限制在有效区间内。也可在 F10 菜单的“控制”中实时调整（0 至 +14 dB）。"
+        }
+        "Gives the sound thread priority in Windows. Use it with a sound buffer of 150 for steadier sound." => {
+            "在 Windows 中提高音频线程的优先级。可配合 150 的音频缓冲值提高稳定性。"
+        }
         "Goes straight to the menu." => "直接进入菜单。",
-        "Hides the mouse pointer until the mouse moves again." => "隐藏鼠标指针，直到鼠标再次移动。",
-        "How bright your screen gets. Normal asks the screen itself." => "屏幕峰值亮度。默认值会读取显示器提供的信息。",
-        "How far away detail stays visible. Lower is faster." => "画面细节的可见距离。调低可提升性能。",
+        "Hides the mouse pointer until the mouse moves again." => {
+            "隐藏鼠标指针，直到鼠标再次移动。"
+        }
+        "How bright your screen gets. Normal asks the screen itself." => {
+            "屏幕峰值亮度。默认值会读取显示器提供的信息。"
+        }
+        "How far away detail stays visible. Lower is faster." => {
+            "画面细节的可见距离。调低可提升性能。"
+        }
         "How hard the triggers push back." => "设置扳机回弹阻力的强度。",
         "How large it is." => "调整显示大小。",
-        "How large the picture is before it is upscaled. Lower is faster and softer." => "超分辨率处理前的渲染尺寸。数值越小，速度越快，画面越柔和。",
-        "How many cars drive around. Lower helps the processor." => "路上的车辆数量。调低可减轻 CPU 负载。",
-        "How many people walk the streets. Lower helps the processor." => "街上的行人数量。调低可减轻 CPU 负载。",
-        "How many pictures wait in line while Streamline shows them." => "Streamline 显示画面时队列中等待的帧数。",
-        "How many pictures wait in line without Streamline." => "未使用 Streamline 时队列中等待的帧数。",
-        "How many pixels are mirrored at each edge. Normal is 96, 0 turns it off." => "每条边缘的镜像像素数，默认 96。设为 0 可关闭。",
+        "How large the picture is before it is upscaled. Lower is faster and softer." => {
+            "超分辨率处理前的渲染尺寸。数值越小，速度越快，画面越柔和。"
+        }
+        "How many cars drive around. Lower helps the processor." => {
+            "路上的车辆数量。调低可减轻 CPU 负载。"
+        }
+        "How many people walk the streets. Lower helps the processor." => {
+            "街上的行人数量。调低可减轻 CPU 负载。"
+        }
+        "How many pictures wait in line while Streamline shows them." => {
+            "Streamline 显示画面时队列中等待的帧数。"
+        }
+        "How many pictures wait in line without Streamline." => {
+            "未使用 Streamline 时队列中等待的帧数。"
+        }
+        "How many pixels are mirrored at each edge. Normal is 96, 0 turns it off." => {
+            "每条边缘的镜像像素数，默认 96。设为 0 可关闭。"
+        }
         "How many processor threads prepare shaders." => "用于准备着色器的 CPU 线程数。",
-        "How many threads build the picture. Async compute only works with 5." => "用于生成画面的线程数。异步计算仅在设为 5 时可用。",
+        "How many threads build the picture. Async compute only works with 5." => {
+            "用于生成画面的线程数。异步计算仅在设为 5 时可用。"
+        }
         "How many threads unpack game data." => "用于解压游戏数据的线程数。",
-        "How much video memory unused textures may keep. 0 turns it off." => "未使用的纹理可以保留的显存大小。设为 0 可关闭。",
-        "How the triggers shake when they cannot push back." => "当扳机无法提供阻力时，设置其振动方式。",
-        "In an aircraft's pilot seat, with flight keys bound (flight_*), the mouse flies pitch / roll instead of turning the camera (flight_mouse). Needs build 1.0.2.1." => "绑定飞行按键（flight_*）后，驾驶飞机时用鼠标控制俯仰和横滚（flight_mouse）。需要版本 1.0.2.1。",
+        "How much video memory unused textures may keep. 0 turns it off." => {
+            "未使用的纹理可以保留的显存大小。设为 0 可关闭。"
+        }
+        "How the triggers shake when they cannot push back." => {
+            "当扳机无法提供阻力时，设置其振动方式。"
+        }
+        "In an aircraft's pilot seat, with flight keys bound (flight_*), the mouse flies pitch / roll instead of turning the camera (flight_mouse). Needs build 1.0.2.1." => {
+            "绑定飞行按键（flight_*）后，驾驶飞机时用鼠标控制俯仰和横滚（flight_mouse）。需要版本 1.0.2.1。"
+        }
         "Inverts scroll-wheel weapon/radio cycling direction." => "反转滚轮切换武器或电台的方向。",
         "Inverts vertical mouse look when 1." => "设为 1 时反转鼠标垂直视角。",
-        "Keeps Reflex running during XeSS frame generation. It is paused by default." => "在 XeSS 帧生成期间保持 Reflex 运行，默认会暂停。",
-        "Keeps more prepared shaders in RAM. Needs a lot of it. All keeps the most." => "将更多已准备好的着色器保留在内存中，需要大量内存。选择“全部”占用最多。",
-        "Keeps only the graphics pipelines that actual draws asked for in earlier runs (drawn-pipelines.txt) resident in RAM at startup to eliminate first-use hitches without requiring 64 GB RAM. Automatically pauses retention..." => "启动时仅将此前实际绘制用到的图形管线（drawn-pipelines.txt）驻留在内存中，以减少首次使用时的卡顿，无需 64 GB 内存。",
-        "Keeps the borderless window one pixel shorter, so Windows draws it together with the desktop." => "无边框窗口高度减少一个像素，让 Windows 将其与桌面一同合成。",
-        "Keeps the pipelines the title creates during its world's load (after the menu's hold, before its render phases are built). With 0, one nothing has asked for yet is made and released, or skipped, and the world's first..." => "保留菜单结束后、渲染阶段构建前加载世界时创建的管线。设为 0 时尚未使用的管线会被释放或跳过。",
-        "Keeps warmed graphics pipelines in system RAM to reduce first-use hitches. Enable only with 64 GB or more of installed system RAM and sufficient Windows commit headroom. The page file and memory committed by other..." => "将预热过的图形管线保留在系统内存中，减少首次使用时的卡顿。仅建议在系统内存至少 64 GB 且 Windows 内存提交额度充足时开启。",
-        "Left-stick length while the walk key is held (walk_scale in controls.ini)." => "按住步行键时左摇杆的偏移幅度，对应 controls.ini 中的 walk_scale。",
-        "Lets picture buffers share video memory. On by default. Off uses more memory." => "允许画面缓冲区共享显存。默认开启，关闭后占用更多显存。",
-        "Lets the card do two kinds of work at once. Only works with 5 subrender workers." => "允许显卡同时处理两种任务。仅在子渲染工作线程数为 5 时可用。",
-        "Limits how many threads prepare shaders after the start." => "限制启动后准备着色器使用的线程数。",
-        "Live adaptive-trigger force intensity scaling, matching the console trigger effect intensity setting. Also adjustable live in F10 → Controls." => "实时调整自适应扳机阻力，对应主机的扳机效果强度。也可在 F10 菜单的“控制”中调整。",
-        "Live brightness offset in EV (also adjustable live in the F10 menu). The F10 menu's choices step by 0.25 between -1.0 and +1.0 and by 0.5 beyond; the variable takes any value in range, e.g. 0.1." => "实时亮度补偿值，单位为 EV。可在 F10 菜单中调整，−1.0 至 +1.0 区间每次调整 0.25，超出后步长为 0.5。变量可填写范围内的任意值。",
-        "Look sensitivity multiplier while aiming a weapon on foot, stick and direct camera (ads_sensitivity). Needs build 1.0.2.1." => "徒步瞄准武器时的视角灵敏度倍率，影响摇杆和鼠标直接控制（ads_sensitivity）。需要游戏版本 1.0.2.1。",
+        "Keeps Reflex running during XeSS frame generation. It is paused by default." => {
+            "在 XeSS 帧生成期间保持 Reflex 运行，默认会暂停。"
+        }
+        "Keeps more prepared shaders in RAM. Needs a lot of it. All keeps the most." => {
+            "将更多已准备好的着色器保留在内存中，需要大量内存。选择“全部”占用最多。"
+        }
+        "Keeps only the graphics pipelines that actual draws asked for in earlier runs (drawn-pipelines.txt) resident in RAM at startup to eliminate first-use hitches without requiring 64 GB RAM. Automatically pauses retention..." => {
+            "启动时仅将此前实际绘制用到的图形管线（drawn-pipelines.txt）驻留在内存中，以减少首次使用时的卡顿，无需 64 GB 内存。"
+        }
+        "Keeps the borderless window one pixel shorter, so Windows draws it together with the desktop." => {
+            "无边框窗口高度减少一个像素，让 Windows 将其与桌面一同合成。"
+        }
+        "Keeps the pipelines the title creates during its world's load (after the menu's hold, before its render phases are built). With 0, one nothing has asked for yet is made and released, or skipped, and the world's first..." => {
+            "保留菜单结束后、渲染阶段构建前加载世界时创建的管线。设为 0 时尚未使用的管线会被释放或跳过。"
+        }
+        "Keeps warmed graphics pipelines in system RAM to reduce first-use hitches. Enable only with 64 GB or more of installed system RAM and sufficient Windows commit headroom. The page file and memory committed by other..." => {
+            "将预热过的图形管线保留在系统内存中，减少首次使用时的卡顿。仅建议在系统内存至少 64 GB 且 Windows 内存提交额度充足时开启。"
+        }
+        "Left-stick length while the walk key is held (walk_scale in controls.ini)." => {
+            "按住步行键时左摇杆的偏移幅度，对应 controls.ini 中的 walk_scale。"
+        }
+        "Lets picture buffers share video memory. On by default. Off uses more memory." => {
+            "允许画面缓冲区共享显存。默认开启，关闭后占用更多显存。"
+        }
+        "Lets the card do two kinds of work at once. Only works with 5 subrender workers." => {
+            "允许显卡同时处理两种任务。仅在子渲染工作线程数为 5 时可用。"
+        }
+        "Limits how many threads prepare shaders after the start." => {
+            "限制启动后准备着色器使用的线程数。"
+        }
+        "Live adaptive-trigger force intensity scaling, matching the console trigger effect intensity setting. Also adjustable live in F10 → Controls." => {
+            "实时调整自适应扳机阻力，对应主机的扳机效果强度。也可在 F10 菜单的“控制”中调整。"
+        }
+        "Live brightness offset in EV (also adjustable live in the F10 menu). The F10 menu's choices step by 0.25 between -1.0 and +1.0 and by 0.5 beyond; the variable takes any value in range, e.g. 0.1." => {
+            "实时亮度补偿值，单位为 EV。可在 F10 菜单中调整，−1.0 至 +1.0 区间每次调整 0.25，超出后步长为 0.5。变量可填写范围内的任意值。"
+        }
+        "Look sensitivity multiplier while aiming a weapon on foot, stick and direct camera (ads_sensitivity). Needs build 1.0.2.1." => {
+            "徒步瞄准武器时的视角灵敏度倍率，影响摇杆和鼠标直接控制（ads_sensitivity）。需要游戏版本 1.0.2.1。"
+        }
         "Lower it when video memory runs out." => "显存不足时请调低。",
-        "Lowers how much memory textures and models may use. Leave it alone unless video memory runs out." => "限制纹理和模型的内存用量。仅在显存不足时调整。",
+        "Lowers how much memory textures and models may use. Leave it alone unless video memory runs out." => {
+            "限制纹理和模型的内存用量。仅在显存不足时调整。"
+        }
         "Makes the fine vibration stronger or weaker." => "调整细腻振动的强度。",
-        "Makes the port act as if the card had this much memory. Useful when other programs share the card." => "让移植版按指定的显存容量运行，适合多个程序共用显卡时使用。",
-        "Memory for each shader thread. Raise it on Linux if preparing shaders crashes." => "每个着色器线程的内存大小。如果在 Linux 上准备着色器时崩溃，请调高此值。",
-        "Mouse counts from center to a full stick for the puzzle drag keys (stick_drag_range; keys left_stick_drag / right_stick_drag)." => "解谜拖动时，将摇杆从中心移动至最大幅度所需的鼠标计数。对应 stick_drag_range，适用于 left_stick_drag 和 right_stick_drag。",
-        "Mouse look sensitivity multiplier (can also be set in controls.ini)." => "鼠标视角灵敏度倍率，也可以在 controls.ini 中设置。",
+        "Makes the port act as if the card had this much memory. Useful when other programs share the card." => {
+            "让移植版按指定的显存容量运行，适合多个程序共用显卡时使用。"
+        }
+        "Memory for each shader thread. Raise it on Linux if preparing shaders crashes." => {
+            "每个着色器线程的内存大小。如果在 Linux 上准备着色器时崩溃，请调高此值。"
+        }
+        "Mouse counts from center to a full stick for the puzzle drag keys (stick_drag_range; keys left_stick_drag / right_stick_drag)." => {
+            "解谜拖动时，将摇杆从中心移动至最大幅度所需的鼠标计数。对应 stick_drag_range，适用于 left_stick_drag 和 right_stick_drag。"
+        }
+        "Mouse look sensitivity multiplier (can also be set in controls.ini)." => {
+            "鼠标视角灵敏度倍率，也可以在 controls.ini 中设置。"
+        }
         "Move and zoom the map with the touchpad." => "使用触摸板移动和缩放地图。",
-        "Needs HDR turned on in Windows. Peak brightness and black level are in the F10 menu." => "需要在 Windows 中开启 HDR。峰值亮度和黑位可在 F10 菜单中设置。",
+        "Needs HDR turned on in Windows. Peak brightness and black level are in the F10 menu." => {
+            "需要在 Windows 中开启 HDR。峰值亮度和黑位可在 F10 菜单中设置。"
+        }
         "Never shows the shader progress text." => "始终隐藏着色器进度文字。",
-        "Never trims that pixel: the window covers the whole screen." => "窗口不缩减高度，完整覆盖屏幕。",
-        "No reserved (tiled) buffers: ray tracing structure memory, the positions pool and streamed geometry buffers are made whole. Works around an NVIDIA driver GPU VA mapping failure under Proton + vkd3d-proton..." => "禁用稀疏缓冲区，完整分配光追结构、位置池及流式几何缓冲区，规避 Proton 与 vkd3d-proton 环境下的 NVIDIA 驱动 GPU 虚拟地址映射故障。",
-        "Off by default. Base uses the game's own frame time, output the time with made frames." => "默认关闭。基础模式使用游戏原始帧耗时，输出模式则计入生成帧。",
+        "Never trims that pixel: the window covers the whole screen." => {
+            "窗口不缩减高度，完整覆盖屏幕。"
+        }
+        "No reserved (tiled) buffers: ray tracing structure memory, the positions pool and streamed geometry buffers are made whole. Works around an NVIDIA driver GPU VA mapping failure under Proton + vkd3d-proton..." => {
+            "禁用稀疏缓冲区，完整分配光追结构、位置池及流式几何缓冲区，规避 Proton 与 vkd3d-proton 环境下的 NVIDIA 驱动 GPU 虚拟地址映射故障。"
+        }
+        "Off by default. Base uses the game's own frame time, output the time with made frames." => {
+            "默认关闭。基础模式使用游戏原始帧耗时，输出模式则计入生成帧。"
+        }
         "Off helps to find the cause of wrong pictures." => "关闭有助于排查画面异常。",
         "Off keeps everything in focus." => "关闭后整个画面都保持清晰。",
-        "Off lets two known script crashes happen again. Only for testing." => "关闭后可能再次触发两种已知的脚本崩溃。仅供测试。",
+        "Off lets two known script crashes happen again. Only for testing." => {
+            "关闭后可能再次触发两种已知的脚本崩溃。仅供测试。"
+        }
         "Off may prepare the shaders again." => "关闭后可能需要重新准备着色器。",
-        "Off pauses Frame Warp while DLSS frame generation runs." => "关闭后，DLSS 帧生成期间会暂停 Frame Warp。",
+        "Off pauses Frame Warp while DLSS frame generation runs." => {
+            "关闭后，DLSS 帧生成期间会暂停 Frame Warp。"
+        }
         "Off removes the priority of the texture queue." => "关闭后，纹理队列不再享有优先级。",
-        "Off removes the short boost for urgent loading." => "关闭后，紧急加载时不再短暂提高优先级。",
-        "Off skips making the fallback upscaler early on large cards." => "关闭后，大显存显卡将跳过备用超分辨率技术的提前准备。",
-        "Off stops making motion data for reflections during Ray Reconstruction." => "关闭后，光线重建期间不再生成反射的运动数据。",
-        "Off, or one colour as #RRGGBB. Normal follows the game." => "使用 off 关闭灯条，或以 #RRGGBB 格式指定颜色。默认跟随游戏。",
-        "On always allows the wait, off always skips it." => "开启时始终允许等待，关闭时始终跳过等待。",
-        "On by default. Untick to disable (restart required)." => "默认开启。取消勾选可禁用，重启后生效。",
-        "On by default; 0 (or off) disables. Takes effect on the next start." => "默认开启，设为 0 或 off 可关闭。下次启动时生效。",
-        "On keeps it beside Ray Reconstruction and uses more video memory. Off always frees it." => "开启时与光线重建一同保留，占用更多显存。关闭时始终释放。",
-        "One more folder to look for mods in, besides mods beside the port." => "除移植版旁的 mods 文件夹外，也在此文件夹中查找模组。",
-        "Only if shader-replace is not beside the port." => "仅在 shader-replace 文件夹不在移植版旁时设置。",
-        "Opt-in NVIDIA NVAPI CPU-Visible VRAM (CVV) for NVIDIA GPUs with Resizable BAR / expanded BAR1 (> 256 MiB) when D3D12 GPU_UPLOAD is unavailable (e.g. RTX 20 Turing or Windows 10 / pre-24H2 RTX 30/40/50; also toggleable..." => "实验性功能。支持 Resizable BAR 或大于 256 MiB 的 BAR1、但无法使用 D3D12 GPU_UPLOAD 的 NVIDIA 显卡可启用 NVAPI CPU 可访问显存（CVV）。",
-        "Overrides display peak luminance reported to the title in HDR10 mode, which its HDR tone mapping aims at. Also the F10 HDR peak brightness (nits) row (hdr_peak_nits); takes effect at the next start." => "覆盖 HDR10 模式下报告给游戏的显示器峰值亮度，作为色调映射目标。也可在 F10 菜单中调整 hdr_peak_nits，下次启动时生效。",
-        "Overrides the DualSense LED lightbar with a fixed color (or off to disable the LED); leave unset to follow the title's live PS5 light bar (police lights, character colors). Also adjustable live in F10 → Controls." => "使用固定颜色覆盖 DualSense 灯条。设为 off 可关闭灯条，留空则跟随游戏中的警灯和角色颜色。也可在 F10 菜单的“控制”中实时调整。",
-        "Pictures generated between the title's frames: the numbers map 0 off, 1/2 → 2x, 3 → 3x, 4 → 4x, 5 → 5x, 6 → 6x. Needs DLSS, FSR or DittoSR upscaling (and see LARP_FRAME_GENERATOR for what generates them)." => "在游戏原始帧之间生成额外帧。0 表示关闭，1 或 2 表示 2×，3 至 6 分别表示 3× 至 6×。需要 DLSS、FSR 或 DittoSR 超分辨率。生成器由 LARP_FRAME_GENERATOR 指定。",
-        "PlayStation capacitive touchpad features over native HID (DualSense USB 0x01/BT 0x31 and DualShock 4 USB 0x01/BT 0x11). auto/on: world-map 1-finger pan and 2-finger pinch-zoom (build 1.0.2.1) plus gameplay 4-direction..." => "通过原生 HID 使用 DualSense 或 DualShock 4 的电容触摸板。auto 或 on 支持世界地图单指平移和双指缩放（需 1.0.2.1）。",
-        "Refreshes HDR shortly after the world appears, so the picture does not start dim. On by default." => "游戏世界出现后刷新 HDR，防止开场画面过暗。默认开启。",
-        "Render size while DLSS, FSR or DittoSR upscales, each side as a part of the output's: native 1, ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333 (any case). Neither side is..." => "使用 DLSS、FSR 或 DittoSR 时，渲染宽高分别占输出尺寸的比例。原生 1，极致质量 0.77，质量 0.667，均衡 0.58，性能 0.5，极致性能 0.333。",
-        "Routes the title's PadHaptics mixer submix to channels 3–4 (the actuators) of the 4-channel USB DualSense audio endpoint via WASAPI (build 1.0.2.1). Channels 1–2 are zeroed, so the DualSense built-in speaker stays..." => "在 1.0.2.1 版本中通过 WASAPI 将 PadHaptics 信号发送到 USB DualSense 的第 3、4 声道以驱动振动。第 1、2 声道静音。",
-        "Runs the threads that translate drawing commands at normal priority." => "以正常优先级运行负责转译绘图命令的线程。",
-        "SDR HUD / UI brightness in nits when HDR10 is on. Also the F10 HDR paper white (nits) row (hdr_paper_white), which changes it while playing." => "HDR10 开启时，设置 SDR 抬头显示和界面亮度（尼特）。也可在游戏中通过 F10 菜单调整 hdr_paper_white。",
-        "Scalar trigger rumble fallback style: default uses dynamic 28–80 Hz vibration (0x26); set wall for rigid feedback (0x21)." => "扳机振动的备用方式。默认采用 28–80 Hz 动态振动（0x26），设为 wall 可模拟硬阻力（0x21）。",
-        "Seconds to wait for the blob writer before a preload run exits; default 10." => "预加载结束前等待缓存写入的秒数，默认 10 秒。",
-        "Sets where the optional SDL controller backend looks for its DLL. See the controller guide for SDL and native DualSense support." => "指定 SDL 手柄后端查找 DLL 的文件夹。SDL 和原生 DualSense 支持详见手柄指南。",
+        "Off removes the short boost for urgent loading." => {
+            "关闭后，紧急加载时不再短暂提高优先级。"
+        }
+        "Off skips making the fallback upscaler early on large cards." => {
+            "关闭后，大显存显卡将跳过备用超分辨率技术的提前准备。"
+        }
+        "Off stops making motion data for reflections during Ray Reconstruction." => {
+            "关闭后，光线重建期间不再生成反射的运动数据。"
+        }
+        "Off, or one colour as #RRGGBB. Normal follows the game." => {
+            "使用 off 关闭灯条，或以 #RRGGBB 格式指定颜色。默认跟随游戏。"
+        }
+        "On always allows the wait, off always skips it." => {
+            "开启时始终允许等待，关闭时始终跳过等待。"
+        }
+        "On by default. Untick to disable (restart required)." => {
+            "默认开启。取消勾选可禁用，重启后生效。"
+        }
+        "On by default; 0 (or off) disables. Takes effect on the next start." => {
+            "默认开启，设为 0 或 off 可关闭。下次启动时生效。"
+        }
+        "On keeps it beside Ray Reconstruction and uses more video memory. Off always frees it." => {
+            "开启时与光线重建一同保留，占用更多显存。关闭时始终释放。"
+        }
+        "One more folder to look for mods in, besides mods beside the port." => {
+            "除移植版旁的 mods 文件夹外，也在此文件夹中查找模组。"
+        }
+        "Only if shader-replace is not beside the port." => {
+            "仅在 shader-replace 文件夹不在移植版旁时设置。"
+        }
+        "Opt-in NVIDIA NVAPI CPU-Visible VRAM (CVV) for NVIDIA GPUs with Resizable BAR / expanded BAR1 (> 256 MiB) when D3D12 GPU_UPLOAD is unavailable (e.g. RTX 20 Turing or Windows 10 / pre-24H2 RTX 30/40/50; also toggleable..." => {
+            "实验性功能。支持 Resizable BAR 或大于 256 MiB 的 BAR1、但无法使用 D3D12 GPU_UPLOAD 的 NVIDIA 显卡可启用 NVAPI CPU 可访问显存（CVV）。"
+        }
+        "Overrides display peak luminance reported to the title in HDR10 mode, which its HDR tone mapping aims at. Also the F10 HDR peak brightness (nits) row (hdr_peak_nits); takes effect at the next start." => {
+            "覆盖 HDR10 模式下报告给游戏的显示器峰值亮度，作为色调映射目标。也可在 F10 菜单中调整 hdr_peak_nits，下次启动时生效。"
+        }
+        "Overrides the DualSense LED lightbar with a fixed color (or off to disable the LED); leave unset to follow the title's live PS5 light bar (police lights, character colors). Also adjustable live in F10 → Controls." => {
+            "使用固定颜色覆盖 DualSense 灯条。设为 off 可关闭灯条，留空则跟随游戏中的警灯和角色颜色。也可在 F10 菜单的“控制”中实时调整。"
+        }
+        "Pictures generated between the title's frames: the numbers map 0 off, 1/2 → 2x, 3 → 3x, 4 → 4x, 5 → 5x, 6 → 6x. Needs DLSS, FSR or DittoSR upscaling (and see LARP_FRAME_GENERATOR for what generates them)." => {
+            "在游戏原始帧之间生成额外帧。0 表示关闭，1 或 2 表示 2×，3 至 6 分别表示 3× 至 6×。需要 DLSS、FSR 或 DittoSR 超分辨率。生成器由 LARP_FRAME_GENERATOR 指定。"
+        }
+        "PlayStation capacitive touchpad features over native HID (DualSense USB 0x01/BT 0x31 and DualShock 4 USB 0x01/BT 0x11). auto/on: world-map 1-finger pan and 2-finger pinch-zoom (build 1.0.2.1) plus gameplay 4-direction..." => {
+            "通过原生 HID 使用 DualSense 或 DualShock 4 的电容触摸板。auto 或 on 支持世界地图单指平移和双指缩放（需 1.0.2.1）。"
+        }
+        "Refreshes HDR shortly after the world appears, so the picture does not start dim. On by default." => {
+            "游戏世界出现后刷新 HDR，防止开场画面过暗。默认开启。"
+        }
+        "Render size while DLSS, FSR or DittoSR upscales, each side as a part of the output's: native 1, ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333 (any case). Neither side is..." => {
+            "使用 DLSS、FSR 或 DittoSR 时，渲染宽高分别占输出尺寸的比例。原生 1，极致质量 0.77，质量 0.667，均衡 0.58，性能 0.5，极致性能 0.333。"
+        }
+        "Routes the title's PadHaptics mixer submix to channels 3–4 (the actuators) of the 4-channel USB DualSense audio endpoint via WASAPI (build 1.0.2.1). Channels 1–2 are zeroed, so the DualSense built-in speaker stays..." => {
+            "在 1.0.2.1 版本中通过 WASAPI 将 PadHaptics 信号发送到 USB DualSense 的第 3、4 声道以驱动振动。第 1、2 声道静音。"
+        }
+        "Runs the threads that translate drawing commands at normal priority." => {
+            "以正常优先级运行负责转译绘图命令的线程。"
+        }
+        "SDR HUD / UI brightness in nits when HDR10 is on. Also the F10 HDR paper white (nits) row (hdr_paper_white), which changes it while playing." => {
+            "HDR10 开启时，设置 SDR 抬头显示和界面亮度（尼特）。也可在游戏中通过 F10 菜单调整 hdr_paper_white。"
+        }
+        "Scalar trigger rumble fallback style: default uses dynamic 28–80 Hz vibration (0x26); set wall for rigid feedback (0x21)." => {
+            "扳机振动的备用方式。默认采用 28–80 Hz 动态振动（0x26），设为 wall 可模拟硬阻力（0x21）。"
+        }
+        "Seconds to wait for the blob writer before a preload run exits; default 10." => {
+            "预加载结束前等待缓存写入的秒数，默认 10 秒。"
+        }
+        "Sets where the optional SDL controller backend looks for its DLL. See the controller guide for SDL and native DualSense support." => {
+            "指定 SDL 手柄后端查找 DLL 的文件夹。SDL 和原生 DualSense 支持详见手柄指南。"
+        }
         "Sharpens the upscaled picture." => "锐化放大后的画面。",
-        "Sharper reflections, most of all on water and glass. Costs frame rate and video memory. Needs Ray Reconstruction on." => "提高清晰度，尤其是水面和玻璃的反射。会降低帧率并占用更多显存。需要开启光线重建。",
-        "Sharper roads and ground at flat angles. On by default. Some shaders are prepared again after a change." => "让斜视角下的道路和地面更清晰。默认开启，更改后需要重新准备部分着色器。",
-        "Shorter input delay. Boost also keeps the card at its highest clock." => "减少输入延迟。增强模式还会让显卡保持最高频率。",
-        "Shows frame rate and memory. F9 changes it while playing." => "显示帧率和内存占用。游戏中可按 F9 切换。",
+        "Sharper reflections, most of all on water and glass. Costs frame rate and video memory. Needs Ray Reconstruction on." => {
+            "提高清晰度，尤其是水面和玻璃的反射。会降低帧率并占用更多显存。需要开启光线重建。"
+        }
+        "Sharper roads and ground at flat angles. On by default. Some shaders are prepared again after a change." => {
+            "让斜视角下的道路和地面更清晰。默认开启，更改后需要重新准备部分着色器。"
+        }
+        "Shorter input delay. Boost also keeps the card at its highest clock." => {
+            "减少输入延迟。增强模式还会让显卡保持最高频率。"
+        }
+        "Shows frame rate and memory. F9 changes it while playing." => {
+            "显示帧率和内存占用。游戏中可按 F9 切换。"
+        }
         "Shows shader progress only while the game starts." => "仅在游戏启动期间显示着色器进度。",
-        "Shows the performance panel (frame rate/time and the layer's counters) from the start; F9 toggles it in game. Case and surrounding spaces are ignored. Set and not blank, it fixes the F10 menu's start panel row; blank,..." => "启动时显示性能面板，包括帧率、帧耗时和运行统计。游戏中可按 F9 切换。非空值将指定 F10 菜单中的启动面板选项。",
-        "Skips Bink movies: 1 those that play once (logos, intros), all the looping ones too (menu backgrounds, which then stay dark). Movies looked up by GetProcAddress are not wrapped." => "跳过 Bink 视频。1 跳过仅播放一次的标志和开场动画，all 还会跳过循环播放的菜单背景。通过 GetProcAddress 查找的视频不受影响。",
-        "Skips loading .dll/.asi files from mods\\ when 1." => "设为 1 时跳过 mods 文件夹中的 .dll 和 .asi 文件。",
-        "Skips optional copies on the card when free RAM drops below this. 768 is a good start." => "可用内存低于此值时，跳过非必需的显卡复制操作。可从 768 开始尝试。",
-        "Skips the .dll and .asi files in the mods folder." => "跳过 mods 文件夹中的 .dll 和 .asi 文件。",
-        "Skips the intro movie at start (the 3840x2160, 450-frame first movie), straight to the menu. No later movie is skipped." => "跳过开场的第一段视频（3840×2160，共 450 帧），直接进入菜单。后续视频照常播放。",
-        "Stack size of the pipeline worker threads. Under Wine, vkd3d-proton's DXIL to SPIR-V translation can recurse past the 2 MiB default. Reserved, not committed. 0 = Rust default (2 MiB)." => "管线工作线程栈大小。在 Wine 下，vkd3d-proton 转换 DXIL 到 SPIR-V 时递归可能超过默认的 2 MiB。此处为预留量，设为 0 使用 Rust 默认值（2 MiB）。",
+        "Shows the performance panel (frame rate/time and the layer's counters) from the start; F9 toggles it in game. Case and surrounding spaces are ignored. Set and not blank, it fixes the F10 menu's start panel row; blank,..." => {
+            "启动时显示性能面板，包括帧率、帧耗时和运行统计。游戏中可按 F9 切换。非空值将指定 F10 菜单中的启动面板选项。"
+        }
+        "Skips Bink movies: 1 those that play once (logos, intros), all the looping ones too (menu backgrounds, which then stay dark). Movies looked up by GetProcAddress are not wrapped." => {
+            "跳过 Bink 视频。1 跳过仅播放一次的标志和开场动画，all 还会跳过循环播放的菜单背景。通过 GetProcAddress 查找的视频不受影响。"
+        }
+        "Skips loading .dll/.asi files from mods\\ when 1." => {
+            "设为 1 时跳过 mods 文件夹中的 .dll 和 .asi 文件。"
+        }
+        "Skips optional copies on the card when free RAM drops below this. 768 is a good start." => {
+            "可用内存低于此值时，跳过非必需的显卡复制操作。可从 768 开始尝试。"
+        }
+        "Skips the .dll and .asi files in the mods folder." => {
+            "跳过 mods 文件夹中的 .dll 和 .asi 文件。"
+        }
+        "Skips the intro movie at start (the 3840x2160, 450-frame first movie), straight to the menu. No later movie is skipped." => {
+            "跳过开场的第一段视频（3840×2160，共 450 帧），直接进入菜单。后续视频照常播放。"
+        }
+        "Stack size of the pipeline worker threads. Under Wine, vkd3d-proton's DXIL to SPIR-V translation can recurse past the 2 MiB default. Reserved, not committed. 0 = Rust default (2 MiB)." => {
+            "管线工作线程栈大小。在 Wine 下，vkd3d-proton 转换 DXIL 到 SPIR-V 时递归可能超过默认的 2 MiB。此处为预留量，设为 0 使用 Rust 默认值（2 MiB）。"
+        }
         "Starts in first person." => "以第一人称视角开始游戏。",
-        "Starts sooner and prepares the rest later. Leave it off for the smoothest first visit to a place." => "更快启动，稍后再准备其余着色器。如需在首次进入新区域时尽量减少卡顿，请保持关闭。",
-        "Streamed textures one or two levels coarser than the title asks for, at every distance — for a card whose memory fills." => "将各距离的流式纹理精度降低一到两级，适合显存紧张的显卡。",
-        "Tells DLSS frame generation how the picture was turned." => "将画面转动信息传给 DLSS 帧生成。",
-        "Tells the game which bought extras this copy has. Pick only what you own." => "指定当前副本包含哪些已购买的额外内容。请仅选择已拥有的内容。",
-        "The DLSS model preset asked of NGX (its render-preset hint), e.g. K, L or M for the transformer models (with a recent nvngx_dlss.dll). NVIDIA's SDK header marks A..I, N and O as removed, deprecated or reverting to the..." => "指定 NGX 使用的 DLSS 渲染预设。新版 nvngx_dlss.dll 的 Transformer 模型可选 K、L 或 M。NVIDIA SDK 将 A 至 I、N 和 O 标记为已移除、弃用或回退。",
+        "Starts sooner and prepares the rest later. Leave it off for the smoothest first visit to a place." => {
+            "更快启动，稍后再准备其余着色器。如需在首次进入新区域时尽量减少卡顿，请保持关闭。"
+        }
+        "Streamed textures one or two levels coarser than the title asks for, at every distance — for a card whose memory fills." => {
+            "将各距离的流式纹理精度降低一到两级，适合显存紧张的显卡。"
+        }
+        "Tells DLSS frame generation how the picture was turned." => {
+            "将画面转动信息传给 DLSS 帧生成。"
+        }
+        "Tells the game which bought extras this copy has. Pick only what you own." => {
+            "指定当前副本包含哪些已购买的额外内容。请仅选择已拥有的内容。"
+        }
+        "The DLSS model preset asked of NGX (its render-preset hint), e.g. K, L or M for the transformer models (with a recent nvngx_dlss.dll). NVIDIA's SDK header marks A..I, N and O as removed, deprecated or reverting to the..." => {
+            "指定 NGX 使用的 DLSS 渲染预设。新版 nvngx_dlss.dll 的 Transformer 模型可选 K、L 或 M。NVIDIA SDK 将 A 至 I、N 和 O 标记为已移除、弃用或回退。"
+        }
         "The highest frame rate the game aims for." => "游戏的目标帧率上限。",
-        "The most disk space for unpacked game data. 0 stores nothing." => "解压后的游戏数据可占用的最大磁盘空间。设为 0 时不缓存。",
-        "The most it may turn one picture. Turn Frame Warp on in the F10 menu first." => "单帧允许转动的最大角度。请先在 F10 菜单中开启 Frame Warp。",
+        "The most disk space for unpacked game data. 0 stores nothing." => {
+            "解压后的游戏数据可占用的最大磁盘空间。设为 0 时不缓存。"
+        }
+        "The most it may turn one picture. Turn Frame Warp on in the F10 menu first." => {
+            "单帧允许转动的最大角度。请先在 F10 菜单中开启 Frame Warp。"
+        }
         "The shimmer above hot surfaces." => "热表面上方的空气扭曲效果。",
-        "The size of the picture. Leave it at normal to use the size saved in the F10 menu." => "画面尺寸。选择默认值将使用 F10 菜单中保存的设置。",
-        "The title's own first-person view (also the F10 first_person row and F7 in game). Game build 1.0.2.1 only." => "启用游戏原生第一人称视角。也可以使用 F10 菜单中的 first_person 或游戏中的 F7 切换。仅适用于游戏版本 1.0.2.1。",
+        "The size of the picture. Leave it at normal to use the size saved in the F10 menu." => {
+            "画面尺寸。选择默认值将使用 F10 菜单中保存的设置。"
+        }
+        "The title's own first-person view (also the F10 first_person row and F7 in game). Game build 1.0.2.1 only." => {
+            "启用游戏原生第一人称视角。也可以使用 F10 菜单中的 first_person 或游戏中的 F7 切换。仅适用于游戏版本 1.0.2.1。"
+        }
         "Triggers that push back. On by default." => "扳机会产生回弹阻力，默认开启。",
-        "Try this for blocky HDR text or oversized map markers at 3440x1440 or 2560x1080 on Series X." => "在 Series X 配置下，如果 3440×1440 或 2560×1080 分辨率出现 HDR 文字方块或地图标记过大，可尝试此选项。",
-        "Try this if a tear line stays on screen in borderless. Leave it off with a variable refresh rate screen." => "无边框模式下画面持续撕裂时可尝试开启。使用可变刷新率显示器时请保持关闭。",
+        "Try this for blocky HDR text or oversized map markers at 3440x1440 or 2560x1080 on Series X." => {
+            "在 Series X 配置下，如果 3440×1440 或 2560×1080 分辨率出现 HDR 文字方块或地图标记过大，可尝试此选项。"
+        }
+        "Try this if a tear line stays on screen in borderless. Leave it off with a variable refresh rate screen." => {
+            "无边框模式下画面持续撕裂时可尝试开启。使用可变刷新率显示器时请保持关闭。"
+        }
         "Turn it back on if you see blocky edges." => "如果画面边缘出现方块状锯齿，请重新开启。",
         "Uses SDL, which comes with this install." => "使用安装包自带的 SDL。",
-        "Uses the screen's own shape and the settings in ultrawide\\uw-options.ini. Leave the output resolution at normal with this on." => "使用屏幕原生宽高比和 ultrawide\\uw-options.ini 中的设置。开启后请将输出分辨率保留为默认值。",
-        "Waits for the screen before showing a frame. Stops tearing and adds some input delay." => "等待屏幕刷新后再显示下一帧。可消除画面撕裂，同时会增加一些输入延迟。",
-        "What answers the title's upscaler (wins over settings.ini). off/0 leaves the title's own upscaler unhooked." => "指定超分辨率技术，优先于 settings.ini。设为 off 或 0 时使用游戏自带的超分辨率技术。",
-        "What generates the frames between the title's (also the F10 Frame generator row; the variable wins over it): NVIDIA DLSS frame generation, AMD FSR's, MVFG (the layer's own, any card) or DittoSR's. A generator named here..." => "选择帧生成器：NVIDIA DLSS、AMD FSR、适用于任意显卡的 MVFG 或 DittoSR。此处的环境变量优先于 F10 菜单设置。",
-        "What happens when the game asks for something the port does not have: stop, or answer zero and go on." => "如果游戏调用移植版尚未实现的功能，可以停止运行，或返回零并继续。",
+        "Uses the screen's own shape and the settings in ultrawide\\uw-options.ini. Leave the output resolution at normal with this on." => {
+            "使用屏幕原生宽高比和 ultrawide\\uw-options.ini 中的设置。开启后请将输出分辨率保留为默认值。"
+        }
+        "Waits for the screen before showing a frame. Stops tearing and adds some input delay." => {
+            "等待屏幕刷新后再显示下一帧。可消除画面撕裂，同时会增加一些输入延迟。"
+        }
+        "What answers the title's upscaler (wins over settings.ini). off/0 leaves the title's own upscaler unhooked." => {
+            "指定超分辨率技术，优先于 settings.ini。设为 off 或 0 时使用游戏自带的超分辨率技术。"
+        }
+        "What generates the frames between the title's (also the F10 Frame generator row; the variable wins over it): NVIDIA DLSS frame generation, AMD FSR's, MVFG (the layer's own, any card) or DittoSR's. A generator named here..." => {
+            "选择帧生成器：NVIDIA DLSS、AMD FSR、适用于任意显卡的 MVFG 或 DittoSR。此处的环境变量优先于 F10 菜单设置。"
+        }
+        "What happens when the game asks for something the port does not have: stop, or answer zero and go on." => {
+            "如果游戏调用移植版尚未实现的功能，可以停止运行，或返回零并继续。"
+        }
         "What makes the extra pictures." => "选择用于生成额外帧的技术。",
-        "Where SDL3.dll is, if not beside the port." => "如果 SDL3.dll 不在移植版旁，请指定其位置。",
+        "Where SDL3.dll is, if not beside the port." => {
+            "如果 SDL3.dll 不在移植版旁，请指定其位置。"
+        }
         "Where prepared shaders go." => "存放已准备好的着色器。",
-        "Where saves and settings go. Changing it hides the saves you have now." => "存档和设置的保存位置。更改后将看不到当前存档。",
-        "Where the DLSS files are, if not in dlss beside the port." => "如果 DLSS 文件不在移植版旁的 dlss 文件夹中，请在这里指定位置。",
-        "Where the FSR files are, if not in fsr beside the port." => "如果 FSR 文件不在移植版旁的 fsr 文件夹中，请在这里指定位置。",
-        "Where the Streamline files are, for DLSS frame generation." => "供 DLSS 帧生成使用的 Streamline 文件位置。",
-        "Where the XeSS files are, if not in xess beside the port." => "如果 XeSS 文件不在移植版旁的 xess 文件夹中，请在这里指定位置。",
-        "Where the game's threads run. fast binds them to the CPU's better cores (the larger-cache CCD of an X3D part, or the performance cores of a hybrid CPU) and leaves every other thread on all cores; on a CPU whose cores..." => "选择游戏线程使用的 CPU 核心。fast 将游戏线程分配到高性能核心，如 X3D 的大缓存 CCD 或混合架构 CPU 的性能核，其他线程可使用全部核心。",
-        "Which DLSS model to use. Each one trades sharpness for steadiness." => "选择 DLSS 模型。不同模型在清晰度和画面稳定性之间各有取舍。",
+        "Where saves and settings go. Changing it hides the saves you have now." => {
+            "存档和设置的保存位置。更改后将看不到当前存档。"
+        }
+        "Where the DLSS files are, if not in dlss beside the port." => {
+            "如果 DLSS 文件不在移植版旁的 dlss 文件夹中，请在这里指定位置。"
+        }
+        "Where the FSR files are, if not in fsr beside the port." => {
+            "如果 FSR 文件不在移植版旁的 fsr 文件夹中，请在这里指定位置。"
+        }
+        "Where the Streamline files are, for DLSS frame generation." => {
+            "供 DLSS 帧生成使用的 Streamline 文件位置。"
+        }
+        "Where the XeSS files are, if not in xess beside the port." => {
+            "如果 XeSS 文件不在移植版旁的 xess 文件夹中，请在这里指定位置。"
+        }
+        "Where the game's threads run. fast binds them to the CPU's better cores (the larger-cache CCD of an X3D part, or the performance cores of a hybrid CPU) and leaves every other thread on all cores; on a CPU whose cores..." => {
+            "选择游戏线程使用的 CPU 核心。fast 将游戏线程分配到高性能核心，如 X3D 的大缓存 CCD 或混合架构 CPU 的性能核，其他线程可使用全部核心。"
+        }
+        "Which DLSS model to use. Each one trades sharpness for steadiness." => {
+            "选择 DLSS 模型。不同模型在清晰度和画面稳定性之间各有取舍。"
+        }
         "Which Ray Reconstruction model to use." => "选择光线重建模型。",
-        "Which Xbox the game thinks it runs on. Series S uses less memory and suits 8 to 12 GB cards. Series X is the full version." => "选择要模拟的 Xbox 型号。Series S 内存占用较低，适合 8 至 12 GB 显卡。Series X 为完整配置。",
+        "Which Xbox the game thinks it runs on. Series S uses less memory and suits 8 to 12 GB cards. Series X is the full version." => {
+            "选择要模拟的 Xbox 型号。Series S 内存占用较低，适合 8 至 12 GB 显卡。Series X 为完整配置。"
+        }
         "Which button pictures the game shows." => "游戏中显示的按键图标。",
         "Which filter does the sharpening." => "选择锐化滤镜。",
         "Which processor cores the game's threads run on." => "运行游戏线程的 CPU 核心。",
-        "Which screen the game opens on: primary, or a Windows name such as \\\\.\\DISPLAY2. Windows only." => "选择启动游戏的显示器。可选主屏幕或填写 Windows 显示器名称，如 \\\\.\\DISPLAY2。仅适用于 Windows。",
-        "Worker thread count for DirectStorage decompression (unset default shares RAM safely alongside concurrent pipeline compilation and staging buffers; explicit values are not RAM-capped)." => "DirectStorage 解压线程数。默认会根据并行管线编译和暂存缓冲区的内存占用自动限制，手动指定时不受内存上限约束。",
-        "Worker thread count for background shader/pipeline compilation. Unset: 75% of the logical processors (2 to 24), and one per logical processor (2 to 24) while the game is held at its menu for the first compilation; both..." => "后台编译着色器和管线的线程数。默认使用逻辑处理器数量的 75%，首次在菜单中等待编译时可使用全部逻辑处理器，均限制在 2 至 24 个线程。",
-        "Writes down every frame that took this long. 0 turns it off." => "记录耗时达到此值的每一帧。设为 0 可关闭。",
+        "Which screen the game opens on: primary, or a Windows name such as \\\\.\\DISPLAY2. Windows only." => {
+            "选择启动游戏的显示器。可选主屏幕或填写 Windows 显示器名称，如 \\\\.\\DISPLAY2。仅适用于 Windows。"
+        }
+        "Worker thread count for DirectStorage decompression (unset default shares RAM safely alongside concurrent pipeline compilation and staging buffers; explicit values are not RAM-capped)." => {
+            "DirectStorage 解压线程数。默认会根据并行管线编译和暂存缓冲区的内存占用自动限制，手动指定时不受内存上限约束。"
+        }
+        "Worker thread count for background shader/pipeline compilation. Unset: 75% of the logical processors (2 to 24), and one per logical processor (2 to 24) while the game is held at its menu for the first compilation; both..." => {
+            "后台编译着色器和管线的线程数。默认使用逻辑处理器数量的 75%，首次在菜单中等待编译时可使用全部逻辑处理器，均限制在 2 至 24 个线程。"
+        }
+        "Writes down every frame that took this long. 0 turns it off." => {
+            "记录耗时达到此值的每一帧。设为 0 可关闭。"
+        }
         "Writes down every turn Frame Warp makes." => "记录 Frame Warp 的每一次转动。",
-        "Writes down what the card was doing when it failed. Light costs little." => "记录显卡发生故障时正在执行的操作。轻量模式的开销较小。",
-        "mnk forces PC Mouse & Keyboard mode; pad disables Raw Input mouse capture; auto uses KB+M until a gamepad is used." => "mnk 强制使用键盘和鼠标，pad 禁用原始鼠标输入捕获，auto 在使用手柄前优先使用键鼠。",
+        "Writes down what the card was doing when it failed. Light costs little." => {
+            "记录显卡发生故障时正在执行的操作。轻量模式的开销较小。"
+        }
+        "mnk forces PC Mouse & Keyboard mode; pad disables Raw Input mouse capture; auto uses KB+M until a gamepad is used." => {
+            "mnk 强制使用键盘和鼠标，pad 禁用原始鼠标输入捕获，auto 在使用手柄前优先使用键鼠。"
+        }
         _ => text,
     }
 }
