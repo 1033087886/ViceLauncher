@@ -92,7 +92,7 @@ fn map_setting(settings: &Settings, key: &str, port_id: &str) -> String {
 
 // ---------------------------------------------------------------------------------------- log
 
-pub const INSTALL_CANCELLED: &str = "Install cancelled.";
+pub const INSTALL_CANCELLED: &str = "已取消安装。";
 
 #[derive(Default)]
 struct InstallCancel {
@@ -232,7 +232,7 @@ fn step_of(line: &str) -> Option<(f64, String)> {
         let what: String = what.trim().chars().take(60).collect();
         return Some((
             (done * 100.0 / total).clamp(0.0, 100.0),
-            format!("Building {done:.0} of {total:.0} {what}")
+            format!("正在编译 {done:.0}/{total:.0} {what}")
                 .trim_end()
                 .to_owned(),
         ));
@@ -241,9 +241,9 @@ fn step_of(line: &str) -> Option<(f64, String)> {
     let line = line.strip_prefix("remote: ").unwrap_or(line);
     let (name, rest) = line.split_once(':')?;
     let (from, to, label) = match name {
-        "Receiving objects" => (0.0, 80.0, "Downloading the source"),
-        "Resolving deltas" => (80.0, 90.0, "Unpacking the source"),
-        "Updating files" => (90.0, 100.0, "Writing the source files"),
+        "Receiving objects" => (0.0, 80.0, "正在下载源码"),
+        "Resolving deltas" => (80.0, 90.0, "正在解包源码"),
+        "Updating files" => (90.0, 100.0, "正在写入源码文件"),
         _ => return None,
     };
     let done: f64 = rest.split_once('%')?.0.trim().parse().ok()?;
@@ -276,7 +276,7 @@ impl<'a> InstallLog<'a> {
             return Ok(());
         }
         self.cancel.check()?;
-        self.progress(Some(100.0), format!("Checking {name} for viruses"));
+        self.progress(Some(100.0), format!("正在对 {name} 进行病毒扫描"));
         match crate::virus::check_download(file, name)? {
             None => {
                 self.clean += 1;
@@ -364,18 +364,14 @@ impl<'a> InstallLog<'a> {
                                 last_pct = pct;
                                 self.progress(
                                     Some(pct),
-                                    format!(
-                                        "Downloading: {} of {}",
-                                        megabytes(done),
-                                        megabytes(total)
-                                    ),
+                                    format!("正在下载 {} / {}", megabytes(done), megabytes(total)),
                                 );
                             }
                         } else {
                             let bucket = done / (1024 * 1024);
                             if bucket != last_bucket {
                                 last_bucket = bucket;
-                                self.progress(None, format!("Downloading: {}", megabytes(done)));
+                                self.progress(None, format!("已下载 {}", megabytes(done)));
                             }
                         }
                     },
@@ -723,19 +719,19 @@ pub fn install_with_result(
                 ],
             )?;
             log.stage(0.0, 100.0);
-            log.progress(Some(100.0), "Ready");
-            log.line("Install finished.");
+            log.progress(Some(100.0), "就绪");
+            log.line("安装完成。");
             let was_installed = is_ready_phase(&previous_phase) && was_runnable;
             let verb = if was_installed {
-                "updated"
+                "已更新"
             } else {
-                "installed"
+                "已安装"
             };
             let message = match outcome.installed_ref.as_deref() {
                 Some(reference) if !reference.is_empty() => {
-                    format!("{id} was {verb} ({reference}).")
+                    format!("{id} {verb}（{reference}）。")
                 }
-                _ => format!("{id} was {verb}."),
+                _ => format!("{id} {verb}。"),
             };
             let result = InstallResult {
                 message,
@@ -762,7 +758,7 @@ pub fn install_with_result(
                 "Failed".to_owned()
             };
             if cancelled {
-                log.line("Install cancelled.");
+                log.line(INSTALL_CANCELLED);
             } else {
                 log.line(format!("FAILED: {error}"));
             }
@@ -810,20 +806,18 @@ pub fn prefetch(
             let fetched = fetch_release_archive(local_root, settings, id, &recipe, &mut log)?;
             let size = size_text(&fetched.file);
             let message = format!(
-                "Downloaded {} ({size}). It installs once the required runtime packs are ready.",
+                "已下载 {}（{size}）。所需的运行组件就绪后将自动安装。",
                 fetched.asset.name
             );
-            log.progress(Some(100.0), "Downloaded");
+            log.progress(Some(100.0), "下载完成");
             log.line(&message);
             Ok(message)
         }
         "url" => {
             let (file, name) = fetch_url_archive(local_root, settings, id, &recipe, &mut log)?;
             let size = size_text(&file);
-            let message = format!(
-                "Downloaded {name} ({size}). It installs once the required runtime packs are ready."
-            );
-            log.progress(Some(100.0), "Downloaded");
+            let message = format!("已下载 {name}（{size}）。所需的运行组件就绪后将自动安装。");
+            log.progress(Some(100.0), "下载完成");
             log.line(&message);
             Ok(message)
         }
@@ -831,20 +825,17 @@ pub fn prefetch(
             #[cfg(target_os = "windows")]
             if !command_succeeds("git", &["--version"]) {
                 return Err(
-                    "Git is needed to download this port's source. Install it on the Runtime packs page, then retry the download."
-                        .to_owned(),
+                    "下载此移植版的源码需要 Git，请在“运行环境”页面安装 Git 后重试。".to_owned(),
                 );
             }
             install_git(local_root, settings, id, &recipe, &mut log)?;
-            let message = format!(
-                "Downloaded the source for {id}. It builds and installs once the required runtime packs are ready."
-            );
-            log.progress(Some(100.0), "Source downloaded");
+            let message = format!("已下载 {id} 的源码。所需的运行组件就绪后将自动编译并安装。");
+            log.progress(Some(100.0), "源码下载完成");
             log.line(&message);
             Ok(message)
         }
         kind => Err(format!(
-            "This port has no automatic download ({kind}). Pick another port, or install it later from Ports."
+            "此移植版不支持自动下载（{kind}）。请选择其他移植版，或稍后在“移植版”页面安装。"
         )),
     }
 }
@@ -921,7 +912,7 @@ fn run_install(
     if own.is_none()
         && (snapshot_empty || game_dir_empty || !old_game_root.eq_ignore_ascii_case(game_root_raw))
     {
-        log.progress(None, "Linking game files");
+        log.progress(None, "正在链接游戏文件");
         // If this is cut short, the next install links again instead of trusting half a folder.
         update_state(local_root, settings, port_id, &[("snapshot", json!([]))])?;
         if game_dir.exists() {
@@ -939,28 +930,28 @@ fn run_install(
             &mut |done, total| {
                 log.progress(
                     Some(done as f64 * 100.0 / total.max(1) as f64),
-                    format!("Linking game files, {done} of {total}"),
+                    format!("正在链接游戏文件 {done}/{total}"),
                 );
             },
         )?;
         log.line(format!(
-            "Linked {} files, copied {} of {}.",
+            "已链接 {} 个文件，已复制 {} 个文件，共 {} 个文件。",
             result.linked, result.copied, result.total
         ));
         if result.symlinked > 0 {
             log.line(format!(
-                "Symlinked {}: this filesystem cannot hardlink. No space is used, but keep the game folder where it is.",
+                "文件系统不支持硬链接，已为 {} 创建符号链接。无需额外复制文件，请勿移动游戏文件夹。",
 count_text(result.symlinked, "file")));
         }
         if result.copied > 0 {
             log.line(format!(
-                "Copied {} instead of linking. That uses real disk space.",
+                "已复制 {}，副本会占用额外磁盘空间。",
                 count_text(result.copied, "file")
             ));
         }
         if result.skipped > 0 {
             log.line(format!(
-                "Skipped {}.",
+                "已跳过 {}。",
                 count_text(result.skipped, "protected or unreadable file")
             ));
         }
@@ -1025,7 +1016,7 @@ count_text(result.symlinked, "file")));
         .unwrap_or(false)
     {
         log.next(0.5);
-        log.progress(None, "Installing the shader compiler");
+        log.progress(None, "正在安装着色器编译器");
         ensure_linux_d3dcompiler(&app, settings, log)?;
         log.cancel.check()?;
     }
@@ -1049,7 +1040,7 @@ count_text(result.symlinked, "file")));
                 ));
             }
             log.line(format!(
-                "WARNING: {} changed while installing ({}). The launcher only links the game files, so another program wrote them: the game running in another port, a backup or antivirus tool, or a script you ran. Check them if that was not you.",
+                "WARNING: 安装期间有 {} 发生变化（{}）。启动器只会链接游戏文件。其他移植版中运行的游戏、备份或杀毒工具、脚本都可能修改这些文件。若非你本人操作，请检查这些文件。",
 count_text(damaged.len(), "game file"),
 damaged
                     .iter()
@@ -1063,7 +1054,7 @@ damaged
         let others: Vec<&String> = changed.iter().filter(|rel| !is_game_asset(rel)).collect();
         if !others.is_empty() {
             log.line(format!(
-                "Note: {} in the game folder changed while installing ({}). None is a game archive or executable, so this is another program writing there, usually a mod.",
+                "安装期间，游戏文件夹中的 {} 发生变化（{}）。这些文件均非游戏资源包或可执行文件，通常由模组等其他程序修改。",
 count_text(others.len(), "other file"),
 others
                     .iter()
@@ -1183,10 +1174,10 @@ fn install_url(
 
     if is_archive(&name) {
         log.unpacking();
-        log.progress(None, format!("Extracting {name}"));
+        log.progress(None, format!("正在解压 {name}"));
         unpack_port(local_root, settings, port_id, recipe, &file, &dest, log)?;
     } else {
-        log.progress(None, format!("Placing {name}"));
+        log.progress(None, format!("正在放置 {name}"));
         place_single(&file, &dest, &name)?;
     }
     Ok(format!("board:{name}"))
@@ -1221,7 +1212,7 @@ fn fetch_url_archive(
     if reuse {
         log.line("Using the archived copy.");
     } else {
-        log.progress(None, format!("Downloading {name}"));
+        log.progress(None, format!("正在下载 {name}"));
         log.download(address, &file, settings, 0)?;
     }
 
@@ -1268,10 +1259,10 @@ fn install_release(
 
     if is_archive(&asset.name) {
         log.unpacking();
-        log.progress(None, format!("Extracting {}", asset.name));
+        log.progress(None, format!("正在解压 {}", asset.name));
         unpack_port(local_root, settings, port_id, recipe, &file, &dest, log)?;
     } else {
-        log.progress(None, format!("Placing {}", asset.name));
+        log.progress(None, format!("正在放置 {}", asset.name));
         // Under the name the recipe starts, also when the release names it otherwise.
         let glob = recipe.source.asset.trim();
         let plain = !glob.contains(['*', '?', '|', '[']) && glob.to_lowercase().ends_with(".exe");
@@ -1334,7 +1325,7 @@ fn fetch_release_archive(
     if was_cached {
         log.line("Using the archived copy.");
     } else {
-        log.progress(None, format!("Downloading {}", asset.name));
+        log.progress(None, format!("正在下载 {}", asset.name));
         log.download(&asset.url, &file, settings, asset.size)?;
     }
 
@@ -1366,7 +1357,7 @@ fn fetch_release_archive(
             if was_cached {
                 log.line("The archived copy does not match the published checksum; downloading it again.");
                 let _ = fs::remove_file(&file);
-                log.progress(None, format!("Downloading {}", asset.name));
+                log.progress(None, format!("正在下载 {}", asset.name));
                 log.download(&asset.url, &file, settings, asset.size)?;
             }
             if !digest_matches(&file, digest) {
@@ -1541,7 +1532,7 @@ fn checkout(
     recipe: &Recipe,
     log: &mut InstallLog<'_>,
 ) -> Result<(), String> {
-    log.progress(None, "Checking git");
+    log.progress(None, "正在检查 Git");
     // pkexec has no terminal for a package manager's [Y/n] prompt; ensure_linux_tools uses the
     // non-interactive install flags (apt-get install -y, dnf -y, pacman --noconfirm, zypper -n).
     #[cfg(not(target_os = "windows"))]
@@ -1580,7 +1571,7 @@ fn checkout(
     };
 
     if has_git {
-        log.progress(None, "Updating source");
+        log.progress(None, "正在更新源码");
         // Follow the branch as it is upstream now, also after a force-push, a moved repository or
         // a changed repository link. `pull` would refuse all three for good.
         git(&["remote", "set-url", "origin", &url], log)?;
@@ -1603,7 +1594,7 @@ fn checkout(
         };
     }
 
-    log.progress(None, format!("Cloning {}", recipe.repo.trim()));
+    log.progress(None, format!("正在克隆 {}", recipe.repo.trim()));
     clear_dir(&app)?;
     let target = app.to_string_lossy().into_owned();
     let result = git(
@@ -1950,7 +1941,7 @@ fn ensure_gnu_toolchain(cargo: &str, log: &mut InstallLog<'_>) -> Result<(), Str
     };
     if find_mingw_gcc().is_none() {
         log.next(0.1);
-        log.progress(None, "Installing a compiler for this PC");
+        log.progress(None, "正在为此电脑安装编译器");
         log.line("No C++ build tools and no MinGW found. Installing a portable MinGW (per user)…");
         let result = run(
             "winget",
@@ -1971,7 +1962,7 @@ fn ensure_gnu_toolchain(cargo: &str, log: &mut InstallLog<'_>) -> Result<(), Str
     }
     if !command_succeeds(cargo, &["+stable-x86_64-pc-windows-gnu", "--version"]) {
         log.next(0.1);
-        log.progress(None, "Installing Rust's GNU toolchain");
+        log.progress(None, "正在安装 Rust GNU 工具链");
         let result = run(
             "rustup",
             &[
@@ -2461,7 +2452,7 @@ fn prep_cargo(
 ) -> Result<(), String> {
     log.cancel.check()?;
     log.next(0.1);
-    log.progress(None, "Checking Rust");
+    log.progress(None, "正在检查 Rust");
     #[allow(unused_mut)]
     let Some(mut cargo) = find_cargo() else {
         return Err(
@@ -2495,7 +2486,7 @@ fn prep_cargo(
         windows
     };
     let dxc = if recipe.prep.dxc || build_names_dxc(app, 4) {
-        log.progress(None, "Checking the DirectX Shader Compiler");
+        log.progress(None, "正在检查 DirectX 着色器编译器");
         shader_compiler(recipe.prep.dxc, log)?
     } else {
         None
@@ -2527,7 +2518,7 @@ fn prep_cargo(
         argv.push("x86_64-pc-windows-gnu".to_owned());
     }
     log.next(1.0);
-    log.progress(None, "Building with cargo");
+    log.progress(None, "正在使用 Cargo 编译");
     log.line(format!("cargo {}", argv.join(" ")));
     let mut why = BuildError::default();
     let code = {
@@ -2580,7 +2571,7 @@ fn prep_setup_cmd(
             .replace("{gameExe}", &game_exe)
             .replace("{port}", &port_dir.to_string_lossy());
         log.next(1.0);
-        log.progress(None, "Running Setup.cmd");
+        log.progress(None, "正在运行 Setup.cmd");
         log.line(if args.trim().is_empty() {
             "Setup.cmd".to_owned()
         } else {
@@ -2631,7 +2622,7 @@ fn prep_setup_cmd(
             let mut argv = vec![setup_sh.to_string_lossy().into_owned()];
             argv.extend(args.iter().cloned());
             log.next(1.0);
-            log.progress(None, "Running setup.sh");
+            log.progress(None, "正在运行 setup.sh");
             log.line(if args.is_empty() {
                 "setup.sh".to_owned()
             } else {
@@ -2684,7 +2675,7 @@ fn prep_setup_cmd(
         if !app.join("Cargo.toml").is_file() {
             return Err("Setup.cmd is Windows-only and this source has no setup.sh or Cargo.toml to build from on Linux.".to_owned());
         }
-        log.progress(None, "Checking Rust");
+        log.progress(None, "正在检查 Rust");
         let Some(mut cargo) = find_cargo() else {
             return Err(
                 "Rust is not installed. Install it from https://rustup.rs, then press Retry install."
@@ -2707,7 +2698,7 @@ fn prep_setup_cmd(
             app.join("target").to_string_lossy().into_owned(),
         );
         log.next(1.0);
-        log.progress(None, "Building the runtime with cargo");
+        log.progress(None, "正在使用 Cargo 编译运行时");
         let attempts: [&[&str]; 3] = [
             &[
                 "build",
@@ -3814,14 +3805,14 @@ fn fetch_prep_files(
             log.line(format!("{name} is already there and matches its checksum."));
             continue;
         }
-        log.progress(None, format!("Fetching {name}"));
+        log.progress(None, format!("正在获取 {name}"));
         log.line(format!(
             "Fetching {name}, which this port supplies separately from its source."
         ));
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
         }
-        log.progress(None, format!("Downloading {name}"));
+        log.progress(None, format!("正在下载 {name}"));
         log.download(file.url.trim(), &target, settings, 0)?;
         if let Some(expected) = expected.as_deref() {
             if !digest_matches(&target, expected) {
@@ -3890,7 +3881,7 @@ fn fetch_runtime_pack(
         return Ok(());
     }
     log.line(format!("Fetching {}, which this port can use.", pack.name));
-    log.progress(None, format!("Downloading {}", pack.name));
+    log.progress(None, format!("正在下载 {}", pack.name));
     let archive = app.join(".runtime-download.zip");
     let result = (|| {
         log.download(&pack.url, &archive, settings, 0)?;
@@ -3993,10 +3984,10 @@ pub fn check_runtimes(
         fetch_runtime_pack(&app, &pack, true, settings, &mut log)?;
     }
     Ok(if missing == 0 {
-        "All runtime files are there and match their checksums.".to_owned()
+        "运行时文件齐全，校验全部通过。".to_owned()
     } else {
         format!(
-            "{} fetched. All runtime files are there now.",
+            "已补齐 {}。运行时文件现已齐全。",
             vl_core::count_text(missing, "missing file")
         )
     })
@@ -4206,10 +4197,7 @@ fn extract_flat(
                     let percent = (unpacked + part) * 100.0 / packed;
                     if percent >= told + 1.0 {
                         told = percent;
-                        log.progress(
-                            Some(percent),
-                            format!("Extracting file {} of {count}", index + 1),
-                        );
+                        log.progress(Some(percent), format!("正在解压文件 {}/{count}", index + 1));
                     }
                 }
                 unpacked += weight as f64;
@@ -4218,7 +4206,7 @@ fn extract_flat(
             }
             if skipped > 0 {
                 log.line(format!(
-                    "Skipped {} in the archive.",
+                    "已跳过压缩包中的 {}。",
                     count_text(skipped, "unsafe path")
                 ));
             }
@@ -5133,9 +5121,7 @@ pub fn uninstall(local_root: &Path, settings: &Settings, port_id: &str) -> Resul
     if dir.exists() || fs::symlink_metadata(&dir).is_ok() {
         remove_path(&dir)?;
     }
-    Ok(format!(
-        "{id} was uninstalled. Its files, links and downloads are gone."
-    ))
+    Ok(format!("{id} 已卸载，相关文件、链接和下载内容均已移除。"))
 }
 
 // ---------------------------------------------------------------------------------------- launch
@@ -6205,7 +6191,7 @@ pub fn launch(
             .unwrap_or_else(|| "Proton".to_owned());
         progress.progress(
             None,
-            format!("Preparing the Proton prefix with {proton_name} (once per Proton version)…"),
+            format!("正在使用 {proton_name} 准备 Proton 前缀，每个版本仅需执行一次…"),
         );
         let mut old_prefix: Option<PathBuf> = None;
         let mut code = match run_argv_streaming(program, &setup[1..], &work, &plan.env, |line| {
@@ -6760,7 +6746,7 @@ impl Waiter {
                 let changed = verify_game_folder(Path::new(game_root), &stamps);
                 if !changed.is_empty() {
                     self.progress.log(format!(
-                        "WARNING: {} changed since the last check: {}",
+                        "WARNING: 自上次检查后，有 {} 发生变化：{}",
                         count_text(changed.len(), "game file"),
                         changed
                             .iter()
@@ -6897,7 +6883,7 @@ pub fn stop(port_id: &str) -> Result<String, String> {
             crate::proton::kill_wineserver(plan);
         }
         entry.alive.store(false, Ordering::SeqCst);
-        return Ok(format!("{id} was closed."));
+        return Ok(format!("{id} 已关闭。"));
     }
 
     // Started by a desktop shortcut or by a launcher that has since closed.
@@ -6921,7 +6907,7 @@ pub fn stop(port_id: &str) -> Result<String, String> {
         ],
     );
     Ok(if ran {
-        format!("{id} was closed.")
+        format!("{id} 已关闭。")
     } else {
         format!("{id} had already closed.")
     })
@@ -7159,18 +7145,16 @@ pub fn repair_links(
 ) -> Result<String, String> {
     let id = port_id.trim();
     if crate::store::own_copy(settings, id).is_some() {
-        return Ok(
-            "this port uses the game folder itself, so there are no links to repair.".to_owned(),
-        );
+        return Ok("此移植版直接使用游戏文件夹，无需修复链接。".to_owned());
     }
     let game_raw = settings
         .game_folder()
         .map(str::trim)
         .filter(|folder| !folder.is_empty())
-        .ok_or_else(|| "Set the game folder first.".to_owned())?;
+        .ok_or_else(|| "请先设置游戏文件夹。".to_owned())?;
     let game_root = PathBuf::from(crate::store::expand_env(game_raw));
     if !game_root.is_dir() {
-        return Err("Set the game folder first.".to_owned());
+        return Err("请先设置游戏文件夹。".to_owned());
     }
     let game_dir = crate::store::game_dir(local_root, settings, id);
     fs::create_dir_all(&game_dir).map_err(|error| format!("{}: {error}", game_dir.display()))?;
@@ -7182,7 +7166,7 @@ pub fn repair_links(
         &mut |done, total| {
             progress.progress(
                 Some(done as f64 * 100.0 / total.max(1) as f64),
-                format!("Linking game files, {done} of {total}"),
+                format!("正在链接游戏文件 {done}/{total}"),
             );
         },
     )?;
@@ -7198,23 +7182,23 @@ pub fn repair_links(
         ],
     )?;
     progress.log(format!(
-        "Repair: linked {}, copied {}, skipped {}.",
+        "修复完成。已链接 {}，复制 {} 个文件，跳过 {} 个文件。",
         count_text(result.linked + result.symlinked, "missing file"),
         result.copied,
         result.skipped
     ));
     let relinked = result.linked + result.symlinked;
     let mut message = if relinked == 0 && result.copied == 0 && result.skipped == 0 {
-        "every game file for this port is already in place.".to_owned()
+        "此移植版的游戏文件均已就位。".to_owned()
     } else {
         format!(
-            "re-linked {relinked} and copied {}.",
+            "已重新链接 {relinked} 个文件，复制了 {}。",
             count_text(result.copied, "missing file")
         )
     };
     if result.skipped > 0 {
         message.push_str(&format!(
-            " {} could not be linked; check that nothing else is using them.",
+            " 有 {} 无法链接，请检查是否被其他程序占用。",
             count_text(result.skipped, "file")
         ));
     }
@@ -7338,7 +7322,7 @@ pub fn prepare_shaders(
         let _ = fs::create_dir_all(parent);
     }
     let mut log = InstallLog::new(progress, &log_path);
-    log.progress(None, "Preparing shaders…");
+    log.progress(None, "正在准备着色器…");
     let (program, launch_args) = script_host(&exe.to_string_lossy(), &args);
     let code = run_argv_streaming_raw(&program, &launch_args, &port_root, &env, &mut |line| {
         log.line(line)
@@ -7665,9 +7649,11 @@ mod tests {
         let (percent, text) =
             step_of("\u{1b}[K    Building [=====>          ] 50/200: gpui, serde").unwrap();
         assert_eq!(percent, 25.0);
-        assert_eq!(text, "Building 50 of 200 gpui, serde");
-        let (percent, _) = step_of("Receiving objects:  50% (10/20), 1.00 MiB | 2 MiB/s").unwrap();
+        assert_eq!(text, "正在编译 50/200 gpui, serde");
+        let (percent, text) =
+            step_of("Receiving objects:  50% (10/20), 1.00 MiB | 2 MiB/s").unwrap();
         assert_eq!(percent, 40.0);
+        assert_eq!(text, "正在下载源码");
         assert!(step_of("Resolving deltas: 100% (5/5), done.").unwrap().0 > 89.0);
         assert!(step_of("   Compiling serde v1.0.0").is_none());
         assert!(step_of("Building [the docs]").is_none());

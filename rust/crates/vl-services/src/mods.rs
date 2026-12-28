@@ -94,7 +94,7 @@ impl ModEntry {
         } else if !self.blurb().trim().is_empty() {
             self.blurb()
         } else {
-            "No description in the catalogue."
+            "模组目录中暂无说明。"
         }
     }
 
@@ -177,14 +177,9 @@ impl ModRuleInfo {
             return self.note.trim().to_owned();
         }
         match self.kind.as_str() {
-            "no-release" => "No GitHub release file to download; see the repository.".to_owned(),
-            "external" => {
-                "This is a separate program or installer, not a mod for a port's mods folder."
-                    .to_owned()
-            }
-            _ => {
-                "This mod has to be installed following its own instructions on GitHub.".to_owned()
-            }
+            "no-release" => "GitHub 上暂无可下载的发行文件，请查看项目仓库。".to_owned(),
+            "external" => "这是独立程序或安装器，无法作为模组放入移植版的 mods 文件夹。".to_owned(),
+            _ => "请按照此模组在 GitHub 上的说明手动安装。".to_owned(),
         }
     }
 }
@@ -322,13 +317,13 @@ impl ModsSnapshot {
     /// Why a mod cannot be added with a click, in two words. None when it can.
     pub fn by_hand(&self, entry: &ModEntry) -> Option<&'static str> {
         if !entry.installable {
-            return Some("Own app");
+            return Some("独立应用");
         }
         let rule = self.rule(&entry.id).filter(|rule| rule.blocked)?;
         Some(match rule.kind.as_str() {
-            "external" => "Own app",
-            "no-release" => "No download yet",
-            _ => "Install by hand",
+            "external" => "独立应用",
+            "no-release" => "暂无下载",
+            _ => "手动安装",
         })
     }
 
@@ -1005,10 +1000,10 @@ mod tests {
         assert_eq!(entry.about_text(), "Lead paragraph");
 
         entry.lead.clear();
-        assert_eq!(entry.about_text(), "No description in the catalogue.");
+        assert_eq!(entry.about_text(), "模组目录中暂无说明。");
         let mut bare = installable_mod("bare", "Bare", "single");
         assert_eq!(bare.owner(), "single");
-        assert_eq!(bare.about_text(), "No description in the catalogue.");
+        assert_eq!(bare.about_text(), "模组目录中暂无说明。");
         bare.lead = "Only lead".to_owned();
         assert_eq!(bare.blurb(), "Only lead");
     }
@@ -1087,7 +1082,7 @@ mod tests {
         };
         assert_eq!(
             default_reason.blocked_reason(),
-            "No GitHub release file to download; see the repository."
+            "GitHub 上暂无可下载的发行文件，请查看项目仓库。"
         );
         assert!(snapshot.installed.is_empty());
         assert!(snapshot.installed_ports.is_empty());

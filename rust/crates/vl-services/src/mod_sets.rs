@@ -30,9 +30,9 @@ pub fn load(local_root: &Path) -> Result<Vec<ModSet>, String> {
         return Ok(Vec::new());
     }
     let text =
-        std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        std::fs::read_to_string(&path).map_err(|error| format!("{}：{error}", path.display()))?;
     serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|error| format!("{}: {error}", path.display()))
+        .map_err(|error| format!("{}：{error}", path.display()))
 }
 
 fn store(local_root: &Path, sets: &[ModSet]) -> Result<(), String> {
@@ -60,7 +60,7 @@ fn mods_of(local_root: &Path, port_id: &str) -> Result<Vec<(String, bool)>, Stri
 pub fn save(local_root: &Path, port_id: &str, name: &str) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("Give the set a name.".to_owned());
+        return Err("请为模组组合命名。".to_owned());
     }
     let on: Vec<String> = mods_of(local_root, port_id)?
         .into_iter()
@@ -77,14 +77,17 @@ pub fn save(local_root: &Path, port_id: &str, name: &str) -> Result<String, Stri
         None => sets.push(entry),
     }
     store(local_root, &sets)?;
-    Ok(format!("Saved the set {name}"))
+    Ok(format!("已保存模组组合“{name}”"))
 }
 
 pub fn delete(local_root: &Path, port_id: &str, name: &str) -> Result<String, String> {
     let mut sets = load(local_root)?;
     sets.retain(|set| !same(set, port_id, name));
     store(local_root, &sets)?;
-    Ok(format!("Deleted the set {}. Its mods stay.", name.trim()))
+    Ok(format!(
+        "已删除模组组合“{}”，其中的模组仍会保留。",
+        name.trim()
+    ))
 }
 
 /// Whether the port's mods are on and off exactly as the set says.
@@ -128,7 +131,7 @@ pub fn apply(
     for (index, (id, on)) in changes.iter().enumerate() {
         progress.progress(
             Some(index as f64 * 100.0 / changes.len() as f64),
-            format!("Switching mod {} of {}", index + 1, changes.len()),
+            format!("正在切换模组：{}/{}", index + 1, changes.len()),
         );
         if let Err(error) = switch(id, *on) {
             let stuck = changes[..index]
@@ -137,19 +140,19 @@ pub fn apply(
                 .filter(|(id, on)| switch(id, !on).is_err())
                 .count();
             return Err(if stuck == 0 {
-                format!("{error} Your mods are as they were.")
+                format!("{error} 模组已恢复到切换前的状态。")
             } else {
                 format!(
-                    "{error} {} could not be switched back; check Installed under Mods.",
+                    "{error} 有 {} 无法恢复，请在“模组”→“已安装”中检查。",
                     count_text(stuck, "mod")
                 )
             });
         }
     }
-    let mut text = format!("{} is on", set.name);
+    let mut text = format!("已应用“{}”", set.name);
     if missing > 0 {
         text.push_str(&format!(
-            ". {} no longer on this port",
+            "。此移植版中已找不到其中的 {}",
             count_text(missing, "mod")
         ));
     }
@@ -362,7 +365,7 @@ mod tests {
             on: vec!["night-sky".to_owned()],
         };
         let error = apply(&root, &settings, &set, &progress).unwrap_err();
-        assert!(error.contains("as they were"), "{error}");
+        assert!(error.contains("已恢复到切换前的状态"), "{error}");
         assert_eq!(on(&root), ["traffic"]);
         let _ = fs::remove_dir_all(root);
     }

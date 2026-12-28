@@ -45,7 +45,7 @@ fn prefetch_rejects_manual_recipes_without_marking_installed() {
     let (reporter, _rx) = make_reporter();
     let error = prefetch(&root, &Settings::empty(), "manual", &recipe, &reporter)
         .expect_err("manual ports have no automatic download");
-    assert!(error.contains("no automatic download"), "{error}");
+    assert!(error.contains("不支持自动下载"), "{error}");
     let port = root.join("ports").join("manual");
     assert!(
         !port.join("state.json").exists(),
@@ -92,9 +92,9 @@ fn prefetch_url_downloads_and_verifies_archive_without_extracting_or_installing(
     let message = prefetch(&root, &Settings::empty(), "demo", &recipe, &reporter)
         .expect("local URL download succeeds");
     server.join().unwrap();
-    assert!(message.contains("Downloaded demo.zip"), "{message}");
+    assert!(message.contains("已下载 demo.zip"), "{message}");
     assert!(
-        message.contains("once the required runtime packs are ready"),
+        message.contains("所需的运行组件就绪后将自动安装"),
         "{message}"
     );
 
@@ -114,6 +114,6 @@ fn prefetch_url_downloads_and_verifies_archive_without_extracting_or_installing(
     let (reporter, _rx) = make_reporter();
     let again = prefetch(&root, &Settings::empty(), "demo", &recipe, &reporter)
         .expect("cached verified archive is reused");
-    assert!(again.contains("Downloaded demo.zip"), "{again}");
+    assert!(again.contains("已下载 demo.zip"), "{again}");
     let _ = fs::remove_dir_all(root);
 }

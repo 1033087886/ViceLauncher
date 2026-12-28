@@ -109,22 +109,22 @@ pub(super) fn input_summary() -> String {
     }
     let (nodes, readable) = event_access();
     let mut text = if nodes == 0 {
-        "Linux input: no controller found yet.".to_owned()
+        "Linux 输入设备中暂未检测到手柄。".to_owned()
     } else if permission_blocked(nodes, readable) {
         format!(
-            "Linux input: {} found, permission setup needed.",
+            "Linux 检测到 {}，请先设置访问权限。",
             count_text(nodes, "controller")
         )
     } else {
         format!(
-            "Linux input: {readable} of {} readable.",
+            "Linux 检测到 {}，其中 {readable} 个可读取。",
             count_text(nodes, "controller")
         )
     };
     let usb = usb_console_devices();
     if usb > 0 {
         text.push_str(&format!(
-            " {} present.",
+            " 另有 {} 已连接。",
             count_text(usb, "console USB device")
         ));
     }

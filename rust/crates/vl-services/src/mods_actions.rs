@@ -31,7 +31,7 @@ pub fn refresh_catalogue(
     progress: &Reporter,
     force: bool,
 ) -> Result<String, String> {
-    progress.progress(None, "Reading PortWatch's mod catalogue…");
+    progress.progress(None, "正在读取 PortWatch 模组目录…");
     let cache = local_root.join("cache").join("mods.json");
     // The Refresh button always asks the network, but with the stored ETag so an unchanged
     // catalogue is a 304 and the cached copy is kept when the network is down.
@@ -43,14 +43,14 @@ pub fn refresh_catalogue(
         force,
         &|body| parse_catalogue(body.trim_start_matches('\u{feff}')).is_ok(),
     )
-    .map_err(|error| format!("the catalogue could not be read: {error}"))?;
+    .map_err(|error| format!("无法读取模组目录：{error}"))?;
     if let Some(error) = &info.stale_error {
-        progress.log(format!("kept the previous catalogue ({error})"));
+        progress.log(format!("已保留上一次的模组目录（{error}）"));
     }
     let clean = text.trim_start_matches('\u{feff}');
     let (_, listed) = parse_catalogue(clean)?;
 
-    let summary = format!("{listed} mods cached");
+    let summary = format!("已缓存 {listed} 个模组");
     progress.progress(Some(100.0), summary.as_str());
     Ok(summary)
 }
@@ -157,15 +157,12 @@ pub fn install(
         .iter()
         .find(|entry| entry.id.eq_ignore_ascii_case(wanted))
     else {
-        return Err(format!("{wanted} is not in the mod catalogue."));
+        return Err(format!("模组目录中找不到 {wanted}。"));
     };
     if !module.installable {
-        return Err(
-            "This is a launcher or tool, not a mod that drops into a port's mods folder."
-                .to_owned(),
-        );
+        return Err("这是启动器或工具，无法作为模组放入移植版的 mods 文件夹。".to_owned());
     }
-    progress.progress(None, format!("Preparing {}…", module.name));
+    progress.progress(None, format!("正在准备 {}…", module.name));
 
     let rules = load_mod_rules(assets);
     let rule = rules.get(&module.id.to_lowercase());
@@ -187,9 +184,9 @@ pub fn install(
             .iter()
             .map(|family| family_label(family))
             .collect::<Vec<_>>()
-            .join(", ");
+            .join("、");
         return Err(format!(
-            "This mod is built for {names} only; {} is not one of them.",
+            "此模组仅适用于 {names}，不支持 {}。",
             family_label(&layout.family)
         ));
     }
@@ -205,26 +202,26 @@ pub fn install(
 
     // Dependencies: install the loader the mod needs so the click produces a working mod.
     if (kind == "vise" || requires == Some("vise")) && !layout.has_vise() {
-        progress.progress(None, "Installing the VISE mod loader…");
+        progress.progress(None, "正在安装 VISE 模组加载器…");
         ensure_vise(local_root, settings, port_id, &layout, progress)?;
-        notes.push("VISE mod loader installed on this port".to_owned());
+        notes.push("已为此移植版安装 VISE 模组加载器".to_owned());
     }
     if requires == Some("vicehook") && !layout.has_vice_hook() {
-        progress.progress(None, "Installing ViceHook…");
+        progress.progress(None, "正在安装 ViceHook…");
         ensure_vice_hook(settings, &layout, progress)?;
-        notes.push("ViceHook installed on this port".to_owned());
+        notes.push("已为此移植版安装 ViceHook".to_owned());
     }
     if requires == Some("vicehook")
         && layout.family != "minixs"
         && let Some(loader_dir) = &layout.loader_dir
         && !loader_dir.join("xinput1_4.dll").is_file()
     {
-        progress.progress(None, "Installing the ViceHook loader…");
+        progress.progress(None, "正在安装 ViceHook 加载器…");
         ensure_vice_hook_loader(settings, &layout, progress)?;
     }
     if requires == Some("kerosene") && !layout.has_kerosene() {
         return Err(
-            "This is a Kerosene addon: install Kerosene on this port first (Mods > Kerosene), then add this."
+            "这是 Kerosene 的扩展。请先在“模组”→“Kerosene”中为此移植版安装 Kerosene，再添加此扩展。"
                 .to_owned(),
         );
     }
@@ -232,10 +229,7 @@ pub fn install(
         ensure_darner_mods_setting(&layout);
     }
 
-    progress.progress(
-        None,
-        format!("Finding the latest release of {}…", module.name),
-    );
+    progress.progress(None, format!("正在查找 {} 的最新版本…", module.name));
     let release = if module.repo_url.is_empty() {
         resolve_release(settings, &module.repo)?
     } else {
@@ -245,7 +239,7 @@ pub fn install(
     let asset_name = if pengvin {
         pick_pengvin_asset(&release, rule).ok_or_else(|| {
             format!(
-                "{} has no version for PengVIn, which only loads native Linux mods. Windows .dll and .asi mods do not work in it.",
+                "{} 尚无适用于 PengVIn 的版本。PengVIn 仅加载原生 Linux 模组，不支持 Windows 的 .dll 和 .asi 模组。",
                 module.name
             )
         })?
@@ -264,18 +258,15 @@ pub fn install(
         .iter()
         .find(|asset| asset.name.eq_ignore_ascii_case(&asset_name))
     else {
-        return Err(format!(
-            "Release {} does not carry {asset_name}.",
-            release.tag
-        ));
+        return Err(format!("版本 {} 未提供 {asset_name}。", release.tag));
     };
     let file = temp.path().join(&asset.name);
-    progress.progress(None, format!("Downloading {}…", asset.name));
+    progress.progress(None, format!("正在下载 {}…", asset.name));
     download_with_progress(&asset.url, &file, settings, progress, &asset.name)?;
 
     let mut plan: Vec<PlannedFile> = Vec::new();
     if is_mod_archive(&asset.name) {
-        progress.progress(None, format!("Extracting {}…", asset.name));
+        progress.progress(None, format!("正在解压 {}…", asset.name));
         let mut root = extract_root(&file, temp.path())?;
         if pengvin {
             // Each of its mods keeps a folder of its own.
@@ -286,17 +277,17 @@ pub fn install(
             root = payload_root(&root);
         }
         if kind == "auto" && requires.is_none() && !layout.has_vise() && has_vise_shape(&root) {
-            progress.progress(None, "Installing the VISE mod loader…");
+            progress.progress(None, "正在安装 VISE 模组加载器…");
             ensure_vise(local_root, settings, port_id, &layout, progress)?;
-            notes.push("VISE mod loader installed on this port".to_owned());
+            notes.push("已为此移植版安装 VISE 模组加载器".to_owned());
         }
         build_zip_plan(rule, kind, &layout, &root, &mut plan)?;
     } else {
         let staged = temp.path().join("single");
-        fs::create_dir_all(&staged).map_err(|error| format!("{}: {error}", staged.display()))?;
+        fs::create_dir_all(&staged).map_err(|error| format!("{}：{error}", staged.display()))?;
         let staged_file = staged.join(&asset.name);
         fs::copy(&file, &staged_file)
-            .map_err(|error| format!("{} -> {}: {error}", file.display(), staged_file.display()))?;
+            .map_err(|error| format!("{} → {}：{error}", file.display(), staged_file.display()))?;
         if kind == "vise" {
             let dest = if asset.name.to_lowercase().ends_with(".luau") {
                 "scripts"
@@ -319,7 +310,7 @@ pub fn install(
         {
             apply_variant(rule, &layout.family, &staged, &mut plan, Some(&staged_file))?;
         } else {
-            return Err("That release file is not a zip or a mod file.".to_owned());
+            return Err("此发行文件的格式不受支持，请选择 ZIP 压缩包或模组文件。".to_owned());
         }
     }
 
@@ -330,7 +321,7 @@ pub fn install(
             let extra_name = extra_asset.name.clone();
             let extra_url = extra_asset.url.clone();
             let extra_file = temp.path().join(format!("extra-{extra_name}"));
-            progress.progress(None, format!("Downloading {extra_name}…"));
+            progress.progress(None, format!("正在下载 {extra_name}…"));
             download_with_progress(&extra_url, &extra_file, settings, progress, &extra_name)?;
             plan.push(PlannedFile {
                 source: extra_file,
@@ -340,7 +331,7 @@ pub fn install(
         }
     }
     if plan.is_empty() {
-        return Err("No installable files were found in that release for this port.".to_owned());
+        return Err("在此版本中找不到适用于该移植版的可安装文件。".to_owned());
     }
     use_newest_vice_hook(&mut plan, settings, &layout, &temp, progress)?;
     // Ports only load .dll files themselves: an .asi in the mods folder is ViceHook's to load.
@@ -353,9 +344,9 @@ pub fn install(
             .iter()
             .any(|item| is_vice_hook(&normalize_rel(&item.rel)))
     {
-        progress.progress(None, "Installing ViceHook…");
+        progress.progress(None, "正在安装 ViceHook…");
         ensure_vice_hook(settings, &layout, progress)?;
-        notes.push("ViceHook installed on this port".to_owned());
+        notes.push("已为此移植版安装 ViceHook".to_owned());
     }
 
     // Same mod reinstalled: its own previous files are free to replace.
@@ -400,12 +391,12 @@ pub fn install(
         if index == 0 || index % 8 == 0 || index == planned - 1 {
             progress.progress(
                 Some((index + 1) as f64 * 100.0 / planned as f64),
-                format!("Copying files: {} of {planned}", index + 1),
+                format!("正在复制文件：{}/{planned}", index + 1),
             );
         }
         let Some(dir) = layout.dir_for(&item.dest) else {
             return Err(format!(
-                "This port has no {} folder for {}.",
+                "此移植版没有 {} 文件夹，无法放置 {}。",
                 item.dest,
                 base_name(&item.rel)
             ));
@@ -416,10 +407,7 @@ pub fn install(
             || rel.split('/').any(|part| part == "..")
             || Path::new(&rel).is_absolute()
         {
-            return Err(format!(
-                "The release carries an unsafe file path: {}",
-                item.rel
-            ));
+            return Err(format!("此发行版本包含不安全的文件路径：{}", item.rel));
         }
         let key = path_key(&item.dest, &rel);
         let target = dir.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
@@ -434,15 +422,15 @@ pub fn install(
         if let Some(owner) = claimed.get(&key)
             && !rule.is_some_and(|rule| rule.overwrite)
         {
-            skipped.push(format!("{rel} (owned by {owner})"));
+            skipped.push(format!("{rel}（属于 {owner}）"));
             continue;
         }
         if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+            fs::create_dir_all(parent).map_err(|error| format!("{}：{error}", parent.display()))?;
         }
         added.note(&target, &dir);
         fs::copy(&item.source, &target).map_err(|error| {
-            format!("{} -> {}: {error}", item.source.display(), target.display())
+            format!("{} → {}：{error}", item.source.display(), target.display())
         })?;
         let list = map.entry(item.dest.clone()).or_default();
         if !list.iter().any(|known| known.eq_ignore_ascii_case(&rel)) {
@@ -456,7 +444,7 @@ pub fn install(
     }
     if copied.is_empty() {
         let reason = if skipped.is_empty() {
-            "the release had no files for this port.".to_owned()
+            "此版本没有适用于该移植版的文件。".to_owned()
         } else {
             skipped
                 .iter()
@@ -465,7 +453,7 @@ pub fn install(
                 .collect::<Vec<_>>()
                 .join("; ")
         };
-        return Err(format!("Nothing was copied: {reason}"));
+        return Err(format!("未复制任何文件：{reason}"));
     }
 
     // Kerosene must actually end up with its menu .asi and ViceHook.dll; say so if not.
@@ -478,9 +466,7 @@ pub fn install(
             .iter()
             .any(|file| file.eq_ignore_ascii_case("ViceHook.dll"));
         if !has_menu || !has_hook {
-            return Err(
-                "The Kerosene package did not contain its menu and ViceHook.dll.".to_owned(),
-            );
+            return Err("Kerosene 安装包缺少菜单文件或 ViceHook.dll。".to_owned());
         }
         if let Some(loader_dir) = &layout.loader_dir
             && !matches!(layout.family.as_str(), "minixs" | "victory" | "darner")
@@ -490,9 +476,7 @@ pub fn install(
                     && base_name(&entry.rel).eq_ignore_ascii_case("xinput1_4.dll")
             }) || loader_dir.join("xinput1_4.dll").is_file();
             if !has_loader {
-                return Err(
-                    "The Kerosene package did not contain its xinput1_4.dll loader.".to_owned(),
-                );
+                return Err("Kerosene 安装包缺少 xinput1_4.dll 加载器。".to_owned());
             }
         }
     }
@@ -511,7 +495,7 @@ pub fn install(
         removed_indices.insert(index);
     }
     if !removed_indices.is_empty() {
-        progress.progress(None, "Removing old files…");
+        progress.progress(None, "正在移除旧文件…");
         for index in &removed_indices {
             let old = &installed[*index];
             if off_dir(local_root, port_id, &old.mod_id).is_dir() {
@@ -551,9 +535,9 @@ pub fn install(
     {
         notes.insert(0, rule.note.trim().to_owned());
     }
-    progress.progress(Some(100.0), "Done");
+    progress.progress(Some(100.0), "完成");
     let mut summary = format!(
-        "{} added to {} ({})",
+        "已添加 {} 到 {}（{}）",
         count_text(copied.len(), "file"),
         layout.mods_dir.display(),
         release.tag
@@ -561,7 +545,7 @@ pub fn install(
     if !skipped.is_empty() {
         let _ = write!(
             summary,
-            " · {} kept or owned by another mod",
+            " · 已跳过 {}，这些文件需要保留或属于其他模组",
             count_text(skipped.len(), "file")
         );
     }
@@ -582,19 +566,19 @@ pub fn install_custom(
 ) -> Result<String, String> {
     let _guard = manifest_lock();
     must_be_closed(port_id)?;
-    progress.progress(None, "Preparing the mod file…");
+    progress.progress(None, "正在准备模组文件…");
     let layout = ModLayout::for_port(local_root, settings, port_id);
     if layout.family == "pengvin" {
         return Err(format!(
-            "PengVIn loads its own native Linux .so mods from {} (the Mods page in PengVIn). Windows .dll/.asi mods do not work in PengVIn.",
+            "PengVIn 从 {} 加载原生 Linux .so 模组，可在 PengVIn 的 Mods 页面管理。它不支持 Windows 的 .dll 和 .asi 模组。",
             layout.mods_dir.display()
         ));
     }
     if !source.exists() {
-        return Err(format!("{} does not exist.", source.display()));
+        return Err(format!("{} 不存在。", source.display()));
     }
     let folder = layout.mods_dir.clone();
-    fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    fs::create_dir_all(&folder).map_err(|error| format!("{}：{error}", folder.display()))?;
     let stem = source
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -622,7 +606,7 @@ pub fn install_custom(
         .to_owned();
     let _cleanup;
     if is_mod_archive(&source_name) {
-        progress.progress(None, format!("Extracting {source_name}…"));
+        progress.progress(None, format!("正在解压 {source_name}…"));
         let temp = TempDir::new("vice-mod-c")?;
         let root = payload_root(&extract_root(source, temp.path())?);
         auto_mods_plan(&root, &mut plan);
@@ -644,7 +628,7 @@ pub fn install_custom(
         if index == 0 || index % 8 == 0 || index == total - 1 {
             progress.progress(
                 Some((index + 1) as f64 * 100.0 / total as f64),
-                format!("Copying files: {} of {total}", index + 1),
+                format!("正在复制文件：{}/{total}", index + 1),
             );
         }
         let rel = normalize_rel(&item.rel);
@@ -653,7 +637,7 @@ pub fn install_custom(
             || rel.split('/').any(|part| part == "..")
             || Path::new(&rel).is_absolute()
         {
-            return Err(format!("The mod carries an unsafe file path: {}", item.rel));
+            return Err(format!("模组包含不安全的文件路径：{}", item.rel));
         }
         if claimed.contains(&path_key("mods", &rel)) {
             skipped.push(rel);
@@ -661,26 +645,26 @@ pub fn install_custom(
         }
         let target = folder.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+            fs::create_dir_all(parent).map_err(|error| format!("{}：{error}", parent.display()))?;
         }
         if !same_path(&item.source, &target) {
             added.note(&target, &folder);
             fs::copy(&item.source, &target).map_err(|error| {
-                format!("{} -> {}: {error}", item.source.display(), target.display())
+                format!("{} → {}：{error}", item.source.display(), target.display())
             })?;
         }
         files.push(rel);
     }
     if files.is_empty() {
         return Err(if skipped.is_empty() {
-            "No files found to add."
+            "找不到可添加的文件。"
         } else {
-            "Another mod on this port already has these files. Remove it first."
+            "这些文件已属于此移植版中的其他模组，请先移除对应模组。"
         }
         .to_owned());
     }
     if let Some(index) = previous_index {
-        progress.progress(None, "Removing old files…");
+        progress.progress(None, "正在移除旧文件…");
         let keep: HashSet<String> = files.iter().map(|file| path_key("mods", file)).collect();
         if !off_dir(local_root, port_id, &custom_id).is_dir() {
             delete_files(&layout, &installed[index], &keep);
@@ -709,16 +693,16 @@ pub fn install_custom(
     save_installed(local_root, &kept)?;
     added.keep();
     forget_off(local_root, port_id, &custom_id);
-    progress.progress(Some(100.0), "Done");
+    progress.progress(Some(100.0), "完成");
     let mut summary = format!(
-        "{} added to {} (custom)",
+        "已添加 {} 到 {}（自定义）",
         count_text(files.len(), "file"),
         folder.display()
     );
     if !skipped.is_empty() {
         let _ = write!(
             summary,
-            " · {} owned by another mod",
+            " · 另有 {}属于其他模组",
             count_text(skipped.len(), "file")
         );
     }
@@ -734,12 +718,12 @@ pub fn remove(
 ) -> Result<String, String> {
     let _guard = manifest_lock();
     must_be_closed(port_id)?;
-    progress.progress(None, "Finding the mod's files…");
+    progress.progress(None, "正在查找模组文件…");
     let mut installed = read_installed(local_root)?;
     let Some(index) = installed.iter().position(|entry| {
         entry.port_id.eq_ignore_ascii_case(port_id) && entry.mod_id.eq_ignore_ascii_case(mod_id)
     }) else {
-        return Ok("Removed 0 files".to_owned());
+        return Ok("已移除 0 个文件".to_owned());
     };
     let layout = ModLayout::for_port(local_root, settings, port_id);
     let mut targets: Vec<(PathBuf, PathBuf)> = Vec::new();
@@ -771,7 +755,7 @@ pub fn remove(
     let mut locked = 0usize;
     progress.progress(
         (total > 0).then_some(0.0),
-        format!("Removing files: 0 of {total}"),
+        format!("正在移除文件：0/{total}"),
     );
     // A switched-off mod has no files in the port; anything at those paths now is someone else's.
     let off = off_dir(local_root, port_id, mod_id).is_dir();
@@ -786,14 +770,14 @@ pub fn remove(
         if index == 0 || (index + 1) % 32 == 0 || index + 1 == total {
             progress.progress(
                 Some((index + 1) as f64 * 100.0 / total as f64),
-                format!("Removing files: {} of {total}", index + 1),
+                format!("正在移除文件：{}/{total}", index + 1),
             );
         }
     }
     if locked > 0 {
         // Keep the mod listed: its files are still there and it can be removed again.
         return Err(format!(
-            "Could not remove {}: still in use. Close the game and try again.",
+            "有 {} 仍在使用，无法移除。请关闭游戏后重试。",
             count_text(locked, "file")
         ));
     }
@@ -802,15 +786,15 @@ pub fn remove(
     forget_off(local_root, port_id, mod_id);
     progress.progress(
         Some(100.0),
-        format!("Removed {}", count_text(removed, "file")),
+        format!("已移除 {}", count_text(removed, "file")),
     );
-    Ok(format!("Removed {}", count_text(removed, "file")))
+    Ok(format!("已移除 {}", count_text(removed, "file")))
 }
 
 /// A running game holds some of its mod files open, and a session without mods has them set aside.
 fn must_be_closed(port_id: &str) -> Result<(), String> {
     if crate::install::is_running(port_id) {
-        return Err("Close the port before changing its mods.".to_owned());
+        return Err("请先关闭移植版，再更改模组。".to_owned());
     }
     Ok(())
 }
@@ -852,19 +836,17 @@ pub fn set_enabled(
     let Some(entry) = installed.iter().find(|entry| {
         entry.port_id.eq_ignore_ascii_case(port_id) && entry.mod_id.eq_ignore_ascii_case(mod_id)
     }) else {
-        return Err(format!("{mod_id} is not installed on {port_id}."));
+        return Err(format!("{mod_id} 尚未安装到 {port_id}。"));
     };
     if entry.layout_version < 2 {
-        return Err(
-            "An older version added this mod. Remove it and add it again first.".to_owned(),
-        );
+        return Err("此模组由旧版启动器添加，请先移除后重新添加。".to_owned());
     }
     let off = off_dir(local_root, port_id, mod_id);
     if off.is_dir() != on {
         return Ok(format!(
-            "{} is already {}",
+            "{} 已处于{}状态",
             entry.name,
-            if on { "on" } else { "off" }
+            if on { "启用" } else { "停用" }
         ));
     }
     let layout = ModLayout::for_port(local_root, settings, port_id);
@@ -877,7 +859,7 @@ pub fn set_enabled(
         for rel in rels {
             let rel = normalize_rel(rel);
             if rel.split('/').any(|part| part == "..") {
-                return Err(format!("{rel} is not a safe file path."));
+                return Err(format!("文件路径 {rel} 不安全。"));
             }
             let rel = rel.replace('/', std::path::MAIN_SEPARATOR_STR);
             files.push((dir.join(&rel), off.join(dest).join(&rel), dir.clone()));
@@ -885,11 +867,11 @@ pub fn set_enabled(
     }
     let copy = |from: &Path, to: &Path| -> Result<(), String> {
         if let Some(parent) = to.parent() {
-            fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+            fs::create_dir_all(parent).map_err(|error| format!("{}：{error}", parent.display()))?;
         }
         fs::copy(from, to)
             .map(|_| ())
-            .map_err(|error| format!("{}: {error}", to.display()))
+            .map_err(|error| format!("{}：{error}", to.display()))
     };
 
     if on {
@@ -899,7 +881,7 @@ pub fn set_enabled(
             .collect();
         if let Some((live, _, _)) = waiting.iter().find(|(live, _, _)| live.exists()) {
             return Err(format!(
-                "{} is in the port already, from another mod or an update. Remove this mod and add it again.",
+                "此移植版中已有 {}，可能来自其他模组或更新。请移除此模组后重新添加。",
                 live.display()
             ));
         }
@@ -908,21 +890,21 @@ pub fn set_enabled(
                 for (live, _, dir) in &waiting[..=index] {
                     try_delete_file(live, dir);
                 }
-                return Err(format!("Could not switch the mod on. {error}"));
+                return Err(format!("无法启用模组。{error}"));
             }
         }
-        fs::remove_dir_all(&off).map_err(|error| format!("{}: {error}", off.display()))?;
-        return Ok(format!("{} is on", entry.name));
+        fs::remove_dir_all(&off).map_err(|error| format!("{}：{error}", off.display()))?;
+        return Ok(format!("已启用 {}", entry.name));
     }
 
     let live: Vec<_> = files.iter().filter(|(live, _, _)| live.is_file()).collect();
     if live.is_empty() {
-        return Err("None of this mod's files are in the port. Add it again.".to_owned());
+        return Err("在移植版中找不到此模组的任何文件，请重新添加。".to_owned());
     }
     for (from, to, _) in &live {
         if let Err(error) = copy(from, to) {
             let _ = fs::remove_dir_all(&off);
-            return Err(format!("Could not switch the mod off. {error}"));
+            return Err(format!("无法停用模组。{error}"));
         }
     }
     for (index, (from, _, dir)) in live.iter().enumerate() {
@@ -935,10 +917,10 @@ pub fn set_enabled(
             if whole {
                 let _ = fs::remove_dir_all(&off);
             }
-            return Err("A file of this mod is in use. Close the game and try again.".to_owned());
+            return Err("此模组有文件正在使用。请关闭游戏后重试。".to_owned());
         }
     }
-    Ok(format!("{} is off", entry.name))
+    Ok(format!("已停用 {}", entry.name))
 }
 
 /// A mod that was removed or added afresh has nothing left to switch back on.
@@ -956,14 +938,12 @@ pub fn verify(
     let Some(entry) = installed.iter().find(|entry| {
         entry.port_id.eq_ignore_ascii_case(port_id) && entry.mod_id.eq_ignore_ascii_case(mod_id)
     }) else {
-        return Err(format!("{mod_id} is not installed on {port_id}."));
+        return Err(format!("{mod_id} 尚未安装到 {port_id}。"));
     };
     let layout = ModLayout::for_port(local_root, settings, port_id);
     if entry.layout_version < 2 {
         if matches!(layout.family.as_str(), "victory" | "darner" | "minixs") {
-            return Err(
-                "installed by an older version into the wrong folder, reinstall it".to_owned(),
-            );
+            return Err("旧版启动器将此模组安装到了错误的文件夹，请重新安装。".to_owned());
         }
         // shortcut: rule-based legacy diagnosis needs the AssetLayout, which this signature lacks
         let legacy = layout.legacy_mods_dirs();
@@ -977,11 +957,11 @@ pub fn verify(
             .count();
         return if missing == 0 {
             Ok(format!(
-                "ok, {} present",
+                "校验通过，已找到 {}",
                 count_text(entry.files.len(), "file")
             ))
         } else {
-            Err(format!("{} missing", count_text(missing, "file")))
+            Err(format!("缺少 {}", count_text(missing, "file")))
         };
     }
     let mut gone: Vec<String> = Vec::new();
@@ -1007,19 +987,19 @@ pub fn verify(
     }
     if gone.is_empty() && changed.is_empty() {
         let count: usize = entry.file_map.values().map(Vec::len).sum();
-        Ok(format!("ok, {} present", count_text(count, "file")))
+        Ok(format!("校验通过，已找到 {}", count_text(count, "file")))
     } else {
         let mut parts: Vec<String> = Vec::new();
         if !gone.is_empty() {
             parts.push(format!(
-                "{} missing ({})",
+                "缺少 {}（{}）",
                 count_text(gone.len(), "file"),
                 gone.iter().take(2).cloned().collect::<Vec<_>>().join(", ")
             ));
         }
         if !changed.is_empty() {
             parts.push(format!(
-                "{} changed ({})",
+                "有 {}已更改（{}）",
                 count_text(changed.len(), "file"),
                 changed
                     .iter()
@@ -1054,7 +1034,7 @@ pub fn park_mods(local_root: &Path, settings: &Settings, port_id: &str) -> Resul
         let off = append_off(&dir);
         match fs::rename(&dir, &off) {
             Ok(()) => parked.push(off.display().to_string()),
-            Err(error) => failed = Some(format!("{}: {error}", dir.display())),
+            Err(error) => failed = Some(format!("{}：{error}", dir.display())),
         }
     }
     let stored = if parked.is_empty() {
@@ -1071,7 +1051,7 @@ pub fn park_mods(local_root: &Path, settings: &Settings, port_id: &str) -> Resul
         .map_err(|error| error.to_string())?;
     if let Some(error) = failed {
         let _ = unpark_mods(local_root, settings, port_id);
-        return Err(format!("Could not set the mods aside. {error}"));
+        return Err(format!("无法临时移出模组。{error}"));
     }
     Ok(parked.join("\n"))
 }
@@ -1102,12 +1082,8 @@ pub fn unpark_mods(local_root: &Path, settings: &Settings, port_id: &str) -> Res
         let Some(dir) = strip_off(&off) else {
             continue;
         };
-        merge_back(&off, &dir).map_err(|error| {
-            format!(
-                "Could not put the mods back from {}: {error}",
-                off.display()
-            )
-        })?;
+        merge_back(&off, &dir)
+            .map_err(|error| format!("无法从 {} 还原模组：{error}", off.display()))?;
     }
     if recorded.is_some() {
         store::update_state(
@@ -1292,9 +1268,9 @@ fn recorded_port_files(
 
 fn parse_catalogue(text: &str) -> Result<(Value, usize), String> {
     let root: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|error| format!("the catalogue was not valid JSON: {error}"))?;
+        .map_err(|error| format!("模组目录的 JSON 格式无效：{error}"))?;
     let Some(items) = root.get("mods").and_then(Value::as_array) else {
-        return Err("the catalogue carried no mods".to_owned());
+        return Err("目录中没有模组".to_owned());
     };
     let listed = items
         .iter()
@@ -1307,7 +1283,7 @@ fn parse_catalogue(text: &str) -> Result<(Value, usize), String> {
         })
         .count();
     if listed == 0 {
-        return Err("the catalogue carried no mods".to_owned());
+        return Err("目录中没有模组".to_owned());
     }
     Ok((root, listed))
 }
@@ -1564,7 +1540,7 @@ fn family_label(family: &str) -> &'static str {
     match family {
         "larp" => "larp / LarpCity",
         "dilih" => "DILIH",
-        "vodka" => "Vodka, Tequila and Suspect",
+        "vodka" => "Vodka、Tequila 和 Suspect",
         "whiskey" => "Whiskey",
         "minixs" => "MiniXS",
         "shadder" => "SHADDER",
@@ -1572,7 +1548,7 @@ fn family_label(family: &str) -> &'static str {
         "darner" => "Darner",
         "coroq" => "Coroq",
         "pengvin" => "PengVIn",
-        _ => "this port",
+        _ => "此移植版",
     }
 }
 
@@ -1581,12 +1557,9 @@ fn blocked_reason(rule: &ModRule) -> String {
         return rule.note.trim().to_owned();
     }
     match rule.kind.as_str() {
-        "no-release" => "No GitHub release file to download; see the repository.".to_owned(),
-        "external" => {
-            "This is a separate program or installer, not a mod for a port's mods folder."
-                .to_owned()
-        }
-        _ => "This mod has to be installed following its own instructions on GitHub.".to_owned(),
+        "no-release" => "GitHub 上暂无可下载的发行文件，请查看项目仓库。".to_owned(),
+        "external" => "这是独立程序或安装器，无法作为模组放入移植版的 mods 文件夹。".to_owned(),
+        _ => "请按照此模组在 GitHub 上的说明手动安装。".to_owned(),
     }
 }
 
@@ -1618,14 +1591,14 @@ fn read_installed(local_root: &Path) -> Result<Vec<InstalledEntry>, String> {
     if !path.is_file() {
         return Ok(Vec::new());
     }
-    let raw = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let raw = fs::read_to_string(&path).map_err(|error| format!("{}：{error}", path.display()))?;
     let text = raw.trim_start_matches('\u{feff}');
     if text.trim().is_empty() {
         return Ok(Vec::new());
     }
     serde_json::from_str::<Vec<InstalledEntry>>(text).map_err(|error| {
         format!(
-            "{} is not valid installed-mods JSON: {error}",
+            "{} 中的已安装模组数据不符合 JSON 格式：{error}",
             path.display()
         )
     })
@@ -2526,7 +2499,7 @@ fn auto_vise_plan(root: &Path, plan: &mut Vec<PlannedFile>) -> Result<(), String
     }
     if plan.is_empty() || (plugins == 0 && scripts == 0 && content == 0) {
         return Err(
-            "This release does not contain VISE plugins or scripts in a known layout (plugins\\, scripts\\ or .asi/.luau files)."
+            "此版本中找不到符合预期目录结构的 VISE 插件或脚本（plugins\\、scripts\\ 文件夹或 .asi、.luau 文件）。"
                 .to_owned(),
         );
     }
@@ -2585,9 +2558,7 @@ fn add_copy_pattern(
         .collect();
     if !has_wild {
         let Some(first) = matched.first() else {
-            return Err(format!(
-                "The release file '{src}' is missing from the archive."
-            ));
+            return Err(format!("压缩包中缺少发行文件“{src}”。"));
         };
         let to = match rule.to.as_deref() {
             Some(to) if !to.trim().is_empty() => normalize_rel(to),
@@ -2601,7 +2572,7 @@ fn add_copy_pattern(
         return Ok(());
     }
     if matched.is_empty() {
-        return Err(format!("The release carries no files matching '{src}'."));
+        return Err(format!("此版本中没有匹配“{src}”的文件。"));
     }
     let base_dir = wildcard_base(&src);
     for (abs, rel) in matched {
@@ -2642,9 +2613,7 @@ fn apply_variant(
         .map(Path::to_path_buf)
         .unwrap_or_else(|| root.join(src.replace('/', std::path::MAIN_SEPARATOR_STR)));
     if !full.is_file() {
-        return Err(format!(
-            "The release file '{src}' is missing from the archive."
-        ));
+        return Err(format!("压缩包中缺少发行文件“{src}”。"));
     }
     let rel = variant
         .to
@@ -2664,11 +2633,8 @@ fn variant_family_error(rule: &ModRule, family: &str) -> String {
         .keys()
         .map(|key| family_label(key))
         .collect::<Vec<_>>()
-        .join(", ");
-    format!(
-        "This mod is built for {names} only; {} is not one of them.",
-        family_label(family)
-    )
+        .join("、");
+    format!("此模组仅适用于 {names}，不支持 {}。", family_label(family))
 }
 
 fn build_zip_plan(
@@ -2780,7 +2746,7 @@ struct Release {
 fn resolve_release(settings: &Settings, repo: &str) -> Result<Release, String> {
     let repo = repo.trim();
     if repo.is_empty() {
-        return Err("This mod has no repository to download from.".to_owned());
+        return Err("此模组没有可供下载的仓库。".to_owned());
     }
     let url = format!("https://api.github.com/repos/{repo}/releases/latest");
     let request = net::agent(Some(settings))
@@ -2803,16 +2769,16 @@ fn resolve_release(settings: &Settings, repo: &str) -> Result<Release, String> {
                 return newest_test_release(settings, repo);
             }
             return Err(format!(
-                "GitHub returned {code} for {repo}'s latest release."
+                "GitHub 返回状态码 {code}，无法获取 {repo} 的最新版本。"
             ));
         }
-        Err(error) => return Err(format!("{url}: {error}")),
+        Err(error) => return Err(format!("{url}：{error}")),
     };
     let text = response
         .into_string()
-        .map_err(|error| format!("{url}: {error}"))?;
+        .map_err(|error| format!("{url}：{error}"))?;
     let root: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|error| format!("{url}: invalid JSON: {error}"))?;
+        .map_err(|error| format!("{url}：JSON 格式无效：{error}"))?;
     read_release(&root)
 }
 
@@ -2824,7 +2790,7 @@ fn newest_test_release(settings: &Settings, repo: &str) -> Result<Release, Strin
         .flatten()
         .filter(|item| item.get("draft").and_then(Value::as_bool) != Some(true))
         .find_map(|item| read_release(item).ok())
-        .ok_or_else(|| format!("{repo} has no release to download yet."))
+        .ok_or_else(|| format!("{repo} 暂无可下载的发行版本。"))
 }
 
 /// The newest release of a mod that lives on GitLab, Codeberg or another Forgejo site.
@@ -2835,7 +2801,7 @@ fn resolve_other_release(settings: &Settings, module: &ModEntry) -> Result<Relea
         .strip_prefix("https://")
         .and_then(|rest| rest.split('/').next())
         .unwrap_or("");
-    let none = || format!("{} has no release to download yet.", module.name);
+    let none = || format!("{} 暂无可下载的发行版本。", module.name);
     if host == "gitlab.com" {
         let url = format!(
             "https://gitlab.com/api/v4/projects/{}/releases?per_page=5",
@@ -2851,7 +2817,7 @@ fn resolve_other_release(settings: &Settings, module: &ModEntry) -> Result<Relea
     }
     if !matches!(module.forge.as_str(), "codeberg" | "codefloe") || host.is_empty() {
         return Err(format!(
-            "{} is not on a site ViceLauncher can download from. Open its page instead.",
+            "ViceLauncher 不支持从 {} 所在的网站下载，请直接打开项目页面。",
             module.name
         ));
     }
@@ -2917,7 +2883,7 @@ fn read_release(root: &Value) -> Result<Release, String> {
         }
     }
     if assets.is_empty() {
-        return Err("That release has no files to install.".to_owned());
+        return Err("此版本没有可安装的文件。".to_owned());
     }
     Ok(Release { tag, assets })
 }
@@ -2944,19 +2910,19 @@ fn download_with_progress(
             .map(|total| (done as f64 * 100.0 / total as f64).min(100.0));
         let detail = match total.filter(|total| *total > 0) {
             Some(total) => format!(
-                "{name}: {:.1} MB of {:.1} MB",
+                "{name}：{:.1} MB / {:.1} MB",
                 done as f64 / 1_048_576.0,
                 total as f64 / 1_048_576.0
             ),
-            None => format!("{name}: {:.1} MB", done as f64 / 1_048_576.0),
+            None => format!("{name}：{:.1} MB", done as f64 / 1_048_576.0),
         };
         progress.progress(percent, detail);
     })?;
     if crate::virus::wanted(settings) {
-        progress.progress(Some(100.0), format!("{name}: checking for viruses"));
+        progress.progress(Some(100.0), format!("{name}：正在扫描病毒"));
         crate::virus::check_download(dest, name)?;
     }
-    progress.progress(Some(100.0), format!("{name}: done"));
+    progress.progress(Some(100.0), format!("{name}：已完成"));
     Ok(())
 }
 
@@ -2975,7 +2941,7 @@ fn pick_asset<'a>(release: &'a Release, pattern: &str) -> Result<&'a ReleaseAsse
         .collect::<Vec<_>>()
         .join(", ");
     Err(format!(
-        "Release {} has no file matching '{pattern}'. Files: {names}.",
+        "版本 {} 没有匹配“{pattern}”的文件。可用文件：{names}。",
         release.tag
     ))
 }
@@ -2999,7 +2965,7 @@ fn pick_kerosene_asset(release: &Release, family: &str) -> Result<String, String
         .collect::<Vec<_>>()
         .join(", ");
     Err(format!(
-        "Release {} has no {} file; it provides {names}.",
+        "版本 {} 没有 {} 文件。可用文件：{names}。",
         release.tag,
         suffix.trim_start_matches('-')
     ))
@@ -3065,7 +3031,7 @@ fn pick_main_asset(
     };
     ends(&["asi", "dll", "luau"])
         .or_else(|| ends(&["vmod", "7z", "rar"]))
-        .ok_or_else(|| "That release has no zip, dll, asi or luau file to install.".to_owned())
+        .ok_or_else(|| "此版本中没有可安装的 .zip、.dll、.asi 或 .luau 文件。".to_owned())
 }
 
 /// The file for PengVIn: the rule's, or the one that says so in its name.
@@ -3096,7 +3062,7 @@ fn ensure_vise(
     layout: &ModLayout,
     progress: &Reporter,
 ) -> Result<(), String> {
-    progress.progress(None, "Finding the VISE loader release…");
+    progress.progress(None, "正在查找 VISE 加载器的发行版本…");
     let release = resolve_release(settings, "letilav0/VISE")?;
     let name = pick_asset(&release, "VISE-Runner-Bundle-*-windows-x64.zip")?
         .name
@@ -3105,20 +3071,20 @@ fn ensure_vise(
         .assets
         .iter()
         .find(|asset| asset.name.eq_ignore_ascii_case(&name))
-        .ok_or_else(|| format!("Release {} does not carry {name}.", release.tag))?;
+        .ok_or_else(|| format!("版本 {} 未提供 {name}。", release.tag))?;
     let temp = TempDir::new("vice-vise")?;
     let file = temp.path().join(&name);
-    progress.progress(None, format!("Downloading {name}…"));
+    progress.progress(None, format!("正在下载 {name}…"));
     download_with_progress(&asset.url, &file, settings, progress, &name)?;
-    progress.progress(None, format!("Extracting {name}…"));
+    progress.progress(None, format!("正在解压 {name}…"));
     let root = extract_root(&file, temp.path())?;
     let mut plan = Vec::new();
     vise_bundle_plan(&root, &mut plan);
     if plan.is_empty() {
-        return Err("The VISE bundle was empty.".to_owned());
+        return Err("VISE 安装包为空。".to_owned());
     }
     fs::create_dir_all(&layout.vise_dir)
-        .map_err(|error| format!("{}: {error}", layout.vise_dir.display()))?;
+        .map_err(|error| format!("{}：{error}", layout.vise_dir.display()))?;
     let mut map: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let installed = read_installed(local_root)?;
     let previous_index = installed.iter().position(|entry| {
@@ -3153,11 +3119,11 @@ fn ensure_vise(
             continue;
         }
         if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+            fs::create_dir_all(parent).map_err(|error| format!("{}：{error}", parent.display()))?;
         }
         added.note(&target, &layout.vise_dir);
         fs::copy(&item.source, &target).map_err(|error| {
-            format!("{} -> {}: {error}", item.source.display(), target.display())
+            format!("{} → {}：{error}", item.source.display(), target.display())
         })?;
         map.entry("vise".to_owned()).or_default().push(rel);
         keep.insert(key);
@@ -3201,12 +3167,12 @@ fn vice_hook_release(
     temp: &TempDir,
     progress: &Reporter,
 ) -> Result<Vec<(String, PathBuf)>, String> {
-    progress.progress(None, "Finding the ViceHook release…");
+    progress.progress(None, "正在查找 ViceHook 的发行版本…");
     let bundle = net::get_json(VICE_HOOK_BUNDLE, Some(settings))?;
     let url = bundle["zip"]["url"].as_str().unwrap_or("");
     let sha = bundle["zip"]["sha256"].as_str().unwrap_or("");
     if !url.starts_with("https://github.com/0x000NULL/vicehook/releases/") || sha.len() != 64 {
-        return Err("The ViceHook release list has a format this launcher cannot read.".to_owned());
+        return Err("启动器无法读取此格式的 ViceHook 版本列表。".to_owned());
     }
     let file = temp.path().join("vicehook.zip");
     download_with_progress(url, &file, settings, progress, "ViceHook")?;
@@ -3218,7 +3184,7 @@ fn vice_hook_release(
 
 fn vice_hook_files(bundle: &Value, dir: &Path) -> Result<Vec<(String, PathBuf)>, String> {
     if bundle["schema"].as_i64() != Some(1) {
-        return Err("This ViceHook release needs a newer launcher.".to_owned());
+        return Err("此版 ViceHook 需要更新版本的启动器。".to_owned());
     }
     let mut files = Vec::new();
     for entry in bundle["files"].as_array().into_iter().flatten() {
@@ -3233,7 +3199,7 @@ fn vice_hook_files(bundle: &Value, dir: &Path) -> Result<Vec<(String, PathBuf)>,
             || path.split('/').any(|part| part == "..")
             || sha.len() != 64
         {
-            return Err("The ViceHook release lists an unsafe file.".to_owned());
+            return Err("ViceHook 发行列表中包含不安全的文件。".to_owned());
         }
         // The files are at the top of the zip, or in one folder named after it.
         let mut source = dir.join(&path);
@@ -3246,7 +3212,7 @@ fn vice_hook_files(bundle: &Value, dir: &Path) -> Result<Vec<(String, PathBuf)>,
         files.push((name.to_owned(), source));
     }
     if !files.iter().any(|(name, _)| is_vice_hook(name)) {
-        return Err("The ViceHook download did not contain ViceHook.dll.".to_owned());
+        return Err("下载的 ViceHook 安装包中缺少 ViceHook.dll。".to_owned());
     }
     Ok(files)
 }
@@ -3267,11 +3233,11 @@ fn ensure_vice_hook(
 
 /// ViceHook.dll always, and its menu and script files only where the player already has them.
 fn copy_vice_hook(files: &[(String, PathBuf)], mods_dir: &Path) -> Result<(), String> {
-    fs::create_dir_all(mods_dir).map_err(|error| format!("{}: {error}", mods_dir.display()))?;
+    fs::create_dir_all(mods_dir).map_err(|error| format!("{}：{error}", mods_dir.display()))?;
     for (name, source) in files {
         let target = mods_dir.join(name);
         if is_vice_hook(name) || target.is_file() {
-            fs::copy(source, &target).map_err(|error| format!("{}: {error}", target.display()))?;
+            fs::copy(source, &target).map_err(|error| format!("{}：{error}", target.display()))?;
         }
     }
     Ok(())
@@ -3299,12 +3265,12 @@ fn use_newest_vice_hook(
             }
         }
         Err(error) => {
-            progress.log(format!("ViceHook was not updated: {error}"));
+            progress.log(format!("ViceHook 未能更新：{error}"));
             let current = layout.mods_dir.join("ViceHook.dll");
             if current.is_file() {
                 let kept = temp.path().join("kept-ViceHook.dll");
                 fs::copy(&current, &kept)
-                    .map_err(|error| format!("{}: {error}", current.display()))?;
+                    .map_err(|error| format!("{}：{error}", current.display()))?;
                 item.source = kept;
             }
         }
@@ -3317,28 +3283,28 @@ fn ensure_vice_hook_loader(
     layout: &ModLayout,
     progress: &Reporter,
 ) -> Result<(), String> {
-    progress.progress(None, "Finding the ViceHook loader release…");
+    progress.progress(None, "正在查找 ViceHook 加载器的发行版本…");
     let release = resolve_release(settings, "ACDevkit/Kerosene")?;
     let name = pick_kerosene_asset(&release, &layout.family)?;
     let asset = release
         .assets
         .iter()
         .find(|asset| asset.name.eq_ignore_ascii_case(&name))
-        .ok_or_else(|| format!("Release {} does not carry {name}.", release.tag))?;
+        .ok_or_else(|| format!("版本 {} 未提供 {name}。", release.tag))?;
     let temp = TempDir::new("vice-hook-l")?;
     let file = temp.path().join(&name);
-    progress.progress(None, format!("Downloading {name}…"));
+    progress.progress(None, format!("正在下载 {name}…"));
     download_with_progress(&asset.url, &file, settings, progress, &name)?;
-    progress.progress(None, format!("Extracting {name}…"));
+    progress.progress(None, format!("正在解压 {name}…"));
     let root = extract_root(&file, temp.path())?;
     let loader = root.join("bin").join("xinput1_4.dll");
     if loader.is_file()
         && let Some(loader_dir) = &layout.loader_dir
     {
         fs::create_dir_all(loader_dir)
-            .map_err(|error| format!("{}: {error}", loader_dir.display()))?;
+            .map_err(|error| format!("{}：{error}", loader_dir.display()))?;
         fs::copy(&loader, loader_dir.join("xinput1_4.dll"))
-            .map_err(|error| format!("{}: {error}", loader.display()))?;
+            .map_err(|error| format!("{}：{error}", loader.display()))?;
     }
     Ok(())
 }
@@ -3373,7 +3339,7 @@ impl TempDir {
             .map(|span| span.as_nanos())
             .unwrap_or(0);
         let dir = std::env::temp_dir().join(format!("{prefix}-{}-{nanos}", std::process::id()));
-        fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+        fs::create_dir_all(&dir).map_err(|error| format!("{}：{error}", dir.display()))?;
         Ok(Self(dir))
     }
 
@@ -3390,31 +3356,28 @@ impl Drop for TempDir {
 
 fn extract_zip(zip_path: &Path, dest: &Path) -> Result<(), String> {
     let file =
-        fs::File::open(zip_path).map_err(|error| format!("{}: {error}", zip_path.display()))?;
+        fs::File::open(zip_path).map_err(|error| format!("{}：{error}", zip_path.display()))?;
     let mut archive =
-        zip::ZipArchive::new(file).map_err(|error| format!("{}: {error}", zip_path.display()))?;
+        zip::ZipArchive::new(file).map_err(|error| format!("{}：{error}", zip_path.display()))?;
     for index in 0..archive.len() {
         let mut entry = archive
             .by_index(index)
-            .map_err(|error| format!("{}: {error}", zip_path.display()))?;
+            .map_err(|error| format!("{}：{error}", zip_path.display()))?;
         let Some(rel) = store::safe_zip_path(entry.name()) else {
-            return Err(format!(
-                "The archive carries an unsafe file path: {}",
-                entry.name()
-            ));
+            return Err(format!("压缩包中包含不安全的文件路径：{}", entry.name()));
         };
         let out = dest.join(rel);
         if entry.is_dir() {
-            fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
+            fs::create_dir_all(&out).map_err(|error| format!("{}：{error}", out.display()))?;
         } else {
             if let Some(parent) = out.parent() {
                 fs::create_dir_all(parent)
-                    .map_err(|error| format!("{}: {error}", parent.display()))?;
+                    .map_err(|error| format!("{}：{error}", parent.display()))?;
             }
             let mut target =
-                fs::File::create(&out).map_err(|error| format!("{}: {error}", out.display()))?;
+                fs::File::create(&out).map_err(|error| format!("{}：{error}", out.display()))?;
             io::copy(&mut entry, &mut target)
-                .map_err(|error| format!("{}: {error}", out.display()))?;
+                .map_err(|error| format!("{}：{error}", out.display()))?;
         }
     }
     Ok(())
@@ -3426,7 +3389,7 @@ fn extract_root(zip_path: &Path, temp: &Path) -> Result<PathBuf, String> {
     if x.is_dir() {
         let _ = fs::remove_dir_all(&x);
     }
-    fs::create_dir_all(&x).map_err(|error| format!("{}: {error}", x.display()))?;
+    fs::create_dir_all(&x).map_err(|error| format!("{}：{error}", x.display()))?;
     if has_ext(zip_path, &["zip", "vmod"]) {
         extract_zip(zip_path, &x)?;
     } else {
@@ -3466,7 +3429,7 @@ fn same_path(a: &Path, b: &Path) -> bool {
 }
 
 fn file_sha256(path: &Path) -> Result<String, String> {
-    let bytes = fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let bytes = fs::read(path).map_err(|error| format!("{}：{error}", path.display()))?;
     let digest = Sha256::digest(&bytes);
     let mut out = String::with_capacity(64);
     for byte in digest {
@@ -3758,7 +3721,7 @@ mod tests {
         write(&empty, "readme.md", "r");
         let mut plan = Vec::new();
         let error = auto_vise_plan(&empty, &mut plan).unwrap_err();
-        assert!(error.contains("VISE plugins or scripts"));
+        assert!(error.contains("VISE 插件或脚本"));
         let _ = fs::remove_dir_all(root);
         let _ = fs::remove_dir_all(flat);
         let _ = fs::remove_dir_all(vise);
@@ -3826,7 +3789,7 @@ mod tests {
             &mut Vec::new(),
         )
         .unwrap_err();
-        assert!(missing.contains("missing from the archive"));
+        assert!(missing.contains("压缩包中缺少发行文件"));
 
         let mut variants = BTreeMap::new();
         variants.insert(
@@ -3867,11 +3830,11 @@ mod tests {
         assert_eq!(plan[0].rel, "vicki-mod.dll");
 
         let error = apply_variant(&rule, "larp", &root, &mut Vec::new(), None).unwrap_err();
-        assert!(error.contains("missing from the archive"));
+        assert!(error.contains("压缩包中缺少发行文件"));
         let error = apply_variant(&rule, "darner", &root, &mut Vec::new(), None).unwrap_err();
-        assert!(error.contains("This mod is built for"));
-        assert!(error.contains("larp / LarpCity, Vodka"));
-        assert!(error.contains("Darner is not one of them"));
+        assert!(error.contains("此模组仅适用于"));
+        assert!(error.contains("larp / LarpCity、Vodka"));
+        assert!(error.contains("不支持 Darner"));
 
         // Kerosene package plan: mods folder plus top-level bin loader files.
         let kerosene = temp_root("kero");
@@ -3947,11 +3910,11 @@ mod tests {
         };
         assert_eq!(
             blocked_reason(&bare),
-            "No GitHub release file to download; see the repository."
+            "GitHub 上暂无可下载的发行文件，请查看项目仓库。"
         );
         assert_eq!(family_label("larp"), "larp / LarpCity");
         assert_eq!(family_label("victory"), "VIctory");
-        assert_eq!(family_label("unknown"), "this port");
+        assert_eq!(family_label("unknown"), "此移植版");
     }
 
     #[test]
@@ -4008,7 +3971,7 @@ mod tests {
             }],
         };
         let error = pick_kerosene_asset(&only_docs, "larp").unwrap_err();
-        assert!(error.contains("no larp.zip file"));
+        assert!(error.contains("没有 larp.zip 文件"));
         assert!(error.contains("notes.pdf"));
         assert!(pick_asset(&only_docs, "*.zip").is_err());
 
@@ -4064,7 +4027,7 @@ mod tests {
         );
         assert_eq!(
             pick_main_asset(&only_docs, None, "larp").unwrap_err(),
-            "That release has no zip, dll, asi or luau file to install."
+            "此版本中没有可安装的 .zip、.dll、.asi 或 .luau 文件。"
         );
 
         let variants = ModRule {
@@ -4085,7 +4048,7 @@ mod tests {
         assert!(
             pick_main_asset(&release, Some(&variants), "larp")
                 .unwrap_err()
-                .contains("built for")
+                .contains("仅适用于")
         );
     }
 
@@ -4222,8 +4185,8 @@ mod tests {
             &progress,
         )
         .unwrap();
-        assert!(summary.contains("1 file added"));
-        assert!(summary.contains("(custom)"));
+        assert!(summary.contains("已添加 1 个文件"), "{summary}");
+        assert!(summary.contains("（自定义）"), "{summary}");
         let layout = ModLayout::for_port(&local, &settings, "cnf");
         assert_eq!(
             fs::read_to_string(layout.mods_dir.join("Loose.asi")).unwrap(),
@@ -4244,7 +4207,7 @@ mod tests {
             &local, &settings, None, "cnf", &zip_path, "My Mod", &progress,
         )
         .unwrap();
-        assert!(summary.contains("2 files added"), "{summary}");
+        assert!(summary.contains("已添加 2 个文件"), "{summary}");
         assert!(layout.mods_dir.join("mod.dll").is_file());
         assert_eq!(
             fs::read_to_string(layout.mods_dir.join("data/a.bin")).unwrap(),
@@ -4269,7 +4232,7 @@ mod tests {
         assert!(
             verify(&local, &settings, "cnf", "custom-mymod")
                 .unwrap()
-                .contains("ok")
+                .contains("校验通过")
         );
         assert!(verify(&local, &settings, "cnf", "missing").is_err());
 
@@ -4280,8 +4243,8 @@ mod tests {
             &local, &settings, None, "cnf", &other_zip, "Other", &progress,
         )
         .unwrap();
-        assert!(summary.contains("1 file added"), "{summary}");
-        assert!(summary.contains("1 file owned by another mod"), "{summary}");
+        assert!(summary.contains("已添加 1 个文件"), "{summary}");
+        assert!(summary.contains("1 个文件属于其他模组"), "{summary}");
         assert_eq!(
             fs::read_to_string(layout.mods_dir.join("mod.dll")).unwrap(),
             "dll"
@@ -4290,7 +4253,7 @@ mod tests {
 
         // Removing the first mod removes only its files and cleans its empty folders.
         let summary = remove(&local, &settings, "cnf", "custom-mymod", &progress).unwrap();
-        assert_eq!(summary, "Removed 2 files");
+        assert_eq!(summary, "已移除 2 个文件");
         assert!(!layout.mods_dir.join("mod.dll").exists());
         assert!(!layout.mods_dir.join("data").exists());
         assert!(layout.mods_dir.join("extra.dll").is_file());
@@ -4298,19 +4261,19 @@ mod tests {
         assert!(
             verify(&local, &settings, "cnf", "custom-other")
                 .unwrap()
-                .contains("ok")
+                .contains("校验通过")
         );
 
         // Removing an absent mod reports zero.
         assert_eq!(
             remove(&local, &settings, "cnf", "nope", &progress).unwrap(),
-            "Removed 0 files"
+            "已移除 0 个文件"
         );
 
         // Missing file detection and optional recorded hashes.
         fs::remove_file(layout.mods_dir.join("extra.dll")).unwrap();
         let error = verify(&local, &settings, "cnf", "custom-other").unwrap_err();
-        assert!(error.contains("1 file missing"), "{error}");
+        assert!(error.contains("缺少 1 个文件"), "{error}");
 
         let mut entries = read_installed(&local).unwrap();
         let hash = file_sha256(&loose).unwrap();
@@ -4319,7 +4282,7 @@ mod tests {
         assert!(verify(&local, &settings, "cnf", "custom-loose").is_ok());
         fs::write(layout.mods_dir.join("Loose.asi"), "tampered").unwrap();
         let error = verify(&local, &settings, "cnf", "custom-loose").unwrap_err();
-        assert!(error.contains("1 file changed"), "{error}");
+        assert!(error.contains("1 个文件已更改"), "{error}");
 
         let _ = fs::remove_dir_all(local);
         let _ = fs::remove_dir_all(source_dir);
@@ -4511,10 +4474,10 @@ mod tests {
         assert_eq!(error, "Use the installer.");
         let error =
             install(&local, &settings, Some(&layout), "cnf", "tool", &progress).unwrap_err();
-        assert!(error.contains("not a mod that drops into a port's mods folder"));
+        assert!(error.contains("无法作为模组放入移植版的 mods 文件夹"));
         let error =
             install(&local, &settings, Some(&layout), "cnf", "nope", &progress).unwrap_err();
-        assert!(error.contains("not in the mod catalogue"));
+        assert!(error.contains("模组目录中找不到"));
         let error = install(
             &local,
             &settings,
@@ -4541,7 +4504,7 @@ mod tests {
             &progress,
         )
         .unwrap_err();
-        assert!(error.contains("built for Vodka, Tequila and Suspect only"));
+        assert!(error.contains("仅适用于 Vodka、Tequila 和 Suspect"));
         assert!(error.contains("larp / LarpCity"));
 
         let _ = fs::remove_dir_all(local);
