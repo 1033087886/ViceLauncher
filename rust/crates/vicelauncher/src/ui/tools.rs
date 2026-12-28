@@ -2,6 +2,7 @@
 //! after what the person wants to get done.
 use super::pad::PadFocusExt;
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Stateful, div, px, rgb, svg};
 

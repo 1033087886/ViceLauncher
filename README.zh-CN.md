@@ -24,7 +24,7 @@
   <a href="#疑难解答">帮助</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> &middot; <strong>简体中文</strong></p>
+<p align="center"><a href="README.md">English</a> &middot; <a href="README.de.md">Deutsch</a> &middot; <a href="README.es.md">Español</a> &middot; <a href="README.fr.md">Français</a> &middot; <a href="README.pt.md">Português</a> &middot; <a href="README.ru.md">Русский</a> &middot; <strong>简体中文</strong></p>
 
 <p align="center"><img src="screenshots/play.png" alt="Play 标签页，显示推荐的移植版、已安装的移植版和 Vice Board" width="900"></p>
 
@@ -33,7 +33,7 @@
 > 而不是复制。
 
 > [!NOTE]
-> 启动器界面目前仅有英文，因此下文中的按钮和页面名称保留英文。如有出入，以[英文版](README.md)为准。
+> 3.0.6 之后的版本可在首个设置页面或 Settings 的 Appearance 中将启动器切换为简体中文。3.0.6 及更早版本仅有英文，因此下文中的按钮和页面名称保留英文。如有出入，以[英文版](README.md)为准。
 
 ## 用 Rust 打造
 

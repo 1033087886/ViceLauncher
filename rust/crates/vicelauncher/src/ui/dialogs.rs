@@ -1,6 +1,7 @@
 //! Modal dialogs: prompts, confirms and review forms drawn over the main window.
 use super::pad::PadFocusExt;
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, FontWeight, Role, SharedString, div, px, rgb};
 

@@ -1,4 +1,5 @@
 use super::super::pad::PadFocusExt;
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Context, Div, FontWeight, PathBuilder, Role, SharedString, Stateful, Styled,

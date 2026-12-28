@@ -1,6 +1,7 @@
 //! The page of first-run setup that shows what the launcher can do: one card for each feature, with
 //! a small working picture of it drawn from the same parts as the real pages.
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{AnyElement, Div, FontWeight, SharedString, div, px, relative, rgb, svg};
 use vl_core::controller::{ControllerKind, InputId, PadState};
@@ -15,7 +16,7 @@ pub(super) fn render(updated: bool, p: &Palette) -> AnyElement {
     let new = vec![
         card(
             "Any controller, by itself",
-            "PS5, PS4, Xbox, Switch, Steam, 8BitDo and other controllers are found and ready to use.",
+            "PS5, PS4, Xbox, Switch, Steam and other controllers are found and ready to use.",
             pad(p),
             p,
         ),

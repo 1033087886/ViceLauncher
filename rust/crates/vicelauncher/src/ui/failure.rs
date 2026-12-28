@@ -1,6 +1,7 @@
 //! The error screen: what happened, newer versions to try first, fixes, and only then a report.
 use super::pad::PadFocusExt;
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, FontWeight, SharedString, div, px, rgb, svg};
 use vl_services::failure as svc;

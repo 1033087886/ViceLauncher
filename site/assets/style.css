@@ -266,7 +266,7 @@ details.ask p { color: var(--mid); margin-top: 8px; max-width: 72ch; }
 
 footer { border-top: 1px solid var(--soft); padding: 28px 0 40px; color: var(--dim); font-size: 13px; }
 footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 24px; justify-content: space-between; }
-footer nav { flex: none; overflow: visible; flex-wrap: wrap; gap: 4px 18px; }
+footer nav { flex: 0 1 auto; overflow: visible; flex-wrap: wrap; gap: 4px 18px; }
 footer nav a { padding: 0; border: 0; font-size: 13px; }
 
 /* ---------------------------------------------------------------- small screens */

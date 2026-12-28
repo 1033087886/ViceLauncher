@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, FontWeight, ObjectFit, SharedString, div, img, px, rgb};
 use vl_services::board::SessionShot;

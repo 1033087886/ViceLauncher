@@ -1,6 +1,7 @@
 //! Real dropdown controls: the field opens a menu so any option can be picked directly.
 use super::pad::PadFocusExt;
 
+use crate::ui::language::{LANGUAGES, ParentElement, index_of};
 use gpui::prelude::*;
 use gpui::{
     Anchor, AnchoredPositionMode, Context, Div, FontWeight, MouseButton, Role, SharedString,
@@ -31,6 +32,31 @@ pub fn choice(
         .when(open, |this| this.border_color(rgb(p.accent)))
         .hover(|style| style.border_color(rgb(p.muted)));
     choice_on(app, id, width, field, aria_label, options, p, cx, on_pick)
+}
+
+/// The language of the launcher, each under its own name.
+pub fn language(
+    app: &LauncherApp,
+    id: &'static str,
+    p: &Palette,
+    cx: &mut Context<LauncherApp>,
+) -> Div {
+    let current = index_of(app.snapshot.settings.string("language"));
+    choice(
+        app,
+        id,
+        180.0,
+        LANGUAGES[current].1,
+        "Language",
+        LANGUAGES
+            .iter()
+            .enumerate()
+            .map(|(index, (_, name, _))| ((*name).to_owned(), index == current))
+            .collect(),
+        p,
+        cx,
+        |this, index, cx| this.set_setting("language", LANGUAGES[index].0.into(), cx),
+    )
 }
 
 /// The same menu on a trigger of the caller's own.

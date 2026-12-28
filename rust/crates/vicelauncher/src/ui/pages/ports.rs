@@ -1,4 +1,5 @@
 use super::super::pad::PadFocusExt;
+use crate::ui::language::{ParentElement, as_is};
 use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, Context, Div, FontWeight, MouseButton, PathBuilder,
@@ -53,7 +54,7 @@ fn about_list(title: &'static str, items: &[String], color: u32, p: &Palette) ->
                         .text_size(px(13.0))
                         .line_height(px(18.0))
                         .text_color(rgb(p.text))
-                        .child(line.clone()),
+                        .child(as_is(line.clone())),
                 ),
         );
     }
@@ -2786,7 +2787,7 @@ fn render_detail(
                 .line_height(px(19.0))
                 .text_size(px(13.0))
                 .text_color(rgb(p.text))
-                .child(summary.clone()),
+                .child(as_is(summary.clone())),
         );
     }
     if !pros.is_empty() || !cons.is_empty() {
@@ -2961,7 +2962,7 @@ fn render_detail(
                     .max_w(px(720.0))
                     .text_size(px(11.0))
                     .text_color(rgb(p.muted))
-                    .child(recipe_notes.to_owned()),
+                    .child(as_is(recipe_notes.to_owned())),
             );
         }
     } else {

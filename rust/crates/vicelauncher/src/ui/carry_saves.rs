@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Context, Div, FontWeight, Role, SharedString, div, img, px, relative, rgb, svg,
@@ -224,18 +225,18 @@ impl LauncherApp {
 fn done_text(done: &carry_saves::Carried) -> String {
     let mut parts = Vec::new();
     if done.now > 0 {
-        let have = if done.now == 1 { "has" } else { "have" };
-        parts.push(format!(
-            "{} {have} these saves now.",
-            count_text(done.now, "port")
-        ));
+        let ports = count_text(done.now, "port");
+        parts.push(match done.now {
+            1 => format!("{ports} has these saves now."),
+            _ => format!("{ports} have these saves now."),
+        });
     }
     if done.later > 0 {
-        let get = if done.later == 1 { "gets" } else { "get" };
-        parts.push(format!(
-            "{} {get} them the first time you press Play.",
-            count_text(done.later, "port")
-        ));
+        let ports = count_text(done.later, "port");
+        parts.push(match done.later {
+            1 => format!("{ports} gets them the first time you press Play."),
+            _ => format!("{ports} get them the first time you press Play."),
+        });
     }
     if !done.failed.is_empty() {
         parts.push(format!("Not copied: {}", done.failed.join(" ")));

@@ -5,6 +5,7 @@ use super::pad::PadFocusExt;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, FontWeight, Role, SharedString, Stateful, div, px, rgb, svg};
 use vl_core::count_text;

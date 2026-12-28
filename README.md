@@ -24,7 +24,7 @@
   <a href="#troubleshooting">Help</a>
 </p>
 
-<p align="center"><strong>English</strong> &middot; <a href="README.zh-CN.md">简体中文</a></p>
+<p align="center"><strong>English</strong> &middot; <a href="README.de.md">Deutsch</a> &middot; <a href="README.es.md">Español</a> &middot; <a href="README.fr.md">Français</a> &middot; <a href="README.pt.md">Português</a> &middot; <a href="README.ru.md">Русский</a> &middot; <a href="README.zh-CN.md">简体中文</a></p>
 
 <p align="center"><img src="screenshots/play.png" alt="The Play tab, with a recommended port, your installed ports and the Vice Board" width="900"></p>
 

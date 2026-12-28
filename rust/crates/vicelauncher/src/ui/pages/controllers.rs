@@ -1,6 +1,7 @@
 //! Controllers tab: live tester, buttons, sticks, mouse, profiles and setup.
 use super::super::pad::PadFocusExt;
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, FontWeight, Role, SharedString, div, px, rgb, svg};
 
@@ -1914,7 +1915,7 @@ fn search_line(app: &LauncherApp, p: &Palette) -> Div {
 }
 
 /// How to put each kind of controller in pairing mode.
-const PAIR_STEPS: [(&str, &str); 7] = [
+const PAIR_STEPS: [(&str, &str); 6] = [
     (
         "PS5",
         "Hold Create and the PS button until the light bar flashes.",
@@ -1936,12 +1937,8 @@ const PAIR_STEPS: [(&str, &str); 7] = [
         "Plug it in, or use its puck or receiver. For Bluetooth, switch it on with Steam, B and R1 held, or Steam and Y on the one from 2015.",
     ),
     (
-        "8BitDo",
-        "Use its X (Xbox), D or S (Switch) mode, then hold the pair button until its lights blink. X is the best one on Windows.",
-    ),
-    (
         "Others",
-        "Hold the pairing button named in its manual until its light flashes, then press any button once.",
+        "Hold the pairing button named in its manual until its light flashes, then press any button once. If it has an X, D and S mode, X is the best one on Windows.",
     ),
 ];
 

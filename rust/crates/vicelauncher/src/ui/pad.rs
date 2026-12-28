@@ -3,6 +3,7 @@
 //! measured during paint and can be reached with a controller.
 
 use super::palette::Palette;
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{
     App, Bounds, Div, ElementId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,

@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, px, rgb, rgba, svg};
 use serde_json::json;

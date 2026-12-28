@@ -2,7 +2,8 @@
    {0} and {1} there stand for numbers and names. A text without a translation stays English. */
 "use strict";
 const VB_LANGUAGE = (() => {
-  const KNOWN = { en: "English", "zh-CN": "简体中文" };
+  const KNOWN = { en: "English", de: "Deutsch", es: "Español", fr: "Français", pt: "Português", ru: "Русский", "zh-CN": "简体中文" };
+  const MARKS = [" · ", ". ", ", ", ": "];
   const ATTRIBUTES = ["title", "aria-label", "placeholder", "alt"];
 
   /* From { group: { english: translated } } to a function that translates one text. */
@@ -18,7 +19,7 @@ const VB_LANGUAGE = (() => {
       const order = [];
       const source = from.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{(\d)\}/g, (_, i) => { order.push(i); return "(.+?)"; });
       const letters = from.replace(/\{\d\}|[^a-z]/gi, "").length;
-      patterns.push({ test: new RegExp("^" + source + "$"), order, to, letters });
+      patterns.push({ test: new RegExp("^" + source + "$"), order, to, letters, marked: MARKS.some((m) => from.includes(m)) });
     }
     patterns.sort((a, b) => b.letters - a.letters);
 
@@ -29,18 +30,21 @@ const VB_LANGUAGE = (() => {
       for (const p of patterns) {
         const hit = p.test.exec(text);
         if (!hit) continue;
+        /* "{0} h ago" must not take in the part before a comma: "For NVIDIA, last review 2 h ago". */
+        if (p.letters < 9 && !p.marked && hit.slice(1).some((v) => MARKS.some((m) => v.includes(m)))) continue;
         const values = {};
         let sure = p.letters >= 6;
         p.order.forEach((i, k) => {
           values[i] = find(hit[k + 1], depth + 1);
-          sure ||= /\d/.test(hit[k + 1]) || values[i] !== hit[k + 1];
+          sure ||= (hit[k + 1].length < 40 && /\d/.test(hit[k + 1])) || values[i] !== hit[k + 1];
         });
         /* "{0} to {1}" also fits ordinary sentences, such as what a mod says about itself. */
-        if (sure) return p.to.replace(/\{(\d)\}/g, (_, i) => values[i] ?? "");
+        /* A shortened month brings its own full stop: "27. Dez." */
+        if (sure) return p.to.replace(/\{(\d)\}/g, (_, i) => values[i] ?? "").replace(/\.\.(?=\s|$)/g, ".");
       }
       const stop = exact.get(text + ".");
       if (stop !== undefined) return stop.replace(/[.。]$/, "");
-      const mark = [" · ", ". ", ", ", ": "].find((m) => text.includes(m));
+      const mark = MARKS.find((m) => text.includes(m));
       return mark ? text.split(mark).map((part) => find(part, depth + 1)).join(mark) : text;
     }
     return (text) => {

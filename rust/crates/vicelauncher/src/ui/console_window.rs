@@ -6,6 +6,7 @@ use std::time::Duration;
 /// Only Windows tells how busy the graphics card is so far.
 const CARD_MEASURED: bool = cfg!(target_os = "windows");
 
+use crate::ui::language::{ParentElement, as_is};
 use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, Context, Div, FontWeight, PathBuilder, Render,
@@ -892,7 +893,12 @@ impl Render for ConsoleView {
                     } else {
                         snap.lines
                             .iter()
-                            .map(|line| div().w_full().whitespace_normal().child(line.clone()))
+                            .map(|line| {
+                                div()
+                                    .w_full()
+                                    .whitespace_normal()
+                                    .child(as_is(line.clone()))
+                            })
                             .collect()
                     }),
             );

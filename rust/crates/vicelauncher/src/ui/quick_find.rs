@@ -1,6 +1,7 @@
 //! Finding things by typing: the Ctrl+K window, and the list of settings it shares with Settings.
 
 use super::pad::PadFocusExt;
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, FontWeight, KeyDownEvent, Role, SharedString, div, px, rgb, svg};
 
@@ -13,7 +14,7 @@ use super::widgets;
 const MOST: usize = 9;
 
 /// Every setting by the words on its row, the page it is on, and other words people try.
-pub const SETTINGS: [(&str, SettingsPage, &str); 36] = [
+pub const SETTINGS: [(&str, SettingsPage, &str); 37] = [
     ("Game folder", SettingsPage::General, "gta vi path location"),
     (
         "Ports folder",
@@ -65,6 +66,11 @@ pub const SETTINGS: [(&str, SettingsPage, &str); 36] = [
         "Anonymous sharing",
         SettingsPage::General,
         "privacy vice board reviews data",
+    ),
+    (
+        "Language",
+        SettingsPage::Appearance,
+        "translation english deutsch german español spanish français french português portuguese русский russian chinese 中文 语言",
     ),
     (
         "Theme",
@@ -162,8 +168,8 @@ pub const SETTINGS: [(&str, SettingsPage, &str); 36] = [
 
 /// How well `text` answers `query`; every word has to be somewhere in it.
 pub fn rank(query: &str, title: &str, extra: &str) -> Option<u32> {
+    let extra = format!("{extra} {}", super::language::say(title)).to_lowercase();
     let title = title.to_lowercase();
-    let extra = extra.to_lowercase();
     query
         .to_lowercase()
         .split_whitespace()

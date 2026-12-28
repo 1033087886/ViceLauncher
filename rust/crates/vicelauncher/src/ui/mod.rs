@@ -17,6 +17,7 @@ pub mod find_ports;
 pub mod fonts;
 pub mod glow_assets;
 pub mod icons;
+pub mod language;
 pub mod lifecycle;
 mod mcp_tools;
 pub mod mod_settings;

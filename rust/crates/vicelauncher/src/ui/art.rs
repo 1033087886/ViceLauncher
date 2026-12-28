@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{
     Div, FontWeight, ObjectFit, PathBuilder, RenderImage, canvas, div, img, linear_color_stop,

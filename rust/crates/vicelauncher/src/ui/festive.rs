@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, BorderStyle, Bounds, Corners, Edges, PathBuilder,

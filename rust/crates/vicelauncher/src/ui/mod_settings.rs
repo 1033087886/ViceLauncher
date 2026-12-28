@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{Context, Div, FontWeight, Role, SharedString, div, px, rgb};
 use vl_services::mod_info::{self, ModSetting};

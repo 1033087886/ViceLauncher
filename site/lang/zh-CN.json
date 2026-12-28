@@ -611,7 +611,10 @@
     "Water": "水面",
     "Characters": "角色",
     "Sky": "天空",
-    "Vehicles": "车辆"
+    "Vehicles": "车辆",
+    "For NVIDIA": "适用于 NVIDIA",
+    "For AMD": "适用于 AMD",
+    "For Intel": "适用于 Intel"
   },
   "reviews.js": {
     "No review matches. Take a filter away to see more.": "没有匹配的评测。请减少筛选条件。",

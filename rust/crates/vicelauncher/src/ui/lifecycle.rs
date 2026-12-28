@@ -148,10 +148,7 @@ impl LauncherApp {
             if let Some(tray) = &self.tray {
                 vl_platform::desktop::set_window_visible(handle, false);
                 self.hidden_to_tray = true;
-                tray.notify(
-                    "ViceLauncher is still running",
-                    "Updates keep checking in the background. Open it from this icon, or choose Exit.",
-                );
+                tray.notify(&super::language::say("ViceLauncher is still running"), &super::language::say("Updates keep checking in the background. Open it from this icon, or choose Exit."));
                 return false;
             }
         }
@@ -223,7 +220,7 @@ impl LauncherApp {
         if let Some((title, body)) = notice {
             self.ensure_tray();
             if let Some(tray) = &self.tray {
-                tray.notify(&title, &body);
+                tray.notify(&super::language::say(&title), &super::language::say(&body));
             }
         }
     }

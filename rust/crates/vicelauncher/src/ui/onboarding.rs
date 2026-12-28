@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, Context, Div, FontWeight, KeyDownEvent, Role,
@@ -902,7 +903,7 @@ const HIGHLIGHTS: [(&str, &str, &str); 3] = [
     (
         "icons/controller.svg",
         "Your controller",
-        "PS5, PS4, Xbox, Switch, Steam, 8BitDo and other controllers connect by themselves, with every button yours to change.",
+        "PS5, PS4, Xbox, Switch, Steam and other controllers connect by themselves, with every button yours to change.",
     ),
 ];
 
@@ -910,7 +911,7 @@ const UPDATE_HIGHLIGHTS: [(&str, &str, &str); 3] = [
     (
         "icons/controller.svg",
         "Controllers",
-        "PS5, PS4, Xbox, Switch, Steam, 8BitDo and other controllers connect by themselves, with every button yours to change.",
+        "PS5, PS4, Xbox, Switch, Steam and other controllers connect by themselves, with every button yours to change.",
     ),
     (
         "icons/save.svg",
@@ -1096,7 +1097,8 @@ fn welcome_page(
             )
             .on_click(cx.listener(|this, _, _, cx| this.onboarding_skip_setup(cx)))
             .pad_focus(),
-        );
+        )
+        .child(super::dropdown::language(app, "onboarding-language", p, cx));
     div()
         .flex_1()
         .min_w(px(0.0))
@@ -2981,7 +2983,7 @@ impl LauncherApp {
         }
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let mut dialog = rfd::AsyncFileDialog::new().set_title(title);
+            let mut dialog = rfd::AsyncFileDialog::new().set_title(super::language::say(&title));
             if let Some(path) = start.as_deref() {
                 dialog = dialog.set_directory(path);
             }

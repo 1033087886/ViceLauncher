@@ -1,3 +1,4 @@
+use crate::ui::language::{ParentElement, as_is};
 use gpui::prelude::*;
 use gpui::{
     Animation, AnimationElement, AnimationExt as _, AnimationPhase, AnyElement, BoxShadow, Div,
@@ -1197,7 +1198,7 @@ pub fn text_with_caret(
     let anim_id = anim_id.into();
     let chars: Vec<char> = text.chars().collect();
     if !active {
-        return div().child(text.to_owned());
+        return div().child(as_is(text.to_owned()));
     }
     let cursor = cursor.min(chars.len());
     let caret_height = (font_size * 1.12).max(10.0);
@@ -1207,11 +1208,11 @@ pub fn text_with_caret(
         let after: String = chars[cursor..].iter().collect();
         let mut row = div().flex().items_center();
         if !before.is_empty() {
-            row = row.child(div().flex_none().whitespace_nowrap().child(before));
+            row = row.child(div().flex_none().whitespace_nowrap().child(as_is(before)));
         }
         row = row.child(blinking_caret(caret_id, caret_height, p, reduce_motion));
         if !after.is_empty() {
-            row = row.child(div().flex_none().whitespace_nowrap().child(after));
+            row = row.child(div().flex_none().whitespace_nowrap().child(as_is(after)));
         }
         return row;
     }
@@ -1237,7 +1238,7 @@ pub fn text_with_caret(
             let before: String = chars[line_start..line_start + offset].iter().collect();
             let after: String = chars[line_start + offset..line_end].iter().collect();
             if !before.is_empty() {
-                row = row.child(div().flex_none().whitespace_nowrap().child(before));
+                row = row.child(div().flex_none().whitespace_nowrap().child(as_is(before)));
             }
             row = row.child(blinking_caret(
                 caret_id.clone(),
@@ -1246,12 +1247,17 @@ pub fn text_with_caret(
                 reduce_motion,
             ));
             if !after.is_empty() {
-                row = row.child(div().flex_none().whitespace_nowrap().child(after));
+                row = row.child(div().flex_none().whitespace_nowrap().child(as_is(after)));
             }
         } else {
             let line_text: String = chars[line_start..line_end].iter().collect();
             if !line_text.is_empty() {
-                row = row.child(div().flex_none().whitespace_nowrap().child(line_text));
+                row = row.child(
+                    div()
+                        .flex_none()
+                        .whitespace_nowrap()
+                        .child(as_is(line_text)),
+                );
             }
         }
         col = col.child(row);
@@ -1272,7 +1278,7 @@ pub fn single_line_with_caret(
     reduce_motion: bool,
 ) -> Div {
     if !active {
-        return div().child(text.to_owned());
+        return div().child(as_is(text.to_owned()));
     }
     let (shown, cursor) = caret_window(text, cursor, max_chars);
     text_with_caret(anim_id, &shown, cursor, true, font_size, p, reduce_motion)

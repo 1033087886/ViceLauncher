@@ -1,6 +1,7 @@
 //! The Buttons page: every button on the controller and what the game gets for it.
 use super::pad::PadFocusExt;
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, FontWeight, Role, SharedString, Stateful, div, px, rgb, svg};
 

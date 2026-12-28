@@ -1,4 +1,5 @@
 use super::super::pad::PadFocusExt;
+use crate::ui::language::{ParentElement, as_is};
 use gpui::prelude::*;
 use gpui::{
     AnimationExt as _, AnyElement, Context, Div, FontWeight, Img, IntoElement, ObjectFit, Role,
@@ -657,7 +658,7 @@ fn spotlight(
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
                         .truncate()
-                        .child(entry.name.clone()),
+                        .child(as_is(entry.name.clone())),
                 )
                 .child(
                     div()
@@ -667,7 +668,7 @@ fn spotlight(
                         .overflow_hidden()
                         .text_size(px(13.0))
                         .text_color(rgb(p.tab))
-                        .child(entry.blurb().to_owned()),
+                        .child(as_is(entry.blurb().to_owned())),
                 )
                 .child(
                     div()
@@ -757,7 +758,7 @@ fn mod_card(
                         .text_size(px(16.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
-                        .child(entry.name.clone()),
+                        .child(as_is(entry.name.clone())),
                 )
                 .child(
                     div()
@@ -773,7 +774,7 @@ fn mod_card(
                         .overflow_hidden()
                         .text_size(px(13.0))
                         .text_color(rgb(p.tab))
-                        .child(entry.blurb().to_owned()),
+                        .child(as_is(entry.blurb().to_owned())),
                 )
                 .child(
                     div()
@@ -978,7 +979,7 @@ fn from_other_ports(
                                 .text_size(px(13.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(p.text))
-                                .child(entry.name.clone()),
+                                .child(as_is(entry.name.clone())),
                         )
                         .child(widgets::meta_text(format!("On {names}"), p).truncate()),
                 )
@@ -1706,7 +1707,7 @@ fn render_detail(
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text))
                         .truncate()
-                        .child(entry.name.clone()),
+                        .child(as_is(entry.name.clone())),
                 )
                 .child(widgets::meta_text(format!("by {}", entry.owner()), p))
                 .child(pills),
@@ -1777,7 +1778,7 @@ fn render_detail(
                 .text_size(px(13.0))
                 .line_height(px(20.0))
                 .text_color(rgb(p.muted))
-                .child(entry.about_text().to_owned()),
+                .child(as_is(entry.about_text().to_owned())),
         );
 
     let mut compat = widgets::panel_card(p, 16.0)

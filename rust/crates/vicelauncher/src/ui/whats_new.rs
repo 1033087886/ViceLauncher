@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use crate::ui::language::{ParentElement, as_is};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Context, Div, FontStyle, FontWeight, HighlightStyle, InteractiveText, SharedString,
@@ -175,7 +176,7 @@ pub(super) fn markdown_body(notes: &str, p: &Palette) -> Div {
                     .line_height(px(17.0))
                     .text_color(rgb(p.text))
                     .whitespace_normal()
-                    .child(block.text.clone()),
+                    .child(as_is(block.text.clone())),
                 vl_services::markdown::BlockKind::Quote => div()
                     .mb(px(8.0))
                     .flex()

@@ -4,6 +4,7 @@
 //! shell; accent-filled press shapes render behind the line art for pressed inputs, and
 //! separate knob layers glide inside the stick wells for live stick movement.
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, Svg, div, px, rgb, svg};
 

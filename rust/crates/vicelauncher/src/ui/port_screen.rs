@@ -2,6 +2,7 @@
 //! between the two, and one line at the bottom for what just happened.
 use super::pad::PadFocusExt;
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, FontWeight, Role, SharedString, Stateful, div, px, rgb, svg};
 

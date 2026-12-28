@@ -1,4 +1,5 @@
 use super::super::pad::PadFocusExt;
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Context, Div, FontWeight, PathBuilder, Role, SharedString, canvas, div, point, px,
@@ -648,7 +649,7 @@ fn session_row(
                 4.0,
             )
             .flex_none()
-            .w(px(84.0))
+            .min_w(px(84.0))
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.pick_session(&pick, cx);

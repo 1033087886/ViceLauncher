@@ -1,4 +1,5 @@
 use super::super::pad::PadFocusExt;
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 
 use gpui::{
@@ -1038,10 +1039,25 @@ fn page_appearance(
             p, cx,
         ));
 
+    let language = card(p)
+        .child(card_title("Language", p))
+        .child(div().mt(px(8.0)).child(super::super::dropdown::language(
+            app,
+            "settings-language",
+            p,
+            cx,
+        )))
+        .child(
+            div()
+                .mt(px(8.0))
+                .child(help("Texts without a translation stay in English.", p)),
+        );
+
     div()
         .flex()
         .flex_col()
         .gap(px(12.0))
+        .child(language)
         .child(theme)
         .when(in_season, |this| this.child(winter))
 }
@@ -2308,7 +2324,7 @@ fn page_heading(page: SettingsPage) -> (&'static str, &'static str) {
             "General",
             "The folders and what happens when you press Play.",
         ),
-        SettingsPage::Appearance => ("Appearance", "Themes and seasonal decorations."),
+        SettingsPage::Appearance => ("Appearance", "Language, themes and seasonal decorations."),
         SettingsPage::Accessibility => (
             "Accessibility",
             "Motion, contrast, status colours, text weight and background effects.",

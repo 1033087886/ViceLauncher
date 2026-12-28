@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{Animation, AnimationExt as _, Context, Div, Role, SharedString, div, px, rgb, svg};
 

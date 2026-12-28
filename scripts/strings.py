@@ -10,10 +10,10 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCES = ["rust/crates/vicelauncher/src/ui", "rust/crates/vl-services/src"]
+SOURCES = ["rust/crates/vicelauncher/src/ui", "rust/crates/vl-services/src", "rust/crates/vl-core/src"]
 TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|r(?:#"(.*?)"#|"[^"]*")|"((?:[^"\\]|\\.)*)"|\'(?:[^\'\\]|\\.)\'', re.S)
 # Self checks, font names, and answers for programs instead of players.
-SKIPPED = {"selftest", "fonts", "mcp", "debug_log"}
+SKIPPED = {"selftest", "fonts", "language", "mcp", "debug_log"}
 # Text for developers, and calls that take a name instead of a text.
 NOT_SHOWN = re.compile(
     r'(expect|panic!|assert\w*!|unreachable!|env|var|var_os|set|header|get|join|id|starts_with|ends_with'
@@ -48,6 +48,8 @@ def texts(source):
         text = raw if match[1] is not None else unescape(raw)
         if shown(text):
             yield text
+    for noun in re.findall(r'count_text\((?:[^"();]|\([^()]*\))*"([^"]+)"', source):
+        yield from ("{} " + noun, "{} " + noun + "s")
 
 
 class Page(HTMLParser):
@@ -113,6 +115,7 @@ GLUED = {
     "mods.js": ["{0} mods."],
     "port.js": [
         "verdict", "progress", "No review from {0} yet.", "For {0} and {1}",
+        "For NVIDIA", "For AMD", "For Intel",
         "Reflections", "Shadows", "Vegetation", "Textures", "Water", "Characters", "Sky", "Vehicles",
     ],
     "reviews.js": ["{0} reviews, {1} of 5 on average, {2} fps", "{0} reviews of {1}, {2} of 5 on average, {3} fps"],
@@ -168,7 +171,8 @@ def main():
             found = {t: t for t in texts(path.read_text(encoding="utf-8")) if t not in seen}
             seen.update(found)
             if found:
-                groups[path.relative_to(ROOT / folder).with_suffix("").as_posix()] = found
+                # The same name can be in both folders, such as onboarding.
+                groups.setdefault(path.relative_to(ROOT / folder).with_suffix("").as_posix(), {}).update(found)
     write(groups, ROOT / "Languages" / "en.json")
 
 

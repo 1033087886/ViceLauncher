@@ -2,6 +2,7 @@
 //! card on the port's page, and the window with every review.
 use super::pad::PadFocusExt;
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, FontWeight, SharedString, div, px, rgb, rgba};
 use vl_core::count_text;

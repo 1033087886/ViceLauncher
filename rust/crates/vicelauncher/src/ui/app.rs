@@ -4,6 +4,7 @@ use std::env;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender};
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, AppContext, Bounds, Context, Div, FocusHandle,
@@ -2080,6 +2081,7 @@ impl Render for LauncherApp {
             FontWeight::NORMAL
         };
         cx.set_reduce_motion(reduce_motion);
+        super::language::select(self.snapshot.settings.string("language"));
         let p = self.palette_for(window);
         let modal = self.modal_open();
         let menu = self.open_dropdown.is_some() || self.launch_menu.is_some();

@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{
     Bounds, Context, Div, KeyDownEvent, TitlebarOptions, Window, WindowBounds, WindowOptions, div,
@@ -1897,7 +1898,7 @@ impl LauncherApp {
         F: FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static,
     {
         cx.spawn(async move |this, cx| {
-            let mut dialog = rfd::AsyncFileDialog::new().set_title(title);
+            let mut dialog = rfd::AsyncFileDialog::new().set_title(super::language::say(title));
             if let Some(start) = start
                 .as_deref()
                 .map(str::trim)
@@ -1933,7 +1934,7 @@ impl LauncherApp {
         F: FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static,
     {
         cx.spawn(async move |this, cx| {
-            let mut dialog = rfd::AsyncFileDialog::new().set_title(title);
+            let mut dialog = rfd::AsyncFileDialog::new().set_title(super::language::say(title));
             for (name, extensions) in filters {
                 dialog = dialog.add_filter(*name, extensions);
             }
@@ -1963,7 +1964,7 @@ impl LauncherApp {
     {
         cx.spawn(async move |this, cx| {
             let picked = rfd::AsyncFileDialog::new()
-                .set_title(title)
+                .set_title(super::language::say(title))
                 .set_file_name(default_name)
                 .save_file()
                 .await

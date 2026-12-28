@@ -1,3 +1,4 @@
+use crate::ui::language::ParentElement;
 use gpui::prelude::*;
 use gpui::{Context, Div, FontWeight, Role, SharedString, Stateful, div, px, rgb};
 

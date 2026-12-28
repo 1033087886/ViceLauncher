@@ -2,6 +2,7 @@
 //! optional fps/resolution, fixed issue checkboxes and the machine note.
 use super::pad::PadFocusExt;
 
+use crate::ui::language::{ParentElement, as_is};
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, FontWeight, KeyDownEvent, Role, SharedString, div, px, rgb, rgba};
 
@@ -338,7 +339,7 @@ fn input_box(
     } else if value.is_empty() {
         div().text_color(rgb(p.muted)).child("Optional")
     } else {
-        div().child(value.to_owned())
+        div().child(as_is(value.to_owned()))
     };
     div()
         .id(id)
